@@ -9,7 +9,7 @@ import { useAexusStore } from "../../store/useAexusStore";
 import { ReaderGlyph, type ReaderGlyphKind } from "../common/ReaderGlyph";
 import "./ReaderPenBox.css";
 
-type Panel = "brush" | "tools" | "rules" | "dock" | "overview" | "penWidth" | "highlighterWidth" | null;
+type Panel = "brush" | "tools" | "lasso" | "rules" | "dock" | "overview" | "penWidth" | "highlighterWidth" | null;
 type DockEdge = "top" | "leading" | "trailing" | "bottom";
 const labels: Partial<Record<ReaderToolMode, [string, string]>> = {
   hand: ["抓手", "Hand"], selectText: ["文本划选", "Select text"], extendNote: ["扩展笔记", "Extended note"], pen: ["钢笔", "Pen"],
@@ -148,6 +148,7 @@ export function ReaderPenBox({ tool, tools, color, onTool, onColor, close, layer
   const nearestInline = inlineWidths.reduce((best, n, i) => Math.abs(n - activeWidth) < Math.abs(inlineWidths[best] - activeWidth) ? i : best, 0);
   const currentSwatch = HIGHLIGHT_PALETTE[color] ?? HIGHLIGHT_PALETTE[0];
   const text = (p: Panel) => p === "brush" ? t("画笔与色板", "Brush and colors") : p === "tools" ? t("标注与浏览工具", "Annotation and navigation tools")
+    : p === "lasso" ? t("套索摘录模式", "Lasso excerpt mode")
     : p === "rules" ? t("摘录与阅读辅助", "Excerpt and reading options") : p === "dock" ? t("笔盒停靠", "Pen box docking")
     : p === "penWidth" ? t("钢笔线宽", "Pen width") : p === "highlighterWidth" ? t("荧光笔粗细", "Highlighter width") : t("笔盒选项", "Pen box options");
   const icon = (label: string, item: ReactNode, act: () => void, selected?: boolean, button?: string, disabled?: boolean) =>
@@ -176,7 +177,20 @@ export function ReaderPenBox({ tool, tools, color, onTool, onColor, close, layer
         </button>
         {separator}
         {onTool && primaryTools.filter(k => tools.includes(k)).map(k => <button key={k} type="button" data-pen-tool={k}
-          aria-label={t(...labels[k]!)} title={t(...labels[k]!)} aria-pressed={tool === k} onClick={() => { onTool(k); setPanel(null); }}>
+          aria-label={t(...labels[k]!)}
+          title={k === "lassoExcerpt" ? t("套索摘录（点击选择自由套索或矩形套索）", "Lasso excerpt (click to choose freehand or rectangle)") : t(...labels[k]!)}
+          aria-pressed={k === "lassoExcerpt" ? (tool === "lassoExcerpt" || tool === "rectExcerpt") : tool === k}
+          aria-haspopup={k === "lassoExcerpt" ? "dialog" : undefined}
+          aria-expanded={k === "lassoExcerpt" ? panel === "lasso" : undefined}
+          onClick={() => {
+            if (k === "lassoExcerpt") {
+              if (tool !== "lassoExcerpt" && tool !== "rectExcerpt") onTool("lassoExcerpt");
+              openPanel("lasso");
+              return;
+            }
+            onTool(k);
+            setPanel(null);
+          }}>
           <span className="ar-pen-tool-icon"><ReaderGlyph kind={glyphs[k]!} size={19}/>
             {(k === "pen" || k === "highlighter") && <i style={{ background: currentSwatch.base }}/>}</span>
         </button>)}
@@ -222,6 +236,14 @@ export function ReaderPenBox({ tool, tools, color, onTool, onColor, close, layer
           onChange={e=>change("reader.stroke-opacity",e.target.value)}/></label></>}
       {(panel==="penWidth"||panel==="highlighterWidth")&&<div className="ar-pen-presets">{presets.map((w,i)=>
         <button type="button" key={w} title={w+" pt"} aria-pressed={i===nearest&&Math.abs(w-widthValue)<=(panel==="highlighterWidth"?2.8:.9)} onClick={()=>{change(widthKey,String(w));setPanel(null);}}><span style={{height:dots[i],width:dots[i]}}/>{t((panel==="highlighterWidth"?["细荧光","中荧光","粗荧光"]:["细笔","中笔","粗笔"])[i],["Fine","Medium","Bold"][i])}</button>)}</div>}
+      {panel==="lasso"&&<>
+        <button type="button" data-extra-tool="lassoExcerpt" aria-pressed={tool==="lassoExcerpt"} onClick={()=>{onTool?.("lassoExcerpt");setPanel(null);}}>
+          <ReaderGlyph kind="lasso" size={15}/>{t("自由套索摘录（自动裁成矩形）","Freehand lasso (rectangular node)")}
+        </button>
+        <button type="button" data-extra-tool="rectExcerpt" aria-pressed={tool==="rectExcerpt"} onClick={()=>{onTool?.("rectExcerpt");setPanel(null);}}>
+          <SquareDashed size={15}/>{t("矩形套索摘录","Rectangle lasso")}
+        </button>
+      </>}
       {panel==="tools"&&<>{onTool&&tools.filter(k=>!["pen","highlighter","eraser"].includes(k)).map(k=><button type="button" key={k} data-extra-tool={k} aria-pressed={tool===k} onClick={()=>{onTool(k);setPanel(null);}}>{labels[k]?t(...labels[k]!):k}</button>)}{layers}</>}
       {panel==="rules"&&<>
         <div className="ar-pen-rules">

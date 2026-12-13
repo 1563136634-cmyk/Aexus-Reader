@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.5] - 2026-12-13
+
+- **Freehand & Rectangle Lasso Selector**: Clicking the lasso tool in the study toolbar, document toolbar, or pen box now opens a mode selector popover allowing instant switching between **自由套索摘录 (Freehand Lasso)** and **矩形套索摘录 (Rectangle Lasso)**.
+- **Natural Freehand Drawing & Rectangular Crop**: Fixed the freehand lasso gesture so drawing tracks your cursor smoothly with an open dashed path and live rectangular bounding-box preview (eliminating the pie/fan wedge fill artifact), and automatically crops the selection's bounding box into a clean rectangular graphic.
+- **Image Excerpts as Mind Map Nodes**: Fixed image excerpt capture and mind map node layout so graphic excerpts (from both freehand lasso and rectangle selection) embed and render directly as clean, resizable rectangular image nodes in the mind map without boilerplate text clutter.
+
 ## [1.0.4] - 2026-12-13
 
 - **In-App One-Click Updater (macOS & Windows)**: Added signed one-click software update (`检查更新` / `一键更新并重启`) inside Library Settings and the native menu bar (`检查更新…`), pulling verified `latest.json` releases directly from GitHub with live download progress, Ed25519 signature verification, macOS read-only DMG detection, SQLite WAL checkpointing before restart, and full preservation of user libraries in `AexusReader/reader.sqlite`.

@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { ActionMenu } from "../common/ActionMenu";
 import { ReaderGlyph, type ReaderGlyphKind } from "../common/ReaderGlyph";
 import { Popup, toolsForReader, readerMenuTools } from "../study/StudyControls";
+import { StudyReaderGlyph } from "../study/StudyReaderGlyph";
 import { ReaderPopoverMenu } from "../study/StudyPopoverPanels";
 import { useText } from "../../store/i18n";
 import { useAexusFields } from "../../store/useAexusStore";
@@ -19,9 +20,9 @@ interface Props {
 export function DocumentToolbar({format,actions,tool,onTool,appearance,onAppearance,onImmersive,research,captureSelection,onResearch}:Props) {
   const t=useText();
   const [searchMenu,setSearchMenu]=useState<DOMRect|null>(null);
-  const [pop,setPop]=useState<{kind:"tools"|"mode"|"finder";anchor:DOMRect;trigger:HTMLElement}|null>(null);
+  const [pop,setPop]=useState<{kind:"tools"|"mode"|"finder"|"lasso";anchor:DOMRect;trigger:HTMLElement}|null>(null);
   const closeSearchMenu=useCallback(()=>setSearchMenu(null),[]);
-  const openPop=(kind:"tools"|"mode"|"finder",el:HTMLElement)=>setPop(p=>p?.kind===kind?null:{kind,anchor:el.getBoundingClientRect(),trigger:el});
+  const openPop=(kind:"tools"|"mode"|"finder"|"lasso",el:HTMLElement)=>setPop(p=>p?.kind===kind?null:{kind,anchor:el.getBoundingClientRect(),trigger:el});
   const { settings, setSetting, setShowOmniSearch, showToast } = useAexusFields("settings", "setSetting", "setShowOmniSearch", "showToast");
   const supported=supportedReaderTools(format);
   const handNote=(settings["reader.hand-double-click-note"]??settings["reader.hand_double_click_note"])==="true";
@@ -41,8 +42,13 @@ export function DocumentToolbar({format,actions,tool,onTool,appearance,onAppeara
         <ReaderGlyph kind="gear" size={18}/><ChevronDown size={10}/>
       </button>
       <div className="doc-primary-tools">
-        {toolsForReader.slice(0,4).filter(([id])=>supported.includes(id)).map(([id,icon,zh,en])=><button key={id} type="button"
-          className="doc-icon doc-tool" aria-pressed={id===tool} aria-label={t(zh,en)} title={t(zh,en)} onClick={()=>onTool(id)}>{icon}</button>)}
+        {toolsForReader.slice(0,4).filter(([id])=>supported.includes(id)).map(([id,icon,zh,en])=>id==="lassoExcerpt"
+          ?<button key={id} type="button" className="doc-icon doc-tool study-menu-trigger"
+            aria-pressed={tool==="lassoExcerpt"} aria-haspopup="dialog" aria-expanded={pop?.kind==="lasso"}
+            aria-label={t(zh,en)} title={t("套索摘录（点击选择自由套索或矩形套索）","Lasso excerpt (click to choose freehand or rectangle)")}
+            onClick={e=>{if(tool!=="lassoExcerpt"&&tool!=="rectExcerpt")onTool("lassoExcerpt");openPop("lasso",e.currentTarget);}}>{icon}</button>
+          :<button key={id} type="button"
+            className="doc-icon doc-tool" aria-pressed={id===tool} aria-label={t(zh,en)} title={t(zh,en)} onClick={()=>onTool(id)}>{icon}</button>)}
       </div>
       <button className="doc-icon ar-menu-trigger" title={t("笔盒","Pen box")} aria-label={t("笔盒","Pen box")} aria-pressed={actions.penOpen} aria-expanded={actions.penOpen} onClick={actions.togglePen}><ReaderGlyph kind="pen" size={18}/></button>
     </>}
@@ -58,7 +64,29 @@ export function DocumentToolbar({format,actions,tool,onTool,appearance,onAppeara
     </div>
     <button className="doc-icon doc-research-button" title={t("研究","Research")} aria-label={t("研究","Research")} aria-pressed={research} onPointerDown={captureSelection} onClick={onResearch}><ReaderGlyph kind="research" size={18}/></button>
     <button className="doc-icon ar-menu-trigger" title={t("文档更多设置","More document settings")} aria-label={t("阅读显示","Reader display")} aria-expanded={actions.displayOpen} onClick={actions.toggleDisplay}><ReaderGlyph kind="ellipsis" size={18}/></button>
-    {pop && <Popup className="sp-popover" anchor={pop.anchor} trigger={pop.trigger} close={()=>setPop(null)} label={pop.kind==="tools"?t("阅读工具","Reading tools"):pop.kind==="mode"?t("阅读模式","Reading mode"):t("书页查找","Page finder")}>
+    {pop && <Popup className="sp-popover" anchor={pop.anchor} trigger={pop.trigger} close={()=>setPop(null)} label={pop.kind==="tools"?t("阅读工具","Reading tools"):pop.kind==="mode"?t("阅读模式","Reading mode"):pop.kind==="lasso"?t("套索摘录模式","Lasso excerpt mode"):t("书页查找","Page finder")}>
+      {pop.kind==="lasso" && <ReaderPopoverMenu minWidth={256} onClose={()=>setPop(null)} sections={[{
+        id: "lasso-mode",
+        title: t("套索摘录模式", "Lasso Excerpt Mode"),
+        items: [
+          {
+            id: "lassoExcerpt",
+            title: t("自由套索摘录", "Freehand Lasso"),
+            subtitle: t("自由画图圈选，自动裁成矩形图形节点", "Draw freely, auto-crop into a rectangular image node"),
+            icon: "lasso",
+            selected: tool === "lassoExcerpt",
+            onClick: () => onTool("lassoExcerpt"),
+          },
+          {
+            id: "rectExcerpt",
+            title: t("矩形套索摘录", "Rectangle Lasso"),
+            subtitle: t("拖拽矩形框选，直接生成矩形图形节点", "Drag a rectangle to create an image node"),
+            icon: <StudyReaderGlyph kind="marqueeSelect"/>,
+            selected: tool === "rectExcerpt",
+            onClick: () => onTool("rectExcerpt"),
+          },
+        ],
+      }]}/>}
       {pop.kind==="tools" && <ReaderPopoverMenu minWidth={204} onClose={()=>setPop(null)} sections={[{
         id: "tools",
         items: [

@@ -239,8 +239,17 @@ pub(super) fn measure(
         widest.ceil() + 6.
     };
     let mut content_width = title_width + assets;
-    let measured_title_height =
-        font * 1.32 * count.min(8) as f64 + if count > 8 { 18.0 } else { 0.0 };
+    let pure_image_node = title.is_empty()
+        && image.is_some()
+        && !has_sticker
+        && topic.task.is_none()
+        && details == 0
+        && marker_width == 0.0;
+    let measured_title_height = if pure_image_node {
+        0.0
+    } else {
+        font * 1.32 * count.min(8) as f64 + if count > 8 { 18.0 } else { 0.0 }
+    };
     let mut content_height =
         (measured_title_height + stacked_markers).max(if has_sticker { 36.0 } else { 0.0 })
             + if topic.labels.is_empty() { 0.0 } else { 19.0 }
@@ -262,7 +271,7 @@ pub(super) fn measure(
             content_height = content_height.max(media.height);
         } else {
             content_width = content_width.max(media.width);
-            content_height += media.height + 8.0;
+            content_height += media.height + if content_height > 0.0 { 8.0 } else { 0.0 };
         }
     }
     let width =

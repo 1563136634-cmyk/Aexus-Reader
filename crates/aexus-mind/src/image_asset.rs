@@ -269,8 +269,8 @@ impl TopicImage {
             _ => (w - iw) / 2.0,
         };
         let y = match self.placement {
-            Placement::Top => 8.0,
-            Placement::Bottom => h - 8.0 - ih,
+            Placement::Top => if h - ih <= 20.0 { (h - ih) / 2.0 } else { 8.0 },
+            Placement::Bottom => if h - ih <= 20.0 { (h - ih) / 2.0 } else { h - 8.0 - ih },
             _ => (h - ih) / 2.0,
         };
         let (px, py) = if central {

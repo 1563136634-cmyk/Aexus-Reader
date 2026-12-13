@@ -49,7 +49,7 @@ import { indexStudySources, type SourceLocation } from "./studySourceLocations";
 import "./StudyWorkspace.css";
 
 interface Props { studySetId: string; initialDocId?: string; initialPage?: number }
-type Menu = "link" | "layout" | "more" | "documents" | "attach" | "excerpts" | "study" | "auto" | "sources";
+type Menu = "link" | "layout" | "more" | "documents" | "attach" | "excerpts" | "study" | "auto" | "sources" | "lasso";
 
 type LinkMode = "both" | "docToMap" | "mapToDoc" | "none";
 type UIRequest = { id?:string; surface:string; isPresented:boolean; studySetID?:string; documentID?:string; nodeID?:string; folderID?:string };
@@ -1052,6 +1052,28 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       onClick: () => setLink(id),
     })),
   }];
+  const lassoSections: PopoverMenuSection[] = [{
+    id: "lasso-mode",
+    title: t("套索摘录模式", "Lasso Excerpt Mode"),
+    items: [
+      {
+        id: "lassoExcerpt",
+        title: t("自由套索摘录", "Freehand Lasso"),
+        subtitle: t("自由画图圈选，自动裁成矩形图形节点", "Draw freely, auto-crop into a rectangular image node"),
+        icon: "lasso",
+        selected: currentTool === "lassoExcerpt",
+        onClick: () => activateTool("lassoExcerpt"),
+      },
+      {
+        id: "rectExcerpt",
+        title: t("矩形套索摘录", "Rectangle Lasso"),
+        subtitle: t("拖拽矩形框选，直接生成矩形图形节点", "Drag a rectangle to create an image node"),
+        icon: <StudyReaderGlyph kind="marqueeSelect"/>,
+        selected: currentTool === "rectExcerpt",
+        onClick: () => activateTool("rectExcerpt"),
+      },
+    ],
+  }];
   const otherStudies = useMemo(() => studySets.filter(s => !s.isTrashed && s.id !== study.id), [studySets, study.id]);
   return <section className="study-shell" data-organizer-expanded={organizer.expanded} data-study-set-id={study.id} data-active-document-id={doc?.id} data-reference-document-id={referenceID??undefined} data-has-selected-topic={hasMap && hasSelectedTopic} data-split-orientation={orientation} data-research-enabled={research}>
     {platform === "macos" && <div className="study-title-rail" data-tauri-drag-region/>}
@@ -1087,7 +1109,16 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       {trigger("link",t("双向联动","Source linking"),<StudyReaderGlyph kind="crossLink"/>,link !== "none" ? "is-active":"")}
       <i/>{!!allowedTools.length&&trigger("auto",t("自动摘录设置","Automatic excerpt settings"),<StudyReaderGlyph kind="automaticExcerpt"/>)}
       {toolsForReader.filter(([id]) => allowedTools.includes(id)).map(([id,icon,zh,en]) =>
-        <Control key={id} label={t(zh,en)} active={currentTool===id} readerTool disabled={!doc} onClick={() => activateTool(id)}>{icon}</Control>)}
+        id === "lassoExcerpt"
+          ? <button key={id} type="button" className="study-control study-reader-tool study-menu-trigger"
+              title={t("套索摘录（点击选择自由套索或矩形套索）","Lasso excerpt (click to choose freehand or rectangle)")}
+              aria-label={t(zh,en)} aria-pressed={currentTool==="lassoExcerpt"}
+              aria-haspopup="dialog" aria-expanded={menu?.kind==="lasso"} disabled={!doc}
+              onClick={e => {
+                if (currentTool !== "lassoExcerpt" && currentTool !== "rectExcerpt") activateTool("lassoExcerpt");
+                openMenu("lasso", e.currentTarget);
+              }}>{icon}</button>
+          : <Control key={id} label={t(zh,en)} active={currentTool===id} readerTool disabled={!doc} onClick={() => activateTool(id)}>{icon}</Control>)}
       <span onContextMenu={e => {
         if (!canUseNativeContextMenu()) return;
         e.preventDefault();
@@ -1220,6 +1251,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
     {menu && menu.kind !== "documents" && menu.kind !== "excerpts" && <Popup className={menu.kind === "layout" ? "sp-popover sp-split-popup" : "sp-popover"} centerOnToolbar={menu.kind === "layout" || menu.kind === "study"} anchor={menu.anchor} trigger={menu.trigger} label={t("学习集选项","Study options")} close={closeMenu}>
       {menu.kind==="sources" && <div className="sp-sources"><strong>{t("选择原文位置","Choose a source")}</strong>{sourceChoices.map((src,index) => <button className="study-option" key={index} onClick={()=>{goTo(src.doc,src.page,src.ex,src);closeMenu();}}><span>{libraryDocs.get(src.doc)?.title ?? src.doc} · p.{src.page+1}<br/><small>{src.ex ? committedExcerpts.get(src.ex)?.text : null}</small></span></button>)}</div>}
       {menu.kind==="link" && <ReaderPopoverMenu sections={linkSections} onClose={closeMenu} minWidth={184}/>}
+      {menu.kind==="lasso" && <ReaderPopoverMenu sections={lassoSections} onClose={closeMenu} minWidth={256}/>}
       {menu.kind==="auto" && <ReaderPopoverMenu sections={autoSections} onClose={closeMenu} minWidth={228}/>}
       {menu.kind==="layout" && <StudySplitLayoutPopover
         orientation={orientation}

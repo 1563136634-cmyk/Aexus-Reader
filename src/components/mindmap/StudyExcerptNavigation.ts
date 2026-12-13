@@ -102,14 +102,22 @@ export function collapsedAncestors({rows, row}: Destination) {
 /** New captures carry native IDs and the older reader's document address in one history edit. */
 export function excerptTopic(ex: Excerpt) {
   const text = ex.text || ex.ocrText || "";
-  const topic = newTopic(excerptTopicTitle(text, ex.pageIndex));
-  topic.notes = [text, ex.commentText].filter(Boolean).join("\n\n");
+  const isDefaultGraphicCaption = (ex.kind === "rectImage" || ex.kind === "lassoImage") && Boolean(ex.imagePath) && (
+    !text.trim()
+    || text.startsWith("套索摘录 · ")
+    || text.startsWith("区域摘录 · ")
+    || text.startsWith("Lasso excerpt · ")
+    || text.startsWith("Region excerpt · ")
+  );
+  const topic = newTopic(isDefaultGraphicCaption ? "" : excerptTopicTitle(text, ex.pageIndex));
+  topic.notes = isDefaultGraphicCaption ? (ex.commentText || "") : [text, ex.commentText].filter(Boolean).join("\n\n");
   topic.labels = [...ex.tags];
   const count = HIGHLIGHT_PALETTE.length;
   topic.style.fill = HIGHLIGHT_PALETTE[((ex.colorIndex % count) + count) % count].cardHeader;
   topic.extras = {
     [nativeKey]: [ex.id], aexusExcerptID:ex.id, aexusDocumentID:ex.documentID,
     aexusPageIndex:ex.pageIndex, aexusColorIndex:ex.colorIndex,
+    ...(ex.imagePath ? { "aexus.margin.nodeDetails": { excerptID: ex.id, documentID: ex.documentID, pageIndex: ex.pageIndex, highlightRect: ex.rects[0] ?? null, imagePath: ex.imagePath, colorIndex: ex.colorIndex } } : {}),
   };
   return topic;
 }

@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { canUseNativeContextMenu, showNativeContextMenu, type NativeMenuSpec } from "../../api/nativeContextMenu";
 import "./ActionMenu.css";
 
@@ -49,21 +50,25 @@ function toNativeSpecs(items: ActionItem[], handlers: Map<string, () => void>, p
   return out;
 }
 
-export function ActionMenu({ anchor, items, surface, close }: {
+export function ActionMenu({ anchor, items, surface, trigger, container, close }: {
   anchor: DOMRect;
   surface?: string;
   items: ActionItem[];
+  trigger?: HTMLElement | RefObject<HTMLElement | null> | null;
+  container?: Element | null;
   close: () => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const dismissMenu = useRef(close);
+  const triggerRef = useRef(trigger);
   const itemsRef = useRef(items);
   const restoreFocus = useRef<Element | null>(null);
   const previousPath = useRef<number[]>([]);
   useLayoutEffect(() => {
     dismissMenu.current = close;
+    triggerRef.current = trigger;
     itemsRef.current = items;
-  }, [close, items]);
+  }, [close, trigger, items]);
   const isPointerAnchor = anchor.width === 0 && anchor.height === 0;
   const popover = surface === "library-creation" || surface === "library-review-options";
   // Genuine OS native menu (NSMenu / TrackPopupMenu) is used for right-click context menus (0x0 pointer anchor);
@@ -125,7 +130,12 @@ export function ActionMenu({ anchor, items, surface, close }: {
     const previous = restoreFocus.current;
     const element = menu.current;
     function dismiss(event: PointerEvent) {
-      if (!element?.contains(event.target as Node)) dismissMenu.current();
+      const target = event.target as Node | null;
+      if (element?.contains(target)) return;
+      const trig = triggerRef.current;
+      const trigEl = trig && "current" in trig ? trig.current : trig;
+      if (trigEl && target && trigEl.contains(target)) return;
+      dismissMenu.current();
     }
     const reposition = () => dismissMenu.current();
     document.addEventListener("pointerdown", dismiss, true);
@@ -172,7 +182,9 @@ export function ActionMenu({ anchor, items, surface, close }: {
     }
   }
 
-  return <div className="ax-action-menu al-menu" role="menu" tabIndex={-1}
+  const triggerEl = trigger && "current" in trigger ? trigger.current : trigger;
+  const portalTarget = container ?? triggerEl?.closest("dialog[open]") ?? document.body;
+  return createPortal(<div className="ax-action-menu al-menu" role="menu" tabIndex={-1}
     data-library-menu={surface}
     data-control-id={surface === "library-filter" ? "reader.library.filterPopover" : surface === "library-creation" ? "reader.library.creationPopover" : undefined}
     ref={menu} style={position} onKeyDown={event => {
@@ -232,5 +244,5 @@ export function ActionMenu({ anchor, items, surface, close }: {
         {item.children && <span aria-hidden="true" className="ax-menu-next">›</span>}
       </button>
     </Fragment>)}
-  </div>;
+  </div>, portalTarget);
 }

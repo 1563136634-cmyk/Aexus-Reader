@@ -38,8 +38,10 @@ try {
   $out=[IO.File]::Create($env:AEXUS_IMAGE_OUTPUT)
   try { $encoder.Save($out) } finally { $out.Dispose() }
 } finally { $file.Dispose() }"#;
+        let input_path = crate::portable_path::strip_windows_verbatim(path);
+        let output_path = crate::portable_path::strip_windows_verbatim(&png);
         run(Command::new("powershell.exe").args(["-NoLogo","-NoProfile","-NonInteractive","-Command",script])
-            .env("AEXUS_IMAGE_INPUT",path).env("AEXUS_IMAGE_OUTPUT",&png)).context("Windows Imaging Component needs a working HEIF decoder")?;
+            .env("AEXUS_IMAGE_INPUT",&input_path).env("AEXUS_IMAGE_OUTPUT",&output_path)).context("Windows Imaging Component needs a working HEIF decoder")?;
     }
     image::open(&png).context("no local HEIF decoder produced an image")
 }
@@ -146,13 +148,16 @@ fn libreoffice(source:&Path,out:&Path)->Result<Vec<ReadingBlock>>{
     }
     #[cfg(target_os="macos")] candidates.push(PathBuf::from("/Applications/LibreOffice.app/Contents/MacOS/soffice"));
     candidates.push(PathBuf::from(if cfg!(windows){"soffice.com"}else{"soffice"}));
-    let install=format!("-env:UserInstallation={}",profile_url(&profile));
+    let clean_profile = crate::portable_path::strip_windows_verbatim(&profile);
+    let install=format!("-env:UserInstallation={}",profile_url(&clean_profile));
     // Use a private profile and highest macro security for a non-interactive document conversion.
     fs::create_dir_all(profile.join("user"))?;
     fs::write(profile.join("user/registrymodifications.xcu"),r#"<?xml version="1.0" encoding="UTF-8"?><oor:items xmlns:oor="http://openoffice.org/2001/registry"><item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item></oor:items>"#)?;
     let mut last=None;
+    let clean_output = crate::portable_path::strip_windows_verbatim(&output);
+    let clean_source = crate::portable_path::strip_windows_verbatim(source);
     for cmd in candidates{
-        match run(Command::new(cmd).arg(&install).args(["--headless","--nologo","--nodefault","--norestore","--convert-to","pdf","--outdir"]).arg(&output).arg(source)){
+        match run(Command::new(cmd).arg(&install).args(["--headless","--nologo","--nodefault","--norestore","--convert-to","pdf","--outdir"]).arg(&clean_output).arg(&clean_source)){
             Ok(())=>{if let Some(path)=files(&output).into_iter().find(|f|extension(f)=="pdf"){fs::copy(path,out)?;return Ok(vec![]);}}
             Err(e)=>last=Some(e),
         }

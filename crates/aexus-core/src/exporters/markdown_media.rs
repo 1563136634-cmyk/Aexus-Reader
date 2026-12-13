@@ -31,28 +31,28 @@ impl MarkdownAssets {
             storage_root
         };
         Ok(Self {
-            storage: fs::canonicalize(storage)?,
-            parent: fs::canonicalize(parent)?,
+            storage: crate::portable_path::canonicalize_portable(storage)?,
+            parent: crate::portable_path::canonicalize_portable(parent)?,
         })
     }
 
     pub(super) fn file(&mut self, stored: &str) -> Result<String> {
-        let stored = Path::new(stored);
-        ensure!(!stored.as_os_str().is_empty(), "empty attachment path");
+        let stored_path = Path::new(stored);
+        ensure!(!stored_path.as_os_str().is_empty(), "empty attachment path");
         ensure!(
-            !stored.components().any(|c| c == Component::ParentDir),
+            !stored_path.components().any(|c| c == Component::ParentDir),
             "invalid attachment path"
         );
         let media = self.storage.join("Media");
         let docs = self.storage.join("ManagedDocuments");
-        let source = if stored.is_absolute() {
-            stored.to_owned()
-        } else if stored.starts_with("Media") || stored.starts_with("ManagedDocuments") {
-            self.storage.join(stored)
+        let source = if stored_path.is_absolute() {
+            stored_path.to_owned()
+        } else if stored_path.starts_with("Media") || stored_path.starts_with("ManagedDocuments") {
+            crate::portable_path::join_portable(&self.storage, stored)
         } else {
-            media.join(stored)
+            crate::portable_path::join_portable(&media, stored)
         };
-        let canonical = fs::canonicalize(&source)
+        let canonical = crate::portable_path::canonicalize_portable(&source)
             .with_context(|| format!("attachment is missing: {}", source.display()))?;
         ensure!(
             canonical.starts_with(&media) || canonical.starts_with(&docs),
@@ -84,7 +84,7 @@ impl MarkdownAssets {
         ensure!(
             meta.file_type().is_dir()
                 && !meta.file_type().is_symlink()
-                && fs::canonicalize(&dir)? == dir,
+                && crate::portable_path::canonicalize_portable(&dir)? == dir,
             "Markdown assets destination is a link or is not a directory"
         );
         Ok(dir)
@@ -118,15 +118,15 @@ impl MarkdownAssets {
             "Markdown assets directory changed during export"
         );
         stage.as_file().sync_all()?;
-        match stage.persist_noclobber(&dest) {
+        match crate::portable_path::persist_noclobber_portable(stage, &dest) {
             Ok(_) => {}
-            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 let meta = fs::symlink_metadata(&dest)?;
                 ensure!(
                     meta.file_type().is_file()
                         && !meta.file_type().is_symlink()
                         && meta.len() == size
-                        && fs::canonicalize(&dest)? == dest,
+                        && crate::portable_path::canonicalize_portable(&dest)? == dest,
                     "existing Markdown asset conflicts with {}",
                     name
                 );
@@ -144,7 +144,7 @@ impl MarkdownAssets {
                     "existing Markdown asset checksum differs: {name}"
                 );
             }
-            Err(e) => return Err(e.error.into()),
+            Err(e) => return Err(e.into()),
         }
         Ok(format!("assets/{name}"))
     }

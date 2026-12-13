@@ -3,6 +3,7 @@ import { Check, ChevronDown, Minus, Plus } from "lucide-react";
 import { ReaderGlyph } from "./ReaderGlyph";
 import { splitGlyphFor } from "../study/StudyPopoverPanels";
 import { dispatchLiveCommand, type LiveResult } from "../../store/liveCommands";
+import { canLeaveReader } from "../../store/useNotebookSession";
 import { useAexusFields } from "../../store/useAexusStore";
 import { useText } from "../../store/i18n";
 import { HIGHLIGHT_PALETTE, type SplitOrientation } from "../../types/aexus";
@@ -74,19 +75,33 @@ export function ReadingAppearancePanel({reading,onClose}:{reading?:ReadingAppear
   const actual=doc?currentReader(doc.id):undefined;
   const [expanded,setExpanded]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
   const [view,setView]=useState<View|null>(null),[nav,setNav]=useState(false),[research,setResearch]=useState(false);
-  const [position,setPosition] = useState<{left:number;top:number}>();
+  const [position,setPosition] = useState<{left:number;top:number;maxHeight?:number}>();
   useLayoutEffect(()=>{
-    if (route.kind!=="document") return;
-    const anchor = document.querySelector("[data-doc-popover-toggle]");
+    if (route.kind !== "document" && route.kind !== "study") return;
+    const anchor = route.kind === "document"
+      ? document.querySelector("[data-doc-popover-toggle]")
+      : document.querySelector(".study-toolbar");
     if (!anchor) return;
     function place() {
       const rect = anchor!.getBoundingClientRect();
-      setPosition({left:Math.max(16,Math.min(innerWidth-368,rect.left+rect.width/2-176)),top:rect.bottom+15});
+      if (!(rect.width > 0 && rect.height > 0)) {
+        setPosition(undefined);
+        return;
+      }
+      const gap = route.kind === "document" ? 15 : 4;
+      const desiredTop = rect.bottom + gap;
+      const desiredHeight = expanded ? Math.min(540, innerHeight - 16) : 348;
+      const top = Math.max(8, Math.min(desiredTop, Math.max(8, innerHeight - desiredHeight - 8)));
+      const maxHeight = Math.min(540, Math.max(220, innerHeight - top - 8));
+      const left = route.kind === "document"
+        ? Math.max(12, Math.min(innerWidth - 364, rect.left + rect.width / 2 - 176))
+        : Math.max(12, innerWidth - 364);
+      setPosition({ left, top, maxHeight });
     }
     place();
     window.addEventListener("resize",place);
     return ()=>window.removeEventListener("resize",place);
-  },[route]);
+  },[route, expanded]);
   const [cropped,setCropped]=useState(doc?.smartCropEnabled??false);
   const life=useRef<AbortController|null>(null),locked=useRef(false);
   const setting=(key:string,fallback:string)=>settings[key]??fallback;
@@ -119,16 +134,27 @@ export function ReadingAppearancePanel({reading,onClose}:{reading?:ReadingAppear
   }
   async function writeMetric(key:string,value:number) {
     const signal=life.current?.signal;
-    try {await setSetting(key,String(value));if(!signal?.aborted)setError("");}
-    catch(cause){if(!signal?.aborted)setError(String(cause));throw cause;}
+    const ok=await setSetting(key,String(value));
+    if(!ok){
+      const msg=t("设置保存失败","Could not save the setting");
+      if(!signal?.aborted)setError(msg);
+      throw new Error(msg);
+    }
+    if(!signal?.aborted)setError("");
   }
-  const save=(key:string,value:string)=>run(()=>setSetting(key,value));
+  const save=(key:string,value:string)=>run(async()=>{
+    const ok=await setSetting(key,value);
+    if(!ok)throw new Error(t("设置保存失败","Could not save the setting"));
+  });
   const activeReader=!!actual&&!busy,canPage=activeReader&&paged&&mode!=null;
   const metric=(key:string,zh:string,en:string,min:number,max:number,step:number,digits:number)=> <Metric key={key} label={t(zh,en)}
     value={numeric(key,Number(defaults[key]))} min={min} max={max} step={step} format={v=>v.toFixed(digits)}
     disabled={busy} commit={v=>writeMetric(key,v)}/>;
   const toggleSetting=(key:string,zh:string,en:string,fallback:boolean,disabled=false,hint?:string)=>
-    <SettingSwitch label={t(zh,en)} hint={hint} on={setting(key,String(fallback))==="true"} disabled={disabled||busy} change={v=>save(key,String(v))}/>;
+    <SettingSwitch label={t(zh,en)} hint={hint} on={setting(key,String(fallback))==="true"} disabled={disabled||busy} change={v=>{
+      if(key==="reader.immersive" && !canLeaveReader())return;
+      save(key,String(v));
+    }}/>;
   return <CommonDialog title={study?t("学习集阅读设置","Study reading settings"):t("文档阅读设置","Document reading settings")} variant="theme-right" position={position} appearanceExpanded={expanded} onDismiss={onClose}>
     <section className="ax-reading-panel" data-appearance-expanded={expanded} aria-busy={busy}>
       <Metric label={t("文档亮度","Document brightness")} value={numeric("reader.brightness",1)} min={.25} max={1} step={.01}
@@ -142,7 +168,7 @@ export function ReadingAppearancePanel({reading,onClose}:{reading?:ReadingAppear
           change={value=>mode==="continuous"?save("reader.two-page-continuous",String(value)):run(()=>owner("reader.mode",value?"twoPage":"singlePage"))}/>}
         {doc?.format==="image"&&<small>{t("图片可缩放与拖动查看","Zoom or drag to view the image")}</small>}</div>
       <div className="ax-read-section"><h3>{t("主题","Theme")}</h3><div className="ax-read-segments" role="group" aria-label={t("主题","Theme")}>
-        {THEME_OPTIONS.map(({preset,label,englishLabel})=><button type="button" disabled={busy} key={preset} aria-pressed={theme===preset} onClick={()=>run(()=>setTheme(preset))}>{t(label,englishLabel)}</button>)}</div></div>
+        {THEME_OPTIONS.map(({preset,label,englishLabel})=><button type="button" disabled={busy} key={preset} aria-pressed={theme===preset} onClick={()=>run(async()=>{const ok=await setTheme(preset);if(ok===false)throw new Error(t("主题保存失败","Could not save theme"));})}>{t(label,englishLabel)}</button>)}</div></div>
       {epub&&<div className="ax-read-section ax-type-settings">
         <label className="ax-read-inline"><strong>{t("字体","Font")}</strong><select aria-label={t("EPUB 字体","EPUB font")} disabled={busy}
           value={setting("reader.epub-font","system")} onChange={e=>save("reader.epub-font",e.currentTarget.value)}>{fonts.map(([key,zh,en])=><option key={key} value={key}>{t(zh,en)}</option>)}</select></label>
@@ -153,7 +179,7 @@ export function ReadingAppearancePanel({reading,onClose}:{reading?:ReadingAppear
         {epub?<div className="ax-read-section">{metric("reader.epub-margin","页边距","Page margin",16,100,2,0)}
           {metric("reader.epub-paragraph-spacing","段间距","Paragraph spacing",0,2,.1,1)}
           {toggleSetting("reader.epub-justified","两端对齐","Justify text",true)}
-          <button className="ax-read-plain" disabled={busy} onClick={()=>run(async()=>{for(const [key,value] of Object.entries(defaults))await setSetting(key,value);})}>{t("恢复默认排版","Restore default typography")}</button></div>:
+          <button className="ax-read-plain" disabled={busy} onClick={()=>run(async()=>{for(const [key,value] of Object.entries(defaults)){const ok=await setSetting(key,value);if(ok===false)throw new Error(t("恢复默认排版失败","Could not restore default typography"));}})}>{t("恢复默认排版","Restore default typography")}</button></div>:
           <div className="ax-read-inline"><span>{t("缩放","Zoom")}</span><div className="ax-read-zoom">
             <button disabled={!activeReader||zoom===undefined||zoom<=.25||doc?.format==="media"} aria-label={t("缩小文档","Zoom out")} onClick={()=>run(()=>owner("reader.zoom",String(Math.max(.25,Number(((zoom??1)-.15).toFixed(2))))))}><Minus size={14}/></button>
             <button disabled={!activeReader||zoom===undefined||doc?.format==="media"} aria-label={t("恢复文档缩放为 100%","Reset zoom to 100%")} onClick={()=>run(()=>owner("reader.zoom","1"))}>{zoom===undefined?"—":Math.round(zoom*100)+"%"}</button>
@@ -164,7 +190,7 @@ export function ReadingAppearancePanel({reading,onClose}:{reading?:ReadingAppear
           <SettingSwitch label={t("显示书页查找器","Show page navigator")} hint={t("目录、缩略图、书签、手写与卡片","Contents, thumbnails, bookmarks, handwriting and cards")}
             on={nav} disabled={!activeReader||immersive} change={value=>run(async()=>{const response=await owner("reader.sidebar",String(value));setNav(response.navigatorVisible===true);})}/>
           <SettingSwitch label={t("显示研究侧栏","Show research sidebar")} on={study?research:settings["reader.inspector-visible"]==="true"} disabled={!activeReader||immersive}
-            change={value=>run(async()=>{if(study){const result=await owner("reader.inspector",String(value));setResearch(result.inspector===true);}else await setSetting("reader.inspector-visible",String(value));})}/>
+            change={value=>run(async()=>{if(study){const result=await owner("reader.inspector",String(value));setResearch(result.inspector===true);}else{const ok=await setSetting("reader.inspector-visible",String(value));if(ok===false)throw new Error(t("设置保存失败","Could not save the setting"));}})}/>
           {toggleSetting("reader.immersive","沉浸阅读","Immersive reading",false,!actual,t("收起工具栏与侧栏，专注文档","Hide toolbars and sidebars while reading"))}
         </div>
         <div className="ax-read-section ax-reading-divider">

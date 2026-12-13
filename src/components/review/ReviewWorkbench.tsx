@@ -4,7 +4,7 @@ import { HIGHLIGHT_PALETTE, type AexusDocument, type Flashcard, type ReviewLog }
 import { ReaderGlyph } from "../common/ReaderGlyph";
 import { ReviewRows, reviewStateNames } from "./ReviewQueue";
 import { RichText, splitClozes, type Translate } from "./ReviewContent";
-import { questionModes } from "./ReviewQueueState";
+import { deckDisplayLabel, deckFilterFromName, questionModes } from "./ReviewQueueState";
 import { Stats } from "./ReviewPanels";
 import { ReviewDeckHome, type DeckHomeControls } from "./ReviewDeckHome";
 import type { ReviewOptions, ReviewTab } from "./ReviewQueueState";
@@ -29,9 +29,9 @@ function dueLabel(seconds:number,t:Translate) {
   return t(label+zh+"后","in "+label+en);
 }
 
-export function ReviewWorkbench({opt,patch,cards,all,card,studyId,scopedStats,select,back,t,image,revision,logs,deckControls,onEdit,onReviewNow,onBatchStar,onBatchDelete,onSetDueToday,onOpenSource,onLocateMap}:{
-  opt:ReviewOptions;patch:(values:Partial<ReviewOptions>)=>void; cards:Flashcard[];all:Flashcard[];card?:Flashcard;
-  studyId:string|null;scopedStats:boolean;select:(id:string)=>void;back:boolean;image?:string|null;t:Translate;revision:number;logs:ReviewLog[];deckControls:DeckHomeControls;
+export function ReviewWorkbench({opt,patch,onSelectDeck,cards,all,card,studyId,scopedStats,activeFilterCount=0,onClearFilters,select,back,t,image,revision,logs,logsLoading,todayLogsReady,logsError,onRetryLogs,deckControls,onEdit,onReviewNow,onBatchStar,onBatchDelete,onSetDueToday,onOpenSource,onLocateMap}:{
+  opt:ReviewOptions;patch:(values:Partial<ReviewOptions>)=>void; onSelectDeck?:(deckFilter:string, tab?:ReviewTab)=>void; cards:Flashcard[];all:Flashcard[];card?:Flashcard;
+  studyId:string|null;scopedStats:boolean;activeFilterCount?:number;onClearFilters?:()=>void;select:(id:string)=>void;back:boolean;image?:string|null;t:Translate;revision:number;logs:ReviewLog[];logsLoading?:boolean;todayLogsReady?:boolean;logsError?:string;onRetryLogs?:()=>void;deckControls:DeckHomeControls;
   onEdit:(card:Flashcard)=>void;
   onReviewNow?:(card:Flashcard)=>void;
   onBatchStar?:(ids:string[], starred:boolean)=>Promise<void>;
@@ -40,8 +40,14 @@ export function ReviewWorkbench({opt,patch,cards,all,card,studyId,scopedStats,se
   onOpenSource?:(card:Flashcard)=>void;
   onLocateMap?:(card:Flashcard)=>void;
 }){
-  if(opt.tab==="statsHeatmap")return <section className="rv-analytics" data-review-page="statsHeatmap"><Stats key={revision} studyId={studyId} scopedCards={scopedStats ? cards : undefined} scopedLogs={logs} scopeLabel={opt.deckName || undefined} t={t} onSelectDeck={name=>patch({deckName:name,tab:"dueStage"})}/></section>;
-  if(opt.tab==="deckHome")return <ReviewDeckHome cards={all} logs={logs} studyId={studyId} t={t} {...deckControls}/>;
+  if(opt.tab==="statsHeatmap")return <section className="rv-analytics" data-review-page="statsHeatmap">
+    {scopedStats && (activeFilterCount > 0 || opt.search.trim()) && onClearFilters && <div className="rv-analytics-scope-banner" role="status">
+      <span>{t(`当前统计仅含符合筛选的 ${cards.length} 张卡片`, `Showing analytics for ${cards.length} filtered cards`)}</span>
+      <button type="button" onClick={onClearFilters}>{t("清除筛选", "Clear filters")}</button>
+    </div>}
+    <Stats key={revision} studyId={studyId} scopedCards={scopedStats ? cards : undefined} scopedLogs={logs} logsLoading={logsLoading} logsError={logsError} onRetryLogs={onRetryLogs} scopeLabel={opt.deckName ? deckDisplayLabel(opt.deckName, t) : undefined} t={t} onSelectDeck={name=>onSelectDeck?onSelectDeck(deckFilterFromName(name),"dueStage"):patch({deckName:deckFilterFromName(name),tab:"dueStage"})}/>
+  </section>;
+  if(opt.tab==="deckHome")return <ReviewDeckHome cards={all} logs={logs} todayLogsReady={todayLogsReady} logsError={logsError} onRetryLogs={onRetryLogs} studyId={studyId} t={t} {...deckControls}/>;
   const selected = new Set(opt.selectedCardIDs);
   const visibleSelected = selected.size ? cards.filter(c => selected.has(c.id)).map(c => c.id) : [];
   const openRowMenu = (c: Flashcard, row: HTMLElement) => {
@@ -115,11 +121,11 @@ export function ReviewWorkbench({opt,patch,cards,all,card,studyId,scopedStats,se
             <span><strong><i style={{background:(HIGHLIGHT_PALETTE[c.colorIndex]??HIGHLIGHT_PALETTE[0]).cardHeader}}/>{title}{c.isStarred && " ★"}</strong>
               {!opt.compact && <>
                 {prompt && prompt!==title && <small>{prompt}</small>}
-                <small className="rv-browser-narrow">{c.deckName} · {types[c.questionMode]}</small>
+                <small className="rv-browser-narrow">{deckDisplayLabel(c.deckName, t)} · {types[c.questionMode]}</small>
                 {!!c.tags.length && <small>{c.tags.map(tag=>tag.startsWith("#")?tag:"#"+tag).join("  ")}</small>}
               </>}
             </span>
-            <span>{c.deckName}</span><span>{types[c.questionMode]}</span><span data-state={c.state}>{states[c.state]}</span>
+            <span>{deckDisplayLabel(c.deckName, t)}</span><span>{types[c.questionMode]}</span><span data-state={c.state}>{states[c.state]}</span>
             <span title={new Date(c.dueAt).toLocaleString()} data-due={c.dueAt<=now}>{dueLabel((c.dueAt-now)/1000,t)}</span>
           </button>
         </div>;
@@ -155,11 +161,11 @@ function FilterSelectionIndicator({selected}:{selected:boolean}) {
     </svg> : <i/>}</span>;
 }
 
-export function ReviewQueueFilters({opt,patch,cards,documents,t,mode,setMode,count,activeFilterCount,clear}:{
-  opt:ReviewOptions;patch:(values:Partial<ReviewOptions>)=>void;cards:Flashcard[];documents:AexusDocument[];t:Translate;
+export function ReviewQueueFilters({opt,patch,onSelectDeck,cards,documents,t,mode,setMode,count,activeFilterCount,clear}:{
+  opt:ReviewOptions;patch:(values:Partial<ReviewOptions>)=>void;onSelectDeck?:(deckFilter:string)=>void;cards:Flashcard[];documents:AexusDocument[];t:Translate;
   mode:string;setMode:(value:string)=>void;count:number;activeFilterCount:number;clear:()=>void;
 }) {
-  const decks = [...new Set(cards.map(c=>c.deckName).filter(Boolean))].sort();
+  const decks = [...new Set(cards.map(c=>c.deckName))].sort((a,b)=>a.localeCompare(b));
   const tags = [...new Set(cards.flatMap(c=>c.tags))].sort();
   const sourceIDs = new Set(cards.map(c=>c.documentID));
   const sources = documents.filter(doc=>sourceIDs.has(doc.id) && !doc.isTrashed)
@@ -178,6 +184,10 @@ export function ReviewQueueFilters({opt,patch,cards,documents,t,mode,setMode,cou
     <h4>{t("颜色","Color")}</h4>{HIGHLIGHT_PALETTE.map(color=>row("color."+color.index,t(color.name,"Color "+(color.index+1)),opt.colorIndex===color.index,()=>patch({colorIndex:opt.colorIndex===color.index?-1:color.index}),color.cardHeader))}
     <h4>{t("题型","Question type")}</h4>{(Object.keys(questionModes) as (keyof typeof questionModes)[]).map(key=>row("mode."+key,t(questionModes[key][0],questionModes[key][1]),mode===key,()=>setMode(mode===key?"":key)))}
     {row("mode.qa",t("所有问答题","All question and answer cards"),mode==="qa",()=>setMode(mode==="qa"?"":"qa"))}
-    {!!decks.length && <><h4>{t("卡片组","Deck")}</h4>{decks.map(deck=>row("deck."+deck,deck,opt.deckName===deck,()=>patch({deckName:opt.deckName===deck?"":deck})))}</>}
+    {!!decks.length && <><h4>{t("卡片组","Deck")}</h4>{decks.map(deck=>{
+      const filterVal = deckFilterFromName(deck);
+      const next = opt.deckName === filterVal ? "" : filterVal;
+      return row("deck."+(deck || "__untitled__"), deckDisplayLabel(deck, t), opt.deckName===filterVal, ()=>onSelectDeck ? onSelectDeck(next) : patch({deckName:next}));
+    })}</>}
   </div><footer><button type="button" data-control-id="review.filter.clear" disabled={!canClear} onClick={clear}>{t("清除筛选与搜索","Clear filters and search")}</button><span>{t(count+" 张",count+" cards")}</span></footer></>;
 }

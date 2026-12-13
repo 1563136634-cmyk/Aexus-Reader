@@ -147,7 +147,12 @@ export class WorkbookSession {
     this.cancelAutosave();
     if (this.edits.pending && !this.state.blocked)
       this.stop(new Error("The study editor closed with unsaved changes."));
-    void this.enqueue(() => lease.close()).catch(reason => {
+    void this.enqueue(() => lease.close()).then(() => {
+      if (!this.lease && this.canDiscard(this.dbPath)) {
+        const key = JSON.stringify([this.dbPath, this.id]);
+        if (sessions.get(key) === this) sessions.delete(key);
+      }
+    }, reason => {
       if (!this.lease && !this.state.blocked) this.update({error:String(reason)});
     });
   }

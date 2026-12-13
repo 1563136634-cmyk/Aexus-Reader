@@ -8,5 +8,5 @@
 }
 .mi-annotation-delete { padding:12px; }
 .mi-panel .mi-annotation-delete button {
-  width:100%; height:28px; min-height:28px; padding:0 6px; color:var(--status-danger,#bb3345);
+  width:100%; height:28px; min-height:28px; padding:0 6px; color:var(--danger-text,#bb3345);
 }

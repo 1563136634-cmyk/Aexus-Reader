@@ -15,12 +15,15 @@ pub(crate) struct RestoredLibrary(Mutex<Option<PathBuf>>);
 
 impl RestoredLibrary {
     pub(crate) fn remember(&self, database: &Path) {
-        *self.0.lock().unwrap() = database.canonicalize().ok();
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) =
+            aexus_core::portable_path::canonicalize_portable(database).ok();
     }
 
     fn check(&self, database: &Path) -> CmdResult<()> {
-        let resolved = database.canonicalize().map_err(map_err)?;
-        if self.0.lock().unwrap().as_ref() != Some(&resolved) || !resolved.is_file() {
+        let resolved = aexus_core::portable_path::canonicalize_portable(database).map_err(map_err)?;
+        if self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref() != Some(&resolved)
+            || !resolved.is_file()
+        {
             return Err("恢复目标已改变，请重新检查文库".into());
         }
         Ok(())

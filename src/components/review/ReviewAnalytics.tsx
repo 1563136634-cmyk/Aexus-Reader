@@ -121,7 +121,7 @@ function Forecast({ stats: s, t }: { stats: ReviewStats; t: Translate }) {
           {d.dueCount > 0 && <><b>{d.dueCount}</b><div className="rv-forecast-stack">
             {d.learningCount > 0 && <i style={{ height: Math.max(3, d.learningCount / yMax * 88), background: "var(--status-success)" }}/>}
             {d.reviewCount > 0 && <i style={{ height: Math.max(3, d.reviewCount / yMax * 88), background: "var(--accent)" }}/>}</div></>}</div>)}</div>
-      <div className="rv-forecast-labels">{s.forecast.map((d, i) => <span key={d.date}>{[0, 3, 7, 13].includes(i) && <><i/>{i === 0 ? t("今日", "Today") : t("+" + (i === 13 ? 14 : i) + "天", "+" + (i === 13 ? 14 : i) + "d")}</>}</span>)}</div></div>
+      <div className="rv-forecast-labels">{s.forecast.map((d, i) => <span key={d.date}>{[0, 3, 7, 13].includes(i) && <><i/>{i === 0 ? t("今日", "Today") : t("+" + i + "天", "+" + i + "d")}</>}</span>)}</div></div>
   </section>;
 }
 
@@ -145,7 +145,7 @@ export function ReviewAnalytics({ stats: s, t, onSelectDeck }: { stats: ReviewSt
       <div className="rv-grade-legend">{gradeNames.map(([zh, en], i) => <span key={i}><i style={{ background: gradeColors[i] }}/>{t(zh, en)}<small>{totals[i]}{reviewCount ? " · " + Math.round(100 * totals[i] / reviewCount) + "%" : ""}</small></span>)}</div></section>
     {!!s.decks.length && <section className="rv-analytics-card rv-analytics-decks"><h3>{t("卡片组", "Decks")}</h3>{s.decks.map(deck => {
       const content = <><span><LibraryGlyph name="review" size={18}/><strong>{deck.name || t("未命名卡片组", "Untitled deck")}</strong><small>{t(deck.totalCards + " 张", deck.totalCards + " cards")}</small>{onSelectDeck && <ChevronRight size={12}/>}</span>
-        <span className="rv-deck-counts">{[[t("新卡", "New"), deck.newDue, "var(--accent)"], [t("学习中", "Learning"), deck.learningDue, "var(--status-danger)"], [t("待复习", "Due"), deck.reviewDue, "var(--status-success)"]].map(([label, count, color]) =>
+        <span className="rv-deck-counts">{[[t("新卡", "New"), deck.newDue, "var(--accent)"], [t("学习中", "Learning"), deck.learningDue, "var(--danger-text)"], [t("待复习", "Due"), deck.reviewDue, "var(--status-success)"]].map(([label, count, color]) =>
           <small key={label} style={{ color: count ? color : undefined } as CSSProperties}>{label} {count}</small>)}</span></>;
       return onSelectDeck ? <button key={deck.name} type="button" data-review-analytics-deck={deck.name} onClick={() => onSelectDeck(deck.name)}>{content}</button>
         : <div className="rv-analytics-deck" key={deck.name}>{content}</div>;

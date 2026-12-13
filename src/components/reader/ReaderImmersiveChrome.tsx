@@ -72,17 +72,17 @@ export function ReaderImmersiveChrome({ documents, document, actions, tool, supp
         ...finderLabels.map(([zh,en,index]) => ({title:t(zh,en),run:()=>actions.selectNavigatorTab(index)}))
       ])}><FileText size={19}/><ChevronDown size={8}/></button>{divider}
       {button(t("加入学习集", "Add to study set"), "document.immersive.studySet", <Network size={20}/>, onAttach)}{divider}
-      <button type="button" aria-label={t("文档内查找", "Find in document")} title={t("文档内查找", "Find in document")} data-control-id="document.immersive.search" onClick={actions.openFind}
+      <button type="button" disabled={document.format === "media"} aria-label={t("文档内查找", "Find in document")} title={t("文档内查找", "Find in document")} data-control-id="document.immersive.search" onClick={actions.openFind}
         onContextMenu={e=>{e.preventDefault();showMenu(e,[{title:t("书页查找", "Page finder"),run:()=>actions.selectNavigatorTab(0)},{title:t("搜索全部文档与摘录", "Search all documents and excerpts"),run:()=>store.setShowOmniSearch(true)}]);}}><ReaderGlyph kind="search" size={20}/></button>
     </div>
     <div ref={dock} className="reader-immersive-capsule reader-immersive-bottom" data-visible={visible} data-control-id="document.immersive.tools" role="toolbar" aria-label={t("沉浸阅读工具", "Immersive reading tools")}
       inert={!visible} onFocusCapture={()=>{stop();setVisible(true);}} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget))schedule.current();}}>
       {!collapsed && <>
         {button(t("阅读模式", "Reading mode"), "document.immersive.mode.reading", <BookOpen size={20}/>, ()=>void changeMode("reading"), mode==="reading")}
-        {button(t("书写与编辑模式", "Writing and editing mode"), "document.immersive.mode.writing", <ReaderGlyph kind="pen" size={20}/>, ()=>void changeMode("writing"), mode==="writing")}
+        {button(t("书写与编辑模式", "Writing and editing mode"), "document.immersive.mode.writing", <ReaderGlyph kind="pen" size={20}/>, ()=>void changeMode("writing"), mode==="writing", document.format === "media")}
         {button(t("回忆模式", "Recall mode"), "document.immersive.mode.recall", <Brain size={20}/>, ()=>void changeMode("recall"), mode==="recall")}{divider}
         {mode==="reading" && <>{themeButton}
-          {button(t("标题摘录", "Title excerpt"), "document.immersive.titleLink", <MessageSquare size={20}/>, ()=>onTool(tool==="selectText"?"hand":"selectText"))}
+          {button(t("标题摘录", "Title excerpt"), "document.immersive.titleLink", <MessageSquare size={20}/>, ()=>onTool(tool==="selectText"?"hand":"selectText"), tool==="selectText", !supportedTools.includes("selectText"))}
           {button(t("框选摘录", "Rectangle excerpt"), "document.immersive.excerpt", <StudyReaderGlyph kind="marqueeSelect" size={20}/>, ()=>onTool(tool==="rectExcerpt"?"hand":"rectExcerpt"), tool==="rectExcerpt", !supportedTools.includes("rectExcerpt"))}
         </>}
         {mode==="writing" && <><button type="button" aria-label={t("选择摘录或手写工具", "Choose excerpt or drawing tool")} data-control-id="document.immersive.writing.tools" onClick={e=>showMenu(e,[

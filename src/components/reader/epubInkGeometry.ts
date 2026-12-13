@@ -51,7 +51,7 @@ function nativeIndex(article:HTMLElement):TextIndex {
     const tag=n.tagName;
     if(n.dataset.readerMathSource!==undefined){buffer.push({text:n.dataset.readerMathSource,from:0});return;}
     if(tag==="BR"){buffer.push({text:"\n",from:0});return;}
-    if(tag==="IMG"||tag==="HR"){flush(pre);literal(tag==="HR"?"────────────\n":n.getAttribute("src")?"\uFFFC\n":"[插图："+(n.getAttribute("alt")??"")+"]\n");return;}
+    if(tag==="IMG"||tag==="HR"){flush(pre);literal(tag==="HR"?"────────────\n":(n.getAttribute("src")||n.getAttribute("data-aexus-epub-asset"))?"\uFFFC\n":"[插图："+(n.getAttribute("alt")??"")+"]\n");return;}
     if(tag==="TABLE"&&n instanceof HTMLTableElement){
       flush(pre);const rows=Array.from(n.rows),columns=rows.reduce((m,r)=>Math.max(m,r.cells.length),0);
       for(const row of rows)for(let c=0;c<columns;c++){const cell=row.cells[c];if(cell){cell.childNodes.forEach(node=>visit(node));if(buffer.some(p=>p.text.trim()))flush(false);else{buffer=[];literal("\n");}}else literal("\n");}

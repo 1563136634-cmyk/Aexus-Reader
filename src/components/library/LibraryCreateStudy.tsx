@@ -172,7 +172,7 @@ export function LibraryCreateStudy({ initialDocumentIDs, parentID, signature, cl
       {busy === "import" && <p className="al-study-dialog-status" role="status">{importReceipt ? t("正在刷新导入结果…", "Refreshing imported items…") : t("正在导入…", "Importing…")}</p>}
       {importReceipt && <p className="al-study-dialog-status" role="status">{t("已完成的导入已保留；请点击“重试刷新”后继续创建。", "Completed imports are retained. Choose Retry refresh before creating the study set.")}</p>}
       {error && <p className="al-error" role="alert">{error}</p>}
-      <LibraryDialogActions confirmTitle={t("创建学习集", "Create study set")} close={close} confirmDisabled={busy !== null || importReceipt !== null}/>
+      <LibraryDialogActions confirmTitle={t("创建学习集", "Create study set")} close={close} locked={busy !== null} confirmDisabled={busy !== null || importReceipt !== null}/>
     </form>
   </LibraryDialog>;
 }

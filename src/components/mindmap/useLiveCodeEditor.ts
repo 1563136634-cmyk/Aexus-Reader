@@ -1,9 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { api } from "../../api/tauri";
 import { useText } from "../../store/i18n";
 import type { StandaloneDocumentOwner } from "../../store/standaloneOwner";
 import type { Sheet, Workbook } from "../../types/aexus";
 import type { WorkbookSession } from "./WorkbookSession";
+import { reconcileTaskRollups } from "./workbookEditing";
 import type { CodeLanguage } from "./LiveCodeEditor";
 import { documentDrafts, hasLiveCodeDraft, type Draft } from "./LiveCodeDrafts";
 import { liveCodeInputSelector, readLiveCodeText } from "./LiveCodeDocument";
@@ -47,7 +50,12 @@ export function useLiveCodeEditor({
   const initial = useRef(drafts.get(sheet.id));
   const [text, setText] = useState(initial.current?.text ?? "");
   const [language, setLanguage] = useState<CodeLanguage>(initial.current?.language ?? "markdown");
-  const [status, setStatus] = useState<"loading" | "dirty" | "ok" | "error">(initial.current ? "dirty" : "loading");
+  const [status, setStatusState] = useState<"loading" | "dirty" | "ok" | "error">(initial.current ? "dirty" : "loading");
+  const statusRef = useRef<"loading" | "dirty" | "ok" | "error">(initial.current ? "dirty" : "loading");
+  const setStatus = (next: "loading" | "dirty" | "ok" | "error") => {
+    statusRef.current = next;
+    setStatusState(next);
+  };
   const [issues, setIssues] = useState<string[]>([]);
   const [conflict, setConflict] = useState(false);
   const mounted = useRef(false);
@@ -74,6 +82,8 @@ export function useLiveCodeEditor({
   const burst = useRef<{token:symbol;lastEdit:number} | null>(null);
   const pendingGroup = useRef<symbol | null>(null);
   const explicitIntent = useRef(0);
+  const discardSeq = useRef(0);
+  const draftHistory = useRef<{ undo: string[]; redo: string[] }>({ undo: [], redo: [] });
   const t = useText();
 
   useLayoutEffect(() => {
@@ -137,6 +147,7 @@ export function useLiveCodeEditor({
           return flush(force, automatic);
         }
         const next = {...base,...result.sheet};
+        reconcileTaskRollups(next);
         const unchanged = sameAppliedSheet(base,next);
         if (!unchanged) {
           lastApplied.current = next;
@@ -150,6 +161,11 @@ export function useLiveCodeEditor({
         noOpDraft.current = unchanged && edit.text !== synced.current?.text;
         draft.current = undefined;
         drafts.delete(sheet.id);
+        if (!automatic) {
+          draftHistory.current = { undo: [], redo: [] };
+        } else {
+          draftHistory.current.undo = [];
+        }
         setIssues(result.warnings ?? []);
         setStatus("ok");
         setConflict(false);
@@ -171,9 +187,11 @@ export function useLiveCodeEditor({
   async function discardTextDraft(serializeCanvas = false) {
     if (!ownsInput() || drafts.get(sheet.id) !== draft.current) return;
     version.current++;
+    discardSeq.current++;
     window.clearTimeout(debounce.current);
     draft.current=undefined;drafts.delete(sheet.id);
     burst.current=null;pendingGroup.current=null;noOpDraft.current=false;
+    draftHistory.current={undo:[],redo:[]};
     setConflict(false);setIssues([]);onDiagnosticsChange(false);
     const source=synced.current;
     if(!serializeCanvas && source && source.sheet===active.current && source.language===format.current){
@@ -187,19 +205,50 @@ export function useLiveCodeEditor({
     const pending=draft.current;
     if(!pending){
       burst.current=null;
+      if(redo && draftHistory.current.redo.length){
+        const nextText=draftHistory.current.redo.pop()!;
+        draftHistory.current.undo.push(code.current);
+        if(draftHistory.current.undo.length>100)draftHistory.current.undo.shift();
+        applyLocalDraftText(nextText, format.current);
+        return false;
+      }
       if(!redo&&noOpDraft.current){await discardTextDraft();return false;}
       return true;
     }
-    const revision=version.current;
-    if(!redo&&checkLiveCodeSyntax(pending.text,pending.language,t)){
-      await discardTextDraft();return false;
+    const syntaxIssue=checkLiveCodeSyntax(pending.text,pending.language,t);
+    const hasLocalRedo = redo && draftHistory.current.redo.length > 0;
+    if(syntaxIssue || statusRef.current==="error" || hasLocalRedo){
+      const stack=redo?draftHistory.current.redo:draftHistory.current.undo;
+      const other=redo?draftHistory.current.undo:draftHistory.current.redo;
+      if(stack.length){
+        const nextText=stack.pop()!;
+        other.push(code.current);
+        if(other.length>100)other.shift();
+        applyLocalDraftText(nextText, pending.language);
+        return false;
+      }
+      if(!redo && (syntaxIssue || statusRef.current==="error")){
+        await discardTextDraft();
+        return false;
+      }
+      return false;
     }
+    const revision=version.current;
     const applied=await flush();
     if(!ownsInput()||!mounted.current||revision!==version.current)return false;
     if(!applied){
-      if(!redo&&pending===draft.current&&pending?.base===active.current)await discardTextDraft();
+      if(!redo){
+        if(draftHistory.current.undo.length){
+          const nextText=draftHistory.current.undo.pop()!;
+          draftHistory.current.redo.push(code.current);
+          applyLocalDraftText(nextText, pending.language);
+        } else {
+          await discardTextDraft();
+        }
+      }
       return false;
     }
+    draftHistory.current={undo:[],redo:[]};
     if(!redo&&noOpDraft.current){await discardTextDraft();return false;}
     return true;
   }
@@ -268,8 +317,10 @@ export function useLiveCodeEditor({
       if (pendingCanonical.current === s) pendingCanonical.current = null;
       displayedSheet.current = s;
       synced.current = {sheet:s,language:lang,text:next};
+      const unchangedText = preserveGroup && next === code.current;
       code.current = next;
       sourceLanguage.current = lang;
+      if (!unchangedText) draftHistory.current = { undo: [], redo: [] };
       setText(next);
       setStatus("ok");
       setIssues([]);
@@ -330,9 +381,32 @@ export function useLiveCodeEditor({
     burst.current={token,lastEdit:now};
     pendingGroup.current=token;
   }
+  function applyLocalDraftText(next: string, lang: CodeLanguage) {
+    noOpDraft.current = false;
+    version.current++;
+    code.current = next;
+    sourceLanguage.current = lang;
+    setText(next);
+    format.current = lang;
+    setLanguage(lang);
+    const current = active.current, source = synced.current;
+    const displayed = displayedSheet.current ?? (source?.language === lang ? source.sheet : null);
+    const base = draft.current?.base ?? (displayed?.id === current.id ? displayed : current);
+    remember({text: next, language: lang, base});
+    setStatus("dirty");
+    setIssues([]);
+    setConflict(false);
+    window.clearTimeout(debounce.current);
+    if (!composing.current) debounce.current = window.setTimeout(() => { void flush(false,true); }, liveCodeSyncDelayMs);
+  }
   function edit(next: string, lang = format.current, typing = true) {
     if (!ownsInput()) return;
     if(typing&&next===code.current&&lang===format.current)return;
+    if(next!==code.current){
+      draftHistory.current.undo.push(code.current);
+      if(draftHistory.current.undo.length>100)draftHistory.current.undo.shift();
+      draftHistory.current.redo=[];
+    }
     if(!typing){burst.current=null;pendingGroup.current=null;}
     else if(!composing.current)markTyping();
     noOpDraft.current = false;
@@ -418,9 +492,29 @@ export function useLiveCodeEditor({
 
   async function applyExplicitSource(content: string, lang: CodeLanguage, intent = ++explicitIntent.current) {
     if (composing.current || !ownsInput()) return;
-    const revision = version.current, pending = draft.current;
-    if (pending && !checkLiveCodeSyntax(pending.text, pending.language, t) && !await flush()) return;
-    if (!mounted.current || !ownsInput() || revision !== version.current || intent !== explicitIntent.current) return;
+    const revision = version.current, discarded = discardSeq.current, pending = draft.current;
+    if (pending) {
+      const syntaxIssue = checkLiveCodeSyntax(pending.text, pending.language, t);
+      if (syntaxIssue || statusRef.current === "error" || conflict) {
+        const msg = t(
+          "当前代码草稿包含未保存的错误或冲突，继续将会用新内容覆盖草稿。确定替换？",
+          "The current code draft has unsaved errors or conflicts. Continuing will replace it with the new content. Replace draft?"
+        );
+        const ok = isTauri()
+          ? await confirmDialog(msg, { title: t("替换当前代码草稿", "Replace code draft"), kind: "warning", okLabel: t("替换", "Replace"), cancelLabel: t("取消", "Cancel") })
+          : window.confirm(msg);
+        if (!ok || !mounted.current || !ownsInput() || composing.current || revision !== version.current || discarded !== discardSeq.current || intent !== explicitIntent.current) return;
+        // Drop the stale/conflicted draft so edit() captures the fresh active sheet as its base.
+        draft.current = undefined;
+        drafts.delete(sheet.id);
+        setConflict(false);
+      } else {
+        if (!await flush()) return;
+        if (!mounted.current || !ownsInput() || composing.current || discarded !== discardSeq.current || intent !== explicitIntent.current || draft.current) return;
+      }
+    } else if (!mounted.current || !ownsInput() || composing.current || revision !== version.current || discarded !== discardSeq.current || intent !== explicitIntent.current) {
+      return;
+    }
     edit(content, lang, false);
     await flush();
   }

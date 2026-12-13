@@ -2,8 +2,95 @@ use super::{write_card,AexusDatabase};
 use aexus_review::{Flashcard,FlashcardState};
 use anyhow::{ensure,Result};
 use rusqlite::params;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryReviewSummary {
+    pub study_set_id: String,
+    pub total: usize,
+    pub due: usize,
+    pub fresh: usize,
+    pub next_due_at: Option<f64>,
+    pub preview: Vec<Flashcard>,
+}
 
 impl AexusDatabase {
+    /// Reschedule every card in a deck to be due immediately while preserving all FSRS/SM-2 scheduling history.
+    pub fn schedule_review_deck_due_today(&self, study_id: &str, deck: &str) -> Result<usize> {
+        ensure!(!study_id.is_empty(), "schedule-deck requires a study set");
+        self.with_transaction(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT payload_json FROM flashcards WHERE study_set_id=?1 AND deck_name=?2",
+            )?;
+            let records = stmt
+                .query_map(params![study_id, deck], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            drop(stmt);
+            let now = crate::models::now_millis();
+            for raw in &records {
+                let mut card: Flashcard = serde_json::from_str(raw)?;
+                card.due_at = now;
+                write_card(conn, &card)?;
+                conn.execute("DELETE FROM review_undo WHERE card_id=?1", [&card.id])?;
+            }
+            Ok(records.len())
+        })
+    }
+
+    /// Lightweight per-study summary for the Library review shelf without transferring full card payloads.
+    pub fn list_library_review_summaries(&self, now_ms: f64) -> Result<Vec<LibraryReviewSummary>> {
+        self.with_conn(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            let mut agg_stmt = tx.prepare(
+                "SELECT f.study_set_id, \
+                        COUNT(*) AS total, \
+                        SUM(CASE WHEN f.due_at <= ?1 THEN 1 ELSE 0 END) AS due, \
+                        SUM(CASE WHEN f.state = 0 THEN 1 ELSE 0 END) AS fresh, \
+                        MIN(CASE WHEN f.due_at > ?1 THEN f.due_at END) AS next_due_at \
+                 FROM flashcards f \
+                 LEFT JOIN study_sets s ON f.study_set_id = s.id \
+                 WHERE COALESCE(s.is_trashed, 0) = 0 \
+                 GROUP BY f.study_set_id \
+                 ORDER BY f.study_set_id ASC",
+            )?;
+            let mut summaries: Vec<LibraryReviewSummary> = agg_stmt
+                .query_map([now_ms], |row| {
+                    Ok(LibraryReviewSummary {
+                        study_set_id: row.get::<_, String>(0)?,
+                        total: row.get::<_, i64>(1)? as usize,
+                        due: row.get::<_, i64>(2)? as usize,
+                        fresh: row.get::<_, i64>(3)? as usize,
+                        next_due_at: row.get::<_, Option<f64>>(4)?,
+                        preview: Vec::with_capacity(3),
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            drop(agg_stmt);
+
+            if !summaries.is_empty() {
+                let mut prev_stmt = tx.prepare(
+                    "SELECT payload_json FROM flashcards \
+                     WHERE study_set_id = ?1 \
+                     ORDER BY due_at ASC \
+                     LIMIT 3",
+                )?;
+                for summary in &mut summaries {
+                    let payloads = prev_stmt
+                        .query_map([&summary.study_set_id], |row| row.get::<_, String>(0))?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    for payload_json in payloads {
+                        let card: Flashcard = serde_json::from_str(&payload_json)?;
+                        summary.preview.push(card);
+                    }
+                }
+                drop(prev_stmt);
+            }
+            tx.commit()?;
+            Ok(summaries)
+        })
+    }
+
     /// Reset the selected scheduling records together. Review history is retained as in Swift;
     /// snapshots taken before this reset may no longer be replayed by the review undo command.
     pub fn reset_review_progress(&self, study_id:Option<&str>, deck:Option<&str>, card_id:Option<&str>)->Result<usize> {

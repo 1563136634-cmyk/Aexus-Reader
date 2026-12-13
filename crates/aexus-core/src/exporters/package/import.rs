@@ -251,7 +251,7 @@ pub(super) fn import_study_archive(
     fs::create_dir_all(&root)?;
     let stage = tempfile::Builder::new()
         .prefix("Package-")
-        .tempdir_in(fs::canonicalize(&root)?)?;
+        .tempdir_in(crate::portable_path::canonicalize_portable(&root)?)?;
     let allowed = import_assets(&mut zip, &names, &manifest, stage.path())?;
     let receipt = format!(
         "import.package.v2/{}",
@@ -301,7 +301,7 @@ pub(super) fn import_study_archive(
             }
         }
         walk_paths(&mut bundle,&mut |_,raw|{
-            if allowed.contains(raw){return Ok(stage.path().join(raw).to_string_lossy().into_owned());}
+            if allowed.contains(raw){return Ok(crate::portable_path::join_portable(stage.path(), raw).to_string_lossy().into_owned());}
             local.get(raw).cloned().ok_or_else(||anyhow!("学习包缺少所需资产 {raw}"))
         })?;
         prepare_ids(conn,&mut bundle,!history.is_empty())?;

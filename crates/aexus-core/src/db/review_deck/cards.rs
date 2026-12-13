@@ -16,7 +16,7 @@ fn split_position(title: &str) -> Option<(usize, usize)> {
     (p > 0 && p <= n).then(|| (p - 1, n))
 }
 
-pub(super) fn split_assignments(
+pub(in crate::db) fn split_assignments(
     peers: &[&Flashcard],
     markup: &str,
 ) -> HashMap<String, (usize, usize, usize)> {
@@ -172,12 +172,12 @@ pub(super) fn save_generated(
         .iter()
         .map(|t| t.index)
         .collect::<BTreeSet<_>>();
-    let split = split && groups.len() > 1;
     pool.sort_by(|a, b| progress_rank(b, a).then_with(|| a.id.cmp(&b.id)));
     let peers = pool
         .iter()
         .filter(|c| split_ordinal(&c.id).is_some())
         .collect::<Vec<_>>();
+    let split = (split || !peers.is_empty()) && groups.len() > 1;
     let assignments = split_assignments(&peers, &base.cloze_markup);
     if pool
         .iter()
@@ -201,11 +201,32 @@ pub(super) fn save_generated(
         }
         return Ok(refreshed);
     }
+    let id_available = |candidate: &str, reserved: &HashSet<String>| -> Result<bool> {
+        if reserved.contains(candidate) {
+            return Ok(false);
+        }
+        if pool.iter().any(|c| c.id == candidate) {
+            return Ok(true);
+        }
+        let occupied: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM flashcards WHERE id=?1)",
+            [candidate],
+            |r| r.get(0),
+        )?;
+        Ok(!occupied)
+    };
+    let mut reserved_ids = HashSet::new();
     let mut wanted = Vec::new();
     if split {
         for (i, g) in groups.iter().enumerate() {
             let mut card = base.clone();
-            card.id = format!("{key}#c{g}");
+            let mut candidate = format!("{key}#c{g}");
+            while !id_available(&candidate, &reserved_ids)? {
+                let suffix = uuid::Uuid::new_v4().simple().to_string();
+                candidate = format!("{key}#{}#c{g}", &suffix[..8]);
+            }
+            reserved_ids.insert(candidate.clone());
+            card.id = candidate;
             card.front_title = format!("{} ({}/{})", base.front_title, i + 1, groups.len());
             card.cloze_markup = cloze_text(&base.cloze_markup, ClozeText::Isolate(*g));
             card.front_prompt = cloze_text(&card.cloze_markup, ClozeText::Mask);
@@ -213,7 +234,10 @@ pub(super) fn save_generated(
         }
     } else {
         let mut card = base;
-        card.id = pool
+        let only_group = (groups.len() == 1 && !peers.is_empty())
+            .then(|| groups.iter().next().copied())
+            .flatten();
+        let mut candidate = pool
             .iter()
             .find(|c| split_ordinal(&c.id).is_none())
             .map(|c| c.id.clone())
@@ -221,24 +245,18 @@ pub(super) fn save_generated(
                 if split_ordinal(&key).is_some() {
                     format!("{key}#base")
                 } else {
-                    key
+                    key.clone()
                 }
             });
-        wanted.push((card, None));
+        while !id_available(&candidate, &reserved_ids)? {
+            let suffix = uuid::Uuid::new_v4().simple().to_string();
+            candidate = format!("{key}#{}", &suffix[..8]);
+        }
+        reserved_ids.insert(candidate.clone());
+        card.id = candidate;
+        wanted.push((card, only_group));
     }
     let mut old_payloads = HashMap::<String, Value>::new();
-    for (new, _) in &wanted {
-        let occupied: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM flashcards WHERE id=?1)",
-            [&new.id],
-            |r| r.get(0),
-        )?;
-        ensure!(
-            !occupied || pool.iter().any(|c| c.id == new.id),
-            "Card ID conflict outside selected deck/source: {}",
-            new.id
-        );
-    }
     for old in &pool {
         let raw: String = tx.query_row(
             "SELECT payload_json FROM flashcards WHERE id=?1",
@@ -249,8 +267,9 @@ pub(super) fn save_generated(
     }
     let mut claimed = HashSet::new();
     let mut matches = vec![None; wanted.len()];
-    // Plan all semantic matches first, before falling back to old ordinals or the base card.
-    if split {
+    // Plan all semantic matches first (including when split peers collapse to a single group),
+    // before falling back to old ordinals or the base card.
+    if wanted.iter().any(|(_, group)| group.is_some()) {
         for (i, (_, group)) in wanted.iter().enumerate() {
             if let Some(old) = pool
                 .iter()
@@ -273,15 +292,47 @@ pub(super) fn save_generated(
                         .find(|c| !claimed.contains(&c.id) && split_ordinal(&c.id).is_none())
                 })
         } else {
-            pool.first()
+            pool.iter().find(|c| !claimed.contains(&c.id))
         };
         if let Some(old) = known {
             claimed.insert(old.id.clone());
             matches[i] = Some(old);
         }
     }
+    // Preserve unmatched cards that carry independent review history or manually authored answers
+    // instead of silently discarding them or merging their logs into another card.
+    let preserved_ids: HashSet<String> = pool
+        .iter()
+        .filter(|old| {
+            !claimed.contains(&old.id)
+                && (old.is_answer_manually_edited == Some(true)
+                    || old.is_question_manually_edited == Some(true)
+                    || (split_ordinal(&old.id).is_some()
+                        && (old.reps > 0 || old.state != FlashcardState::New)))
+        })
+        .map(|old| old.id.clone())
+        .collect();
+    for (new, group) in &mut wanted {
+        if preserved_ids.contains(&new.id) {
+            let mut candidate = new.id.clone();
+            while preserved_ids.contains(&candidate) || !id_available(&candidate, &reserved_ids)? {
+                let suffix = uuid::Uuid::new_v4().simple().to_string();
+                candidate = match group {
+                    Some(g) if split => format!("{key}#{}#c{g}", &suffix[..8]),
+                    _ => format!("{key}#{}", &suffix[..8]),
+                };
+            }
+            reserved_ids.insert(candidate.clone());
+            new.id = candidate;
+        }
+    }
     let mut pending = Vec::new();
+    let mut result = Vec::new();
     for old in &pool {
+        if preserved_ids.contains(&old.id) {
+            result.push(old.clone());
+            continue;
+        }
         let target = matches
             .iter()
             .position(|c| c.is_some_and(|c| c.id == old.id))
@@ -291,18 +342,16 @@ pub(super) fn save_generated(
             move_history(tx, &old.id, &temp)?;
             pending.push((temp, wanted[target].0.id.clone()));
         }
-        tx.execute(
-            "DELETE FROM aexus_fts WHERE entity_kind='flashcard' AND entity_id=?1",
-            [&old.id],
-        )?;
+        crate::db::rows::clear_card(tx, &old.id)?;
         tx.execute("DELETE FROM flashcards WHERE id=?1", [&old.id])?;
     }
-    let mut result = Vec::new();
     for (i, (new, _)) in wanted.into_iter().enumerate() {
         let fields = serde_json::to_value(&new)?;
         let mut raw = matches[i]
             .and_then(|c| old_payloads.remove(&c.id))
             .unwrap_or_else(|| fields.clone());
+        let preserve_answer = matches[i]
+            .is_some_and(|old| old.is_answer_manually_edited == Some(true));
         for k in [
             "id",
             "studySetID",
@@ -321,6 +370,9 @@ pub(super) fn save_generated(
             "tags",
             "colorIndex",
         ] {
+            if k == "backContent" && preserve_answer {
+                continue;
+            }
             raw[k] = fields[k].clone();
         }
         let card: Flashcard = serde_json::from_value(raw.clone())?;

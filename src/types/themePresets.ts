@@ -18,7 +18,7 @@ interface ThemeDefinition {
 const themePresentation = {
   lightWhite: { label: "白色", englishLabel: "Light", fill: "#FFFFFF", border: "#C8CDD6" },
   darkBlack: { label: "暗黑", englishLabel: "Dark", fill: "#222428", border: "#4E535E" },
-  softGray: { label: "灰色", englishLabel: "Gray", fill: "#D3D7DC", border: "#A2A8B2" },
+  softGray: { label: "灰色", englishLabel: "Gray", fill: "#4C4B4E", border: "#6C6B6F" },
   warmParchment: { label: "棕褐色", englishLabel: "Sepia", fill: "#F5EBD6", border: "#CBBCA0" },
   eyeCareGreen: { label: "绿色", englishLabel: "Green", fill: "#CFE3C4", border: "#99B58C" },
 } as const satisfies Record<ThemePreset, Omit<ThemeDefinition, "colorScheme">>;

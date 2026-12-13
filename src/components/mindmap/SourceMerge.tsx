@@ -1,5 +1,5 @@
 import type { Sheet, Topic } from "../../types/aexus";
-import { entries } from "./workbookEditing";
+import { entries, reconcileTaskRollups } from "./workbookEditing";
 
 const nativeCaptures = "aexus.margin.excerptIDs";
 const legacyNode = "aexus.margin.legacyNodeID";
@@ -176,6 +176,7 @@ export function mergeSources(sheet: Sheet, ids: string[]): string | null {
   }
   for (const {topic:src} of sources) for (const child of src.children) target.children.push(child);
   target.collapsed = false;
+  reconcileTaskRollups(sheet);
   target.labels = [...labels];
   target.markers = [...markers];
   target.notes = notes.join("\n\n");

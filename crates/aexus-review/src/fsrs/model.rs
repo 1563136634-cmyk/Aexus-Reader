@@ -191,6 +191,8 @@ pub struct Flashcard {
     pub cloze_markup: String,
     #[serde(default)]
     pub is_question_manually_edited: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_answer_manually_edited: Option<bool>,
     #[serde(default)]
     pub image_path: Option<String>,
     #[serde(default)]
@@ -260,6 +262,7 @@ impl Flashcard {
             back_content: back_content.into(),
             cloze_markup: String::new(),
             is_question_manually_edited: None,
+            is_answer_manually_edited: None,
             image_path: None,
             tags: Vec::new(),
             color_index: 0,

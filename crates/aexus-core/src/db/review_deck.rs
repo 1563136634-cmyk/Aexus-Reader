@@ -14,7 +14,8 @@ mod refresh;
 mod refresh_tests;
 mod sources;
 pub use refresh::ReviewQuestionRefresh;
-use cards::{save_generated, split_assignments, split_ordinal, update_existing};
+pub(in crate::db) use cards::split_assignments;
+use cards::{save_generated, split_ordinal, update_existing};
 use questions::*;
 use sources::Sources;
 
@@ -36,6 +37,10 @@ pub(super) fn plain_cloze_text(text: &str) -> String {
 
 pub fn masked_cloze_text(text: &str) -> String {
     cloze_text(text, ClozeText::Mask)
+}
+
+pub(super) fn isolate_cloze_markup(text: &str, group: usize) -> String {
+    cloze_text(text, ClozeText::Isolate(group))
 }
 
 pub(super) fn is_split_cloze_id(id: &str) -> bool {
@@ -88,8 +93,16 @@ impl AexusDatabase {
             ensure!(ids.len()==1,"Missing or ambiguous branch {raw}");
             Ok(ids.into_iter().next().unwrap())
         }).transpose()?;
-        let deck=options.deck_name.as_deref().map(str::trim).filter(|d|!d.is_empty()).map(str::to_owned)
-            .unwrap_or_else(||branch.as_ref().and_then(|id|sources.nodes.get(id)).filter(|n| !n.title.trim().is_empty()).map(|n|format!("{title} · {}",n.title)).unwrap_or(title));
+        let deck = match options.deck_name.as_deref() {
+            Some("") => String::new(),
+            Some(raw) if !raw.trim().is_empty() => raw.trim().to_owned(),
+            _ => branch
+                .as_ref()
+                .and_then(|id| sources.nodes.get(id))
+                .filter(|n| !n.title.trim().is_empty())
+                .map(|n| format!("{title} · {}", n.title))
+                .unwrap_or(title),
+        };
         let children=sources.parents.iter().fold(HashMap::<String,Vec<String>>::new(),|mut map,(id,parents)|{
             for p in parents {map.entry(canonical(p)).or_default().push(id.clone());} map
         });
@@ -99,7 +112,7 @@ impl AexusDatabase {
         }
         let mut prior=HashMap::<(bool,String),Vec<Flashcard>>::new();
         {
-            let mut stmt=tx.prepare("SELECT payload_json FROM flashcards WHERE study_set_id=?1 AND (deck_name=?2 OR trim(deck_name)='') ORDER BY id")?;
+            let mut stmt=tx.prepare("SELECT payload_json FROM flashcards WHERE study_set_id=?1 AND deck_name=?2 ORDER BY id")?;
             for raw in stmt.query_map(params![selected,deck],|r|r.get::<_,String>(0))? {
                 let card:Flashcard=serde_json::from_str(&raw?)?;
                 let k=card.source_node_id.as_deref().map(canonical).filter(|id|sources.nodes.contains_key(id)).map(|id|(true,id))

@@ -197,7 +197,13 @@ pub(super) fn anchors(
             "excerpts"|"page_annotations"=>",payload_json=json_set(payload_json,'$.pageIndex',n.new)",_=>""};
         c.execute(&format!("UPDATE {table} SET {col}=n.new{extra} FROM reorg_positions n WHERE {owner}=?1 AND {col}=n.old AND n.old<>n.new{live}"),[id])?;
     }
-    c.execute("UPDATE aexus_fts SET page_index=(SELECT new FROM reorg_positions WHERE old=CAST(aexus_fts.page_index AS INTEGER)) WHERE document_id=?1 AND page_index IS NOT NULL AND entity_kind<>'documentPage'",[id])?;
+    c.execute(
+        "UPDATE aexus_fts SET page_index=(SELECT new FROM reorg_positions WHERE old=CAST(aexus_fts.page_index AS INTEGER))
+         WHERE document_id=?1 AND page_index IS NOT NULL
+         AND entity_kind<>'documentPage'
+         AND NOT (entity_kind='ocrText' AND coalesce(study_set_id,'')='' AND entity_id=(document_id||'#ocr'||page_index))",
+        [id],
+    )?;
     move_graph(c, id, inverse)?;
     move_preferences(c, id, inverse, |items| match items.as_array_mut() {
         Some(array) => move_toc(array, inverse),

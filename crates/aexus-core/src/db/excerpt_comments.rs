@@ -428,9 +428,9 @@ pub(super) fn apply_study_topic_comment_in_tx(
         }
     }
 
-    let cards_need_sync = linked_cards
-        .iter()
-        .any(|c| c.back_content != synced_back_content);
+    let cards_need_sync = linked_cards.iter().any(|c| {
+        c.is_answer_manually_edited != Some(true) && c.back_content != synced_back_content
+    });
 
     if card_has && excerpt_has && !cards_need_sync {
         return Ok(AppendStudyTopicCommentResult {
@@ -483,7 +483,7 @@ pub(super) fn apply_study_topic_comment_in_tx(
     }
 
     for card in &mut linked_cards {
-        if card.back_content != synced_back_content {
+        if card.is_answer_manually_edited != Some(true) && card.back_content != synced_back_content {
             card.back_content = synced_back_content.clone();
             write_card(conn, card)?;
         }

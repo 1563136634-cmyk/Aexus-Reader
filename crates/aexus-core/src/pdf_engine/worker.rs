@@ -107,12 +107,15 @@ fn queue() -> Result<Arc<Queue>> {
 
 pub(super) fn promote(foreground: &Foreground) {
     if !foreground.swap(true, Ordering::AcqRel) {
-        let worker = WORKER.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(queue) = &worker.value {
-            // Wake a producer waiting for a background slot; foreground has reserved capacity.
-            let _guard = queue.state.lock().unwrap_or_else(|e| e.into_inner());
-            queue.changed.notify_all();
-        }
+        wake_idle();
+    }
+}
+
+pub(super) fn wake_idle() {
+    let worker = WORKER.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(queue) = &worker.value {
+        let _guard = queue.state.lock().unwrap_or_else(|e| e.into_inner());
+        queue.changed.notify_all();
     }
 }
 

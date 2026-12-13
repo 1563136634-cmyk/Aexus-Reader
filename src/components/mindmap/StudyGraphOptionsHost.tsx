@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { api } from "../../api/tauri";
 import { useAexusStore } from "../../store/useAexusStore";
 import type { MindMapViewTab, Sheet, StudyViewMode, Workbook } from "../../types/aexus";
@@ -12,6 +12,7 @@ import { entries } from "./workbookEditing";
 type Commit=void|boolean|Promise<void|boolean>;
 interface Props {
   panel:StudyGraphPanel; study:string; book:Workbook; sheet:Sheet; selectedIds:string[];
+  workspaceHost?:RefObject<HTMLDivElement|null>;
   mode:MindMapViewTab; focus:string|null; grid:boolean;
   onGrid():Commit; onPanel:(panel:StudyGraphPanel)=>void; onClose():void;
   onApply:(expected:Workbook,plan:StudyGraphPlan)=>Commit;
@@ -86,6 +87,7 @@ export function StudyGraphOptionsHost(props:Props) {
     throw new Error("The study display mode was not persisted");
   }
   return <StudyGraphOptions panel={panel} workbook={props.book} sheet={props.sheet} selectedIds={props.selectedIds}
+    workspaceHost={props.workspaceHost}
     grid={props.grid} mode={props.mode} cardOpen={cardOpen} layoutStyle={stored?.layoutStyle}
     focusedBranch={!!props.focus} onExitFocus={props.onExitFocus} onClose={props.onClose} onPanel={props.onPanel}
     onApply={props.onApply} onNavigate={props.onNavigate} onEditCard={editCard} onCloseCard={closeCard}

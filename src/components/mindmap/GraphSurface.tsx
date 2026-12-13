@@ -28,6 +28,8 @@ import { resolveCanvasPaint } from "./GraphSurfacePalette";
 import { imageCorners, placedImage, resizedImage } from "./GraphSurfaceImages";
 import { applyCanvasWheel, benchmarkCanvasFrames, inspectCanvasGeometry, performCanvasLive, type CanvasBenchmark, type CanvasBenchmarkOptions, type CanvasKeys, type CanvasLiveAction, type CanvasLiveState, type CanvasSceneGeometry } from "./MapCanvasLive";
 import { StandaloneOwnerContext } from "../../store/standaloneOwner";
+import { useAexusStore } from "../../store/useAexusStore";
+import { hasPrimaryModifier } from "../common/ShortcutCatalog";
 import { frameOpacity, frameTransition, GraphSurfaceMotion } from "./GraphSurfaceMotion";
 import { drawMapMarker } from "./GraphSurfaceMarkers";
 import type { BranchClipboard, BranchOperation } from "./GraphSurfaceClipboard";
@@ -39,8 +41,8 @@ function LegendGlyph({ id }: { id: string }) {
     const c = ref.current;
     if (!c) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    c.width = 16 * dpr;
-    c.height = 16 * dpr;
+    c.width = Math.round(16 * dpr);
+    c.height = Math.round(16 * dpr);
     const ctx = c.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -89,6 +91,8 @@ export interface GraphSurfaceProps {
   inspectorInset?:number;
   lang?:"zh"|"en";
   showGrid?:boolean;
+  zen?:boolean;
+  onExitZen?:()=>void;
   focused?:boolean;
   focusTopicId?:string|null;
   studyMode?:boolean;
@@ -266,18 +270,29 @@ export function GraphSurface(props:GraphSurfaceProps) {
   }
   useLayoutEffect(()=>{
     const element=host.current;if(!element)return;
+    let dprQuery:MediaQueryList|null=null;
+    function watchDpr(){
+      dprQuery?.removeEventListener("change",onDprChange);
+      dprQuery=window.matchMedia(`(resolution: ${window.devicePixelRatio||1}dppx)`);
+      dprQuery.addEventListener("change",onDprChange);
+    }
+    function onDprChange(){measure();watchDpr();}
     function measure(){const box=element!.getBoundingClientRect();const next={width:Math.round(box.width),height:Math.round(box.height),dpr:window.devicePixelRatio||1};
       setSize(prev=>prev.width===next.width&&prev.height===next.height&&prev.dpr===next.dpr?prev:next);}
-    measure();const resize=new ResizeObserver(measure);resize.observe(element);
+    measure();watchDpr();const resize=new ResizeObserver(measure);resize.observe(element);
     window.addEventListener("resize",measure);
     const observer=new MutationObserver(()=>setPaletteRev(r=>r+1));
     let ancestor:HTMLElement|null=element;
-    while(ancestor){observer.observe(ancestor,{attributes:true,attributeFilter:["style","class","data-theme","lang"]});ancestor=ancestor.parentElement;}
+    while(ancestor){
+      const attrs=ancestor===document.documentElement?["style","class","data-theme","lang"]:["class","data-theme","lang"];
+      observer.observe(ancestor,{attributes:true,attributeFilter:attrs});
+      ancestor=ancestor.parentElement;
+    }
     const invalidateFonts=()=>{invalidateCalloutTextCache();lastPaint.current=null;setPaletteRev(r=>r+1);};
     document.fonts.addEventListener("loading",invalidateFonts);
     document.fonts.addEventListener("loadingdone",invalidateFonts);
     document.fonts.addEventListener("loadingerror",invalidateFonts);
-    return ()=>{resize.disconnect();observer.disconnect();window.removeEventListener("resize",measure);
+    return ()=>{dprQuery?.removeEventListener("change",onDprChange);resize.disconnect();observer.disconnect();window.removeEventListener("resize",measure);
       document.fonts.removeEventListener("loading",invalidateFonts);document.fonts.removeEventListener("loadingdone",invalidateFonts);document.fonts.removeEventListener("loadingerror",invalidateFonts);};
   },[]);
   useLayoutEffect(()=>{
@@ -655,10 +670,14 @@ export function GraphSurface(props:GraphSurfaceProps) {
     else for(const affected of previous.id===id?[id]:[previous.id,id]){
       const n=affected?index.byId.get(affected):undefined;if(!n)continue;
       const bubble=(presentedLayout()?.callouts??[]).find(item=>item.topicId===n.id)?.bounds;
-      const box=bubble?{x:Math.min(n.x,bubble.x),y:Math.min(n.y,bubble.y),
-        width:Math.max(n.x+n.width,bubble.x+bubble.width)-Math.min(n.x,bubble.x),
-        height:Math.max(n.y+n.height,bubble.y+bubble.height)-Math.min(n.y,bubble.y)}:n;
-      const p=screen(box,c),pad=48*c.scale+5;
+      const add=quickAddRect(n);
+      const handle=n.childCount?collapseHandle(n):null;
+      let minX=Math.min(n.x,add.x),minY=Math.min(n.y,add.y);
+      let maxX=Math.max(n.x+n.width,add.x+add.width),maxY=Math.max(n.y+n.height,add.y+add.height);
+      if(bubble){minX=Math.min(minX,bubble.x);minY=Math.min(minY,bubble.y);maxX=Math.max(maxX,bubble.x+bubble.width);maxY=Math.max(maxY,bubble.y+bubble.height);}
+      if(handle){minX=Math.min(minX,handle.x);minY=Math.min(minY,handle.y);maxX=Math.max(maxX,handle.x+handle.width);maxY=Math.max(maxY,handle.y+handle.height);}
+      const box={x:minX,y:minY,width:maxX-minX,height:maxY-minY};
+      const p=screen(box,c),pad=16*c.scale+10;
       const x=Math.max(0,Math.floor((p.x-pad)*dpr)/dpr),y=Math.max(0,Math.floor((p.y-pad)*dpr)/dpr);
       const right=Math.min(size.width,Math.ceil((p.x+box.width*c.scale+pad)*dpr)/dpr),bottom=Math.min(size.height,Math.ceil((p.y+box.height*c.scale+pad)*dpr)/dpr);
       if(right>x&&bottom>y){
@@ -704,13 +723,18 @@ export function GraphSurface(props:GraphSurfaceProps) {
     function wheel(e:WheelEvent){
       if(!canInteract()||composing.current||!e.cancelable)return;
       e.preventDefault();setMenu(null);setZoomMenu(false);
-      const discrete=e.deltaMode===1,zoom=e.ctrlKey||e.metaKey,shift=!zoom&&e.shiftKey&&!e.deltaX;
+      const zoom=e.ctrlKey||e.metaKey,shift=!zoom&&e.shiftKey&&!e.deltaX;
+      // Windows Chromium/WebView2 reports mouse-wheel ticks in pixel mode (deltaMode=0) with |deltaY|≈100–120.
+      const discretePixelZoom=zoom && e.deltaMode===0 && Math.abs(e.deltaY)>=48;
+      const discrete=e.deltaMode===1 || discretePixelZoom;
       // Interrupt a tween at its displayed frame. changeCamera clears animateTo synchronously,
       // so further precise deltas before the next paint accumulate on the updated camera.
       const c=!discrete&&animateTo.current?(lastPaint.current?.view??motion.camera):camera.current;
-      const unit=discrete?(zoom ? .038/.008 : 12):e.deltaMode===2?size.height:1;
+      const unit=e.deltaMode===1?(zoom ? .038/.008 : 12):e.deltaMode===2?size.height:1;
+      const rawDx=(shift?e.deltaY:e.deltaX)*unit;
+      const rawDy=discretePixelZoom ? Math.sign(e.deltaY)*Math.min(20, Math.abs(e.deltaY)*0.18) : (shift?0:e.deltaY)*unit;
       if(zoom)showZoom();
-      manual.current=true;changeCamera(applyCanvasWheel(c,(shift?e.deltaY:e.deltaX)*unit,(shift?0:e.deltaY)*unit,local({x:e.clientX,y:e.clientY}),zoom),discrete ? .14 : false);
+      manual.current=true;changeCamera(applyCanvasWheel(c,rawDx,rawDy,local({x:e.clientX,y:e.clientY}),zoom),discrete ? .14 : false);
     }
     el.addEventListener("wheel",wheel,{passive:false});return ()=>el.removeEventListener("wheel",wheel);
   },[size.height,changeCamera,scope,motion]);
@@ -828,10 +852,10 @@ export function GraphSurface(props:GraphSurfaceProps) {
         if (specs.length > 0) specs.push({ kind: "separator" });
         pushItem("canvas-fit", tr("适应窗口", "Fit Map"), fit, cmdKey + "0");
         pushItem("canvas-100", tr("实际大小 (100%)", "Actual Size (100%)"), () => zoomTo(1, commandAnchor(), true), (cmdKey === "⌘" ? "⇧⌘0" : "Ctrl+Shift+0"));
-        if (props.nodeMenuActions?.expandSubtree || props.nodeMenuActions?.collapseSubtree) {
+        if (!readOnly && (props.nodeMenuActions?.expandAll || props.nodeMenuActions?.collapseAll)) {
           specs.push({ kind: "separator" });
-          if (props.nodeMenuActions?.expandSubtree) pushItem("canvas-expand", tr("展开全部", "Expand All"), props.nodeMenuActions.expandSubtree);
-          if (props.nodeMenuActions?.collapseSubtree) pushItem("canvas-collapse", tr("折叠全部", "Collapse All"), props.nodeMenuActions.collapseSubtree);
+          if (props.nodeMenuActions?.expandAll) pushItem("canvas-expand", tr("展开全部", "Expand All"), props.nodeMenuActions.expandAll);
+          if (props.nodeMenuActions?.collapseAll) pushItem("canvas-collapse", tr("折叠全部", "Collapse All"), props.nodeMenuActions.collapseAll);
         }
         if (props.focusTopicId && props.onToggleFocus) {
           specs.push({ kind: "separator" });
@@ -1045,7 +1069,7 @@ export function GraphSurface(props:GraphSurfaceProps) {
       }
     }
   }
-  function performKey(e:CanvasKeys&{repeat?:boolean},source:"dom"|"live"):boolean{
+  function performKey(e:CanvasKeys&{repeat?:boolean;code?:string},source:"dom"|"live"):boolean{
     if(e.key==="Escape"&&(drag.current||pinch.current)){
       relationshipDrag.cancel();calloutDrag.cancel();
       secondaryContext.current=!!drag.current?.secondary;pointers.current.clear();pinch.current=null;updateDrag(null);return true;
@@ -1060,16 +1084,17 @@ export function GraphSurface(props:GraphSurfaceProps) {
       if(e.key==="Tab")return true;
     }
     if(e.key==="Escape"&&props.focused&&props.onToggleFocus){props.onToggleFocus();return true;}
+    if(e.key==="Escape"&&unmodified&&props.zen&&props.onExitZen){props.onExitZen();return true;}
     if(e.key==="Escape"&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){choose([sheet.root.id]);return true;}
     if(e.key===" "&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){
       if(!spaceKey.current.down)spaceKey.current={down:true,panned:false};
       return true;
     }
     if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&(e.key==="ContextMenu"||(e.shiftKey&&e.key==="F10"))){openContextMenu(commandAnchor());return true;}
-    const mod=e.ctrlKey||e.metaKey,node=selectedTopicId?index.byId.get(selectedTopicId):undefined;
+    const mod=hasPrimaryModifier(e,useAexusStore.getState().platform),node=selectedTopicId?index.byId.get(selectedTopicId):undefined;
     let action:(()=>void)|undefined;
-    if(mod&&(e.key==="0"||e.key===")")){
-      if(e.shiftKey&&!e.altKey)zoomTo(1,commandAnchor());else if(!e.shiftKey)fit();else return false;
+    if(mod&&(e.key==="0"||e.key===")"||e.code==="Digit0")){
+      if(e.shiftKey&&!e.altKey)zoomTo(1,commandAnchor());else if(!e.shiftKey&&!e.altKey)fit();else return false;
       return true;
     }
     if(e.altKey&&!mod&&!readOnly&&node?.parentId&&(e.key==="ArrowUp"||e.key==="ArrowDown")&&props.onReorderTopic){
@@ -1078,7 +1103,9 @@ export function GraphSurface(props:GraphSurfaceProps) {
       if(!target)return false;props.onReorderTopic(node.id,target.id,e.key==="ArrowUp"?"before":"after");return true;
     }
     if(mod&&e.altKey&&!e.shiftKey){
-      const styleAction=e.key.toLowerCase()==="c"?props.nodeMenuActions?.copyStyle:e.key.toLowerCase()==="v"&&!readOnly?props.nodeMenuActions?.pasteStyle:undefined;
+      const isCopy=e.key.toLowerCase()==="c"||e.code==="KeyC";
+      const isPaste=e.key.toLowerCase()==="v"||e.code==="KeyV";
+      const styleAction=isCopy?props.nodeMenuActions?.copyStyle:isPaste&&!readOnly?props.nodeMenuActions?.pasteStyle:undefined;
       if(styleAction){styleAction();return true;}
     }
     if(e.altKey&&!(e.key==="Enter"&&!mod))return false;
@@ -1111,7 +1138,7 @@ export function GraphSurface(props:GraphSurfaceProps) {
       if(!readOnly){
         if(e.key==="F2")action=()=>beginEdit(node);
         if(e.key===" "&&!e.shiftKey)action=()=>{if(!spaceKey.current.down)spaceKey.current={down:true,panned:false};};
-        if(!action&&e.key.length===1&&e.key!==" "&&!e.altKey)action=()=>beginEdit(node,e.key);
+        if(!action&&Array.from(e.key).length===1&&e.key!==" "&&!/[\u0000-\u001f\u007f-\u009f\uf700-\uf8ff]/.test(e.key)&&!e.altKey)action=()=>beginEdit(node,e.key);
         if(e.key==="Enter")action=e.shiftKey||e.altKey?props.onAddSiblingBefore:props.onAddSibling;
         if(e.key==="Tab")action=e.shiftKey?props.onAddParent:props.onAddChild;
         if((e.key==="Delete"||e.key==="Backspace")&&!e.shiftKey&&node.id!==sheet.root.id)action=props.onDeleteTopic;
@@ -1362,6 +1389,8 @@ export function GraphSurface(props:GraphSurfaceProps) {
       {!menu.target&&!readOnly&&command(tr("新建浮动卡片","New floating card"),props.onAddFloatingAt?()=>props.onAddFloatingAt?.(menu.worldPoint):undefined)}
       {!menu.target&&!readOnly&&command(tr("粘贴","Paste"),menuPaste)}
       {!menu.target&&command(tr("适应窗口","Fit map"),fit)}
+      {!menu.target&&!readOnly&&props.nodeMenuActions?.expandAll&&command(tr("展开全部","Expand All"),props.nodeMenuActions.expandAll)}
+      {!menu.target&&!readOnly&&props.nodeMenuActions?.collapseAll&&command(tr("折叠全部","Collapse All"),props.nodeMenuActions.collapseAll)}
     </GraphContextMenu>}
     {detailTopic&&<GraphTopicDetails topic={detailTopic} resources={props.resources} right={insetStyle.right} text={tr}
       onClose={()=>{setDetail(null);canvas.current?.focus({preventScroll:true});}}

@@ -35,8 +35,8 @@ interface Controls {
   autoAdd:boolean;
   linkMode:string;
   setAuto:(value:boolean)=>Promise<void>;
-  setLink:(value:string)=>Promise<void>;
-  setTabs:(value:boolean)=>Promise<void>;
+  setLink:(value:string)=>Promise<unknown>;
+  setTabs:(value:boolean)=>Promise<unknown>;
   reorder:(ids:string[])=>Promise<void>;
   browser:(req:LiveRequest)=>Promise<Record<string,unknown>>;
   openResearch:(id:string,query:string)=>void;

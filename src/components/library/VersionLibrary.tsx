@@ -1,4 +1,5 @@
 import { invalidateRestoredWorkbooks } from "../mindmap/WorkbookSession";
+import { invalidateEpubAssetCache } from "../../api/epubAssetCache";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronLeft, CirclePlus, FileText, HardDrive, History, RefreshCw, Search, Trash2 } from "lucide-react";
 import { api } from "../../api/tauri";
@@ -6,6 +7,8 @@ import { useAexusFields } from "../../store/useAexusStore";
 import { pendingVersions } from "../../store/useNotebookSession";
 import type { NotebookVersionInfo } from "../../types/aexus";
 import { LibraryDialog, LibraryDialogActions, useLibraryJob } from "./LibraryControls";
+import { LibraryGlyph } from "./LibraryGlyph";
+import { hasPrimaryModifier } from "../common/ShortcutCatalog";
 import type { TextPair } from "../../store/i18n";
 import "./VersionLibrary.css";
 
@@ -13,7 +16,7 @@ type Notebook = { kind: "document" | "study"; id:string; title:string; available
 const key = (item: Notebook) => item.kind + ":" + item.id;
 const order = new Intl.Collator(undefined,{numeric:true});
 
-export function VersionLibrary({ t, goBack }: { t:TextPair; goBack:()=>void }) {
+export function VersionLibrary({ t, goBack, sidebarCollapsed, onExpandSidebar }: { t:TextPair; goBack:()=>void; sidebarCollapsed?: boolean; onExpandSidebar?: () => void }) {
   const { documents, studySets, refreshLibrary, showToast, settings, setSetting, historyOrigin, setRoute, platform } =
     useAexusFields("documents", "studySets", "refreshLibrary", "showToast", "settings", "setSetting", "historyOrigin", "setRoute", "platform");
   const auto = settings["history.auto-versions"] === "true";
@@ -96,6 +99,7 @@ export function VersionLibrary({ t, goBack }: { t:TextPair; goBack:()=>void }) {
     if (dialog.action==="restore" && dialog.version && dialog.digest) {
       await api.restoreVersion(dialog.version.id,dialog.digest);
       if (dialog.version.ownerKind==="study") invalidateRestoredWorkbooks(dialog.version.ownerId);
+      if (dialog.version.ownerKind==="document") invalidateEpubAssetCache(dialog.version.ownerId);
       showToast(t("已恢复版本","Version restored"));
     }
     setDialog(null);
@@ -114,25 +118,35 @@ export function VersionLibrary({ t, goBack }: { t:TextPair; goBack:()=>void }) {
   const label = dialog?.action==="storage"?t("整理磁盘空间","Compact storage"):dialog?.action==="restore"?t("恢复此版本","Restore version"):t("删除版本","Delete version");
   const restore = () => { if (current && selected) setDialog({action:"restore",version:selected,digest:current.currentDigest}); };
   const remove = () => { if (selected) setDialog({action:"delete",version:selected}); };
-  useEffect(()=>{
-    function shortcut(event: KeyboardEvent) {
-      if (busy || dialog || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
-          document.querySelector("dialog[open],[role=menu]")) return;
-      const mod = platform==="macos" ? event.metaKey : event.ctrlKey;
-      const key = event.key.toLowerCase();
-      let action;
-      if (mod && key==="f") action = ()=>search.current?.select();
-      else if (mod && key==="s") action = save;
-      else if (mod && key==="enter") action = restore;
-      else if (mod && ["backspace","delete"].includes(key) && !(event.target instanceof HTMLInputElement)) action = remove;
-      else if (!mod && key==="escape") action = query ? ()=>setQuery("") : back;
-      if (action) { event.preventDefault(); if (!event.repeat) action(); }
+  const shortcutRef = useRef<(event: KeyboardEvent) => void>(() => {});
+  shortcutRef.current = (event: KeyboardEvent) => {
+    if (busy || dialog || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.shiftKey ||
+        document.querySelector("dialog[open],[role=menu]")) return;
+    const mod = hasPrimaryModifier(event, platform);
+    const key = event.key.toLowerCase();
+    const inInput = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+    let action;
+    if (mod && key==="f") action = ()=>search.current?.select();
+    else if (mod && key==="s" && (!inInput || event.target !== search.current)) action = save;
+    else if (mod && key==="enter" && !inInput) action = restore;
+    else if (mod && ["backspace","delete"].includes(key) && !inInput) action = remove;
+    else if (!mod && key==="escape") {
+      if (inInput) action = () => {
+        if (event.target === search.current && query) setQuery("");
+        (event.target as HTMLElement).blur();
+      };
+      else action = query ? ()=>setQuery("") : back;
     }
-    window.addEventListener("keydown",shortcut);
-    return ()=>window.removeEventListener("keydown",shortcut);
-  });
+    if (action) { event.preventDefault(); if (!event.repeat) action(); }
+  };
+  useEffect(()=>{
+    const onKey = (event: KeyboardEvent) => shortcutRef.current(event);
+    window.addEventListener("keydown", onKey);
+    return ()=>window.removeEventListener("keydown", onKey);
+  },[]);
   return <div className="al-utility av-history" data-control-id="history.browser" data-ready={!!storage && !busy && !error && (!selected || !!current || !!previewError)}>
     <header data-tauri-drag-region>
+      {sidebarCollapsed && onExpandSidebar && <button className="al-icon" data-control-id="reader.library.expandSidebarButton" aria-controls="library-sidebar" aria-expanded={false} aria-label={t("展开侧栏","Show sidebar")} disabled={busy} onClick={onExpandSidebar}><LibraryGlyph name="sidebar" size={18.5}/></button>}
       <button className="al-icon" onClick={back} disabled={busy} aria-label={historyOrigin?t("返回工作区","Back to workspace"):t("返回书库","Back to library")}><ChevronLeft size={16}/></button>
       <strong>{t("版本库","Version history")}</strong><small>·　{storageText}</small>
       <label>{t("自动记录版本","Automatic versions")}<input type="checkbox" role="switch" data-control-id="history.autoVersions"
@@ -144,7 +158,7 @@ export function VersionLibrary({ t, goBack }: { t:TextPair; goBack:()=>void }) {
     <div className="av-columns">
       <aside data-control-id="history.notebooks">
         <label><Search size={14}/><input ref={search} aria-label={t("查找笔记","Find notebook")} placeholder={t("查找笔记","Find notebook")} value={query} onChange={e=>setQuery(e.target.value)}
-          onKeyDown={e=>{if (e.key==="Enter" && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing && matches[0]) choose(matches[0]);}}/></label>
+          onKeyDown={e=>{if (e.key==="Enter" && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing && e.keyCode !== 229 && matches[0]) choose(matches[0]);}}/></label>
         {term && !matches.length && <p role="status">{t("没有匹配的笔记","No matching notebooks")}</p>}
         {matches.map(n=><button key={key(n)} aria-pressed={n===notebook} title={n.title} disabled={busy} onClick={()=>choose(n)}>
           {n.kind==="document"?<FileText size={16}/>:<BookOpen size={16}/>}<span>{n.title}</span>
@@ -170,7 +184,7 @@ export function VersionLibrary({ t, goBack }: { t:TextPair; goBack:()=>void }) {
       </article>}
     </div>
     <form onSubmit={e=>{e.preventDefault();save();}}>
-      <input value={note} disabled={busy || !notebook?.available} onChange={e=>setNote(e.target.value)} aria-label={t("版本说明","Version note")} placeholder={t("版本说明（可选）","Version note (optional)")}/>
+      <input value={note} disabled={busy || !notebook?.available} onChange={e=>setNote(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&(e.nativeEvent.isComposing||e.keyCode===229))e.preventDefault();}} aria-label={t("版本说明","Version note")} placeholder={t("版本说明（可选）","Version note (optional)")}/>
       <button data-control-id="history.save" disabled={!notebook?.available || busy}>{t("保存当前版本","Save version")}</button>
       <button type="button" className="al-icon" data-control-id="history.remove" aria-label={t("删除版本","Delete version")} disabled={!selected || busy} onClick={remove}><Trash2 size={15}/></button>
       <button type="button" data-control-id="history.restore" disabled={!current || busy} onClick={restore}>{t("恢复此版本…","Restore version…")}</button>

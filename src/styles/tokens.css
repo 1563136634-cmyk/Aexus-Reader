@@ -5,6 +5,8 @@
 [data-theme="lightWhite"],
 [data-theme="warmParchment"],
 [data-theme="eyeCareGreen"] {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font-serif: Georgia, "Songti SC", "Noto Serif CJK SC", "STSong", "SimSun", serif;
   color-scheme: light;
   --is-dark: 0;
   --highlight-blend: multiply;
@@ -14,6 +16,8 @@
 
 [data-theme="darkBlack"],
 [data-theme="softGray"] {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font-serif: Georgia, "Songti SC", "Noto Serif CJK SC", "STSong", "SimSun", serif;
   color-scheme: dark;
   --is-dark: 1;
   --highlight-blend: screen;
@@ -29,9 +33,11 @@
   --segmented-thumb: #FFFFFF;
   --default-branch-wire: #909090;
   --subtle-surface: #F1F2F4;
+  --muted-text: #656B73;
   --status-danger: #D94842;
-  --status-warning: #C08A2E;
-  --status-success: #299657;
+  --danger-text: #B91C1C;
+  --status-warning: #9A5500;
+  --status-success: #1B7A43;
   --virtual-cover-spine: #DCE2EB;
   --virtual-cover-top: #FDFDFB;
   --virtual-cover-bottom: #F6F7F9;
@@ -56,9 +62,11 @@
   --segmented-thumb: #3A3A3A;
   --default-branch-wire: #8E8E93;
   --subtle-surface: #2E2E2E;
+  --muted-text: #A6A9B0;
   --status-danger: #EE6B66;
-  --status-warning: #D2A24F;
-  --status-success: #48BF7A;
+  --danger-text: #FF8A85;
+  --status-warning: #F5B942;
+  --status-success: #4ADE80;
   --virtual-cover-spine: #323640;
   --virtual-cover-top: #282A30;
   --virtual-cover-bottom: #222429;
@@ -83,9 +91,11 @@
   --segmented-thumb: #68676B;
   --default-branch-wire: #B2B1B5;
   --subtle-surface: #444346;
-  --status-danger: #F07570;
-  --status-warning: #E0AD4E;
-  --status-success: #52C784;
+  --muted-text: #DCDCE0;
+  --status-danger: #FF8A85;
+  --danger-text: #FFD0CE;
+  --status-warning: #FDE047;
+  --status-success: #86EFAC;
   --virtual-cover-spine: #464A52;
   --virtual-cover-top: #3E4046;
   --virtual-cover-bottom: #36383E;
@@ -110,9 +120,11 @@
   --segmented-thumb: #FCF8EF;
   --default-branch-wire: #A59B89;
   --subtle-surface: #EFE8DA;
+  --muted-text: #655C4F;
   --status-danger: #C8463B;
-  --status-warning: #B5781E;
-  --status-success: #2E8E53;
+  --danger-text: #B3261E;
+  --status-warning: #925400;
+  --status-success: #1E7540;
   --virtual-cover-spine: #D9CDB7;
   --virtual-cover-top: #FDF8EC;
   --virtual-cover-bottom: #F3EBDA;
@@ -137,9 +149,11 @@
   --segmented-thumb: #F6FDE9;
   --default-branch-wire: #7F9A74;
   --subtle-surface: #DCEBC7;
+  --muted-text: #45604A;
   --status-danger: #C9473E;
-  --status-warning: #B57E22;
-  --status-success: #2B8F52;
+  --danger-text: #B3261E;
+  --status-warning: #8C5300;
+  --status-success: #1A6E3B;
   --virtual-cover-spine: #C0D79B;
   --virtual-cover-top: #F1FCDA;
   --virtual-cover-bottom: #E1F2C2;
@@ -169,6 +183,13 @@
   --chip-bg: var(--subtle-surface);
   --hairline: .5px;
   --on-accent: #fff;
+  --primary-btn-bg: #2563EB;
+  --primary-btn-fg: #FFFFFF;
+}
+[data-theme="softGray"] {
+  --on-accent: #0A192F;
+  --primary-btn-bg: #1F5FD6;
+  --primary-btn-fg: #FFFFFF;
 }
 
 * {
@@ -183,7 +204,7 @@ body,
   overflow: hidden;
   background: var(--window-bg);
   color: var(--primary-text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-family: var(--font-sans);
   font-size: 13px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
@@ -246,8 +267,8 @@ textarea:focus-visible {
   transition: background 110ms ease, opacity 110ms ease;
 }
 .pill-btn.primary {
-  background: var(--accent);
-  color: #FFFFFF;
+  background: var(--primary-btn-bg);
+  color: var(--primary-btn-fg);
 }
 .pill-btn.primary:hover {
   filter: brightness(1.06);
@@ -267,16 +288,6 @@ textarea:focus-visible {
   pointer-events: none;
 }
 
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.36);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 900;
-  backdrop-filter: blur(2px);
-}
 button, input, textarea, select { font-family: inherit; }
 button { padding: 0; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -287,7 +298,7 @@ button { padding: 0; }
 .aexus-startup p { margin: 0; max-width: min(72vw, 560px); color: var(--secondary-text); text-align: center; overflow-wrap: anywhere; user-select: text; }
 .aexus-startup progress { width: 132px; height: 5px; accent-color: var(--accent); }
 .aexus-startup .drag-rail { position: absolute; inset: 0 0 auto; height: 32px; }
-.aexus-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); max-width: min(90vw, 650px); padding: 8px 16px; border-radius: 10px; background: #333333FA; color: white; font-size: 12.5px; box-shadow: var(--shadow-hud); pointer-events: none; z-index: 1050; overflow-wrap: anywhere; }
+.aexus-toast { position: fixed; inset: auto auto 24px 50%; margin: 0; border: 0; transform: translateX(-50%); max-width: min(90vw, 650px); padding: 8px 16px; border-radius: 10px; background: #333333FA; color: white; font-size: 12.5px; box-shadow: var(--shadow-hud); pointer-events: none; z-index: 2000; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: no-preference) {
   body { transition: background-color 140ms ease, color 140ms ease; }
 }

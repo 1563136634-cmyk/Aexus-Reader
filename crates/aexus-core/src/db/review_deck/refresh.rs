@@ -16,23 +16,42 @@ pub struct ReviewQuestionRefresh {
 // Sibling questions participate in split-cloze assignment even if only one is selected.
 type SplitAssignments = HashMap<String, (usize, usize, usize)>;
 type SplitSource = (String, String, bool, String);
+type DeckSplitIndex = HashMap<(bool, String), Vec<Flashcard>>;
 
-fn split_group(tx: &Connection, card: &Flashcard, markup: &str) -> Result<SplitAssignments> {
+fn load_deck_splits(
+    tx: &Connection,
+    study_set_id: &str,
+    deck_name: &str,
+    aliases: &HashMap<String, String>,
+) -> Result<DeckSplitIndex> {
     let cards: Vec<Flashcard> = crate::db::query_payloads(
         tx,
         "SELECT payload_json FROM flashcards WHERE study_set_id=?1 AND deck_name=?2
-         AND id GLOB '*#c[0-9]*' AND json_extract(payload_json,'$.sourceNodeID') IS ?3
-         AND (?3 IS NOT NULL OR json_extract(payload_json,'$.sourceExcerptID') IS ?4)
-         ORDER BY id",
-        params![card.study_set_id, card.deck_name, card.source_node_id, card.source_excerpt_id],
+         AND id GLOB '*#c[0-9]*' ORDER BY id",
+        params![study_set_id, deck_name],
     )?;
-    let peers = cards.iter().filter(|c| split_ordinal(&c.id).is_some()).collect::<Vec<_>>();
-    Ok(split_assignments(&peers, markup))
+    let mut index: DeckSplitIndex = HashMap::new();
+    for card in cards {
+        if split_ordinal(&card.id).is_none() {
+            continue;
+        }
+        let key = if let Some(node_id) = &card.source_node_id {
+            let canonical = aliases.get(node_id).cloned().unwrap_or_else(|| node_id.clone());
+            (true, canonical)
+        } else if let Some(excerpt_id) = &card.source_excerpt_id {
+            (false, excerpt_id.clone())
+        } else {
+            continue;
+        };
+        index.entry(key).or_default().push(card);
+    }
+    Ok(index)
 }
 
 #[derive(Default)]
 struct Refresh {
     sources: HashMap<String, Sources>,
+    deck_splits: HashMap<(String, String), DeckSplitIndex>,
     splits: HashMap<SplitSource, SplitAssignments>,
     result: ReviewQuestionRefresh,
 }
@@ -53,11 +72,30 @@ impl Refresh {
             return Ok(());
         };
         if !card.is_question_manually_edited.unwrap_or(false) && split_ordinal(&card.id).is_some() {
-            let key = (card.study_set_id.clone(), card.deck_name.clone(), card.source_node_id.is_some(), source.to_owned());
-            let assignment = match self.splits.entry(key) {
-                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-                std::collections::hash_map::Entry::Vacant(e) => e.insert(split_group(tx, card, &updated.cloze_markup)?),
+            let deck_key = (card.study_set_id.clone(), card.deck_name.clone());
+            let canonical_source = if card.source_node_id.is_some() {
+                sources.aliases.get(source).map(String::as_str).unwrap_or(source)
+            } else {
+                source
             };
+            let source_key = (card.source_node_id.is_some(), canonical_source.to_owned());
+            let key = (deck_key.0.clone(), deck_key.1.clone(), source_key.0, source_key.1.clone());
+            if !self.splits.contains_key(&key) {
+                let aliases = &sources.aliases;
+                let deck_index = match self.deck_splits.entry(deck_key) {
+                    std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        e.insert(load_deck_splits(tx, &card.study_set_id, &card.deck_name, aliases)?)
+                    }
+                };
+                let peers: Vec<&Flashcard> = deck_index
+                    .get(&source_key)
+                    .map(|list| list.iter().collect())
+                    .unwrap_or_default();
+                let computed = split_assignments(&peers, &updated.cloze_markup);
+                self.splits.insert(key.clone(), computed);
+            }
+            let assignment = &self.splits[&key];
             let Some(&(group, position, count)) = assignment.get(&card.id) else {
                 self.result.unmatched_split_cloze_count += 1;
                 return Ok(());

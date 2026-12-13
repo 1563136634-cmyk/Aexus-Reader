@@ -152,6 +152,26 @@ export interface MenuContext {
   reviewAlgorithm?: "fsrs" | "sm2" | null;
 }
 
+export interface LibraryReviewSummary {
+  studySetId: string;
+  total: number;
+  due: number;
+  fresh: number;
+  nextDueAt: number | null;
+  preview: Flashcard[];
+}
+
+export interface BackupHistorySummary {
+  formatVersion: number;
+  createdAt: string;
+  createdAtMicroseconds: number;
+  mode: BackupScheduleConfig["mode"];
+  snapshotId: string;
+  counts: Record<string, number>;
+  fileCount: number;
+  totalBytes: number;
+}
+
 export const api = {
   ...readerTranslationApi,
   ...mindmapClipboardApi,
@@ -187,6 +207,17 @@ export const api = {
   revealDocumentSource: (documentId: string) => invoke<void>("reveal_document_source", { documentId }),
   importDocument: (path: string, folderId?: string | null) =>
     invoke<AexusDocument>("import_document", { path, folderId: folderId ?? null }),
+  createDropStage: () => invoke<string>("create_drop_stage"),
+  appendDropStageChunk: (stageDir: string, relativePath: string, chunk: Uint8Array, append: boolean) =>
+    invoke<string>("append_drop_stage_chunk", chunk, {
+      headers: {
+        "x-stage-dir": encodeURIComponent(stageDir),
+        "x-relative-path": encodeURIComponent(relativePath),
+        "x-append": append ? "1" : "0",
+      },
+    }),
+  cleanupStagedDrop: (path: string) =>
+    invoke<void>("cleanup_staged_drop", { path }),
   createBlankNotebook: (title: string, paperStyle: string, pages: number, folderId?: string | null) =>
     invoke<AexusDocument>("create_blank_notebook", {
       title,
@@ -252,12 +283,20 @@ export const api = {
   renderPdfPage,
   getPdfPageText: (documentId: string, pageIndex: number) =>
     invoke<string>("get_pdf_page_text", { documentId, pageIndex }),
+  getPdfPagesTextBatch: (documentId: string, pageIndices: number[]) =>
+    invoke<[number, string][]>("get_pdf_pages_text_batch", { documentId, pageIndices }),
+  getEpubAssetBlob: async (documentId: string, assetPath: string): Promise<Blob> => {
+    const raw = await invoke<ArrayBuffer>("get_epub_asset_bytes", { documentId, assetPath });
+    const bytes = new Uint8Array(raw);
+    const sep = bytes.indexOf(0);
+    const mime = sep > 0 ? new TextDecoder().decode(bytes.subarray(0, sep)) : "application/octet-stream";
+    return new Blob([bytes.subarray(sep + 1)], { type: mime });
+  },
   getPdfTextSpans: (documentId: string, pageIndex: number) =>
     invoke<PdfTextSpan[]>("get_pdf_text_spans", { documentId, pageIndex }),
   getPdfSelectionLines: loadPdfSelectionLines,
   getDocumentSearchIndex: (documentId: string, ocrOnly = false) =>
     invoke<{pageIndex:number;rawText:string;ocrText:string}[]>("get_document_search_index", { documentId, ocrOnly }),
-  getSourceToc: (documentId: string) => invoke<TocItem[]>("get_source_toc", { documentId }),
   getEffectiveToc: (documentId: string) => invoke<TocItem[]>("get_effective_toc", { documentId }),
   ...tocApi,
   getEpubContent: (documentId: string) =>
@@ -318,6 +357,8 @@ export const api = {
   saveAnnotation: (annotation: PageAnnotation) =>
     invoke<PageAnnotation>("save_annotation", { annotation }),
   deleteAnnotation: (id: string) => invoke<void>("delete_annotation", { id }),
+  applyAnnotationHistoryStep: (id: string, expected: PageAnnotation | null, desired: PageAnnotation | null) =>
+    invoke<PageAnnotation | null>("apply_annotation_history_step", { id, expected, desired }),
 
   listExtendedNotes: (studySetId: string, documentId: string) =>
     invoke<PdfExtendedNote[]>("list_extended_notes", { studySetId, documentId }),
@@ -336,18 +377,6 @@ export const api = {
     invoke<string | null>("resolve_card_owner", { candidates, documentId, nodeId }),
   getStudyWorkbook: (studySetId: string) =>
     invoke<StudyWorkbookEnvelope>("get_study_workbook", { studySetId }),
-  saveStudyWorkbook: (studySetId: string, workbook: Workbook, expectedRevision?: number | null) =>
-    invoke<number>("save_study_workbook", {
-      studySetId,
-      workbook,
-      expectedRevision: expectedRevision ?? null,
-    }),
-  saveStudyWorkbookCanonical: (studySetId: string, workbook: Workbook, expectedRevision?: number | null) =>
-    invoke<StudyWorkbookEnvelope>("save_study_workbook_canonical", {
-      studySetId,
-      workbook,
-      expectedRevision: expectedRevision ?? null,
-    }),
   computeMindmapLayout,
   serializeMindmapCode: (sheet: Sheet, format: "markdown" | "mermaid") =>
     invoke<string>("serialize_mindmap_code", { sheet, format }),
@@ -364,6 +393,10 @@ export const api = {
 
   listFlashcards: (studySetId?: string | null, dueOnly = false) =>
     invoke<Flashcard[]>("list_flashcards", { studySetId: studySetId ?? null, dueOnly }),
+  listLibraryReviewSummaries: (nowMs?: number) =>
+    invoke<LibraryReviewSummary[]>("list_library_review_summaries", { nowMs: nowMs ?? null }),
+  scheduleReviewDeckDueToday: (studySetId: string, deckName: string) =>
+    invoke<number>("schedule_review_deck_due_today", { studySetId, deckName }),
   refreshReviewQuestions: (cardIds:string[]) => invoke<ReviewQuestionRefresh>("refresh_existing_review_questions",{cardIds}),
   syncStudyFlashcards: (studySetId: string) =>
     invoke<number>("sync_study_flashcards", { studySetId }),
@@ -421,8 +454,7 @@ export const api = {
   inspectBackupWithDigest: (bundlePath: string) => invoke<{ manifest: BackupManifest; packageDigest: string }>("inspect_backup_with_digest", { bundlePath }),
   restoreBackupIfPackage: (bundlePath: string, targetDir: string, expectedPackageDigest: string) =>
     invoke<string>("restore_backup_if_package", { bundlePath, targetDir, expectedPackageDigest }),
-  listBackups: () => invoke<{ path: string; manifest: BackupManifest | null; error?: string }[]>("list_backups"),
-  getBackupSchedule: () => invoke<BackupScheduleConfig>("get_backup_schedule"),
+  listBackups: () => invoke<{ path: string; manifest: BackupHistorySummary | null; error?: string }[]>("list_backups"),
   saveBackupSchedule: (config: BackupScheduleConfig) =>
     invoke<BackupScheduleConfig>("save_backup_schedule", { config }),
 

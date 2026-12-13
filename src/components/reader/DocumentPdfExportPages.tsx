@@ -107,7 +107,7 @@ export function DocumentPdfExportPages({doc,studySetId,initial,annotated,apply,d
       <button type="button" disabled={!selected} onClick={()=>change([])}>{t("清空","Clear")}</button>
     </nav>
     {panel==="range" && <div className="doc-page-pop"><label>{t("页码范围","Page range")}<input autoFocus value={draft} placeholder="1, 3, 5-6" aria-invalid={badRange}
-      onChange={e=>{setDraft(e.target.value);setBadRange(false);}} onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing){e.preventDefault();setRange();}}}/></label>
+      onChange={e=>{setDraft(e.target.value);setBadRange(false);}} onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing&&e.keyCode!==229){e.preventDefault();setRange();}}}/></label>
       {badRange&&<p role="alert">{t("请输入有效页码，范围为 1–","Enter valid pages from 1–")}{total}</p>}
       <div><button type="button" onClick={()=>setPanel(null)}>{t("取消","Cancel")}</button><button type="button" onClick={setRange}>{t("选择","Select")}</button></div></div>}
     {panel==="outline" && <div className="doc-page-pop" data-toc-status={toc.status} aria-busy={toc.status==="loading"}><div><strong>{t("目录","Contents")}</strong><button type="button" onClick={()=>setPanel(null)}>{t("完成","Done")}</button></div>

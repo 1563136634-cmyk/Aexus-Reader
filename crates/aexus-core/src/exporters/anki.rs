@@ -179,19 +179,22 @@ fn image_file(root: &Path, raw: &str) -> Option<PathBuf> {
             .components()
             .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
     {
-        for candidate in [root.join(relative), root.join("Media").join(relative)] {
+        for candidate in [
+            crate::portable_path::join_portable(root, &normalized),
+            crate::portable_path::join_portable(&root.join("Media"), &normalized),
+        ] {
             if candidate.is_file() {
                 return Some(candidate);
             }
         }
     }
     if let Some((_, suffix)) = normalized.rsplit_once("/Media/") {
-        let suffix = Path::new(suffix);
-        if suffix
+        let suffix_path = Path::new(suffix);
+        if suffix_path
             .components()
             .all(|c| matches!(c, Component::Normal(_)))
         {
-            let moved = root.join("Media").join(suffix);
+            let moved = crate::portable_path::join_portable(&root.join("Media"), suffix);
             if moved.is_file() {
                 return Some(moved);
             }
@@ -652,17 +655,13 @@ pub(super) fn scoped_snapshot(
 ) -> Result<ApkgReport> {
     let study_id = text(&bundle["studySet"], "id").context("missing study ID")?;
     let title = text(&bundle["studySet"], "title").context("missing study title")?;
-    let filter = options
-        .filter_deck_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let filter = options.filter_deck_name.as_deref().map(str::trim);
     let deck = options
         .deck_name
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .or(filter)
+        .or(filter.filter(|s| !s.is_empty()))
         .map(str::to_owned)
         .unwrap_or_else(|| format!("AexusReader::{title}"));
     let outline = Outline::read(bundle);

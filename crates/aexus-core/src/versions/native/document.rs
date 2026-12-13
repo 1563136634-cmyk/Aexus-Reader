@@ -16,15 +16,20 @@ fn text<'a>(v: &'a Json, key: &str) -> Result<&'a str> {
 }
 
 fn locator(p: &str, root: &Path) -> String {
-    // SQLite can return /private/var for a library opened through /var.
+    // SQLite can return /private/var for a library opened through /var, and Windows
+    // canonicalize returns \\?\ prefixes unless stripped via canonicalize_portable.
+    let canonical_root = crate::portable_path::canonicalize_portable(root);
+    let root_ref = canonical_root.as_deref().unwrap_or(root);
     let path = Path::new(p);
     let canonical;
-    let path = if path.starts_with(root) { path } else {
-        canonical = path.canonicalize().ok();
+    let path = if path.starts_with(root_ref) {
+        path
+    } else {
+        canonical = crate::portable_path::canonicalize_portable(path).ok();
         canonical.as_deref().unwrap_or(path)
     };
     for (folder, prefix) in [("ManagedDocuments", "managed:"), ("Media", "media:")] {
-        if let Ok(rel) = path.strip_prefix(root.join(folder)) {
+        if let Ok(rel) = path.strip_prefix(root_ref.join(folder)) {
             return format!(
                 "{prefix}{}",
                 rel.to_string_lossy()
@@ -79,10 +84,11 @@ fn resolve(conn: &Connection, value: &Json) -> Result<Option<PathBuf>> {
         "历史源路径越界"
     );
     let folder = root.join(folder);
-    let path = folder.join(suffix);
+    let path = crate::portable_path::join_portable(&folder, suffix);
     if path.exists() {
         ensure!(
-            path.canonicalize()?.starts_with(folder.canonicalize()?),
+            crate::portable_path::canonicalize_portable(&path)?
+                .starts_with(crate::portable_path::canonicalize_portable(&folder)?),
             "历史源路径越界"
         );
     }

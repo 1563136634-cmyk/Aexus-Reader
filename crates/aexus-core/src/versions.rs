@@ -708,12 +708,18 @@ fn restore_legacy(conn: &Connection, snap: &StudyVersionSnapshot) -> Result<()> 
     };
     let owner = &snap.study_set.id;
     write_study(conn, &snap.study_set)?;
+    let fts = table_name(conn, "search_index")?;
     if let Some(wb) = &snap.workbook {
         write_workbook(conn, owner, wb, None)?;
     } else {
-        conn.execute("DELETE FROM study_mind_maps WHERE study_set_id=?", [owner])?;
+        for table in ["study_mind_maps", "mindmap_nodes", "mindmap_frames", "cross_links"] {
+            conn.execute(&format!("DELETE FROM {table} WHERE study_set_id=?"), [owner])?;
+        }
+        conn.execute(
+            &format!("DELETE FROM {fts} WHERE study_set_id=? AND entity_kind='mindMapNode'"),
+            [owner],
+        )?;
     }
-    let fts = table_name(conn, "search_index")?;
     // Swift indexes OCR excerpts under their study, while page OCR has no
     // study owner. Omitted excerpts will never reach write_excerpt below.
     conn.execute(

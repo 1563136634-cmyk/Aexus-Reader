@@ -98,7 +98,7 @@ export function ReviewQueue({scope, opt, patch, mode, setMode, ...rows}: QueuePr
     <div className="rv-queue-chips" role="group" aria-label={t("快捷筛选","Quick filter")}>
       <button aria-pressed={clear} onClick={()=>{setMode("");patch({search:"",tag:"",colorIndex:-1,starredOnly:false});}}>{t("全部","All")}</button>
       <button aria-pressed={mode==="cloze"} onClick={()=>setMode(mode==="cloze"?"":"cloze")}>{t("挖空","Cloze")}</button>
-      <button aria-pressed={mode==="titleToContent"} onClick={()=>setMode(mode==="titleToContent"?"":"titleToContent")}>{t("问答","Q&A")}</button>
+      <button aria-pressed={mode==="qa"} onClick={()=>setMode(mode==="qa"?"":"qa")}>{t("问答","Q&A")}</button>
       {(starred > 0 || opt.starredOnly) && <button aria-pressed={opt.starredOnly} onClick={()=>patch({starredOnly:!opt.starredOnly})}>{t("重点 ","Starred ")+starred}</button>}
       {tags.length > 0 && <select aria-label={t("标签","Tags")} value={opt.tag} onChange={e=>patch({tag:e.target.value})}>
         <option value="">{t("#标签","#Tag")}</option>

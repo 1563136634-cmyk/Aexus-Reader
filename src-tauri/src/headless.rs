@@ -116,8 +116,7 @@ impl Launch {
                     path.is_absolute(),
                     "--mind-workbook requires an absolute workbook path"
                 );
-                let real = path
-                    .canonicalize()
+                let real = aexus_core::portable_path::canonicalize_portable(&path)
                     .with_context(|| format!("open workbook {}", path.display()))?;
                 ensure!(
                     real.is_file()
@@ -187,7 +186,10 @@ impl Launch {
             .spawn(move || {
                 // Observe a fresh regular file only. Never open, follow or remove a marker.
                 loop {
-                    if root.canonicalize().ok().as_deref() == Some(root.as_path())
+                    if aexus_core::portable_path::canonicalize_portable(&root)
+                        .ok()
+                        .as_deref()
+                        == Some(root.as_path())
                         && fs::symlink_metadata(&path).is_ok_and(|m| ordinary_file(&m))
                     {
                         handle.exit(0);
@@ -217,12 +219,12 @@ fn isolated_database(path: &Path) -> Result<PathBuf> {
     let name = path.file_name().context("expected a database filename")?;
     let parent = path.parent().context("missing database directory")?;
     fs::create_dir_all(parent)?;
-    let parent = parent.canonicalize()?;
+    let parent = aexus_core::portable_path::canonicalize_portable(parent)?;
     let default_root = dirs::data_dir()
         .or_else(dirs::home_dir)
         .context("cannot resolve the default library directory")?
         .join("AexusReader");
-    if let Ok(default) = default_root.canonicalize() {
+    if let Ok(default) = aexus_core::portable_path::canonicalize_portable(&default_root) {
         ensure!(
             parent != default,
             "hidden mode requires a directory separate from the default library"
@@ -244,10 +246,9 @@ fn stop_path(database: &Path, path: &Path) -> Result<PathBuf> {
     let root = database.parent().context("missing isolated directory")?;
     let path = std::path::absolute(path)?;
     ensure!(
-        path.parent()
-            .context("missing stop-file directory")?
-            .canonicalize()?
-            == root,
+        aexus_core::portable_path::canonicalize_portable(
+            path.parent().context("missing stop-file directory")?
+        )? == root,
         "stop file must be a direct child of the isolated database directory"
     );
     let name = path.file_name().context("expected a stop filename")?;

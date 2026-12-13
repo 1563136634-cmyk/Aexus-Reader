@@ -34,6 +34,8 @@ export interface GraphNodeMenuActions {
   collapse?: MenuAction;
   expandSubtree?: MenuAction;
   collapseSubtree?: MenuAction;
+  expandAll?: MenuAction;
+  collapseAll?: MenuAction;
   detachFloating?: MenuAction;
   newSheetFromBranch?: MenuAction;
   copyAs?: Partial<Record<GraphCopyFormat, MenuAction>>;

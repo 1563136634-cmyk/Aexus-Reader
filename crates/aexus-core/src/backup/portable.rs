@@ -272,7 +272,7 @@ fn canonical_locator(path: &Path) -> Result<PathBuf> {
     use std::path::Component;
     let absolute = std::path::absolute(path)?;
     for ancestor in absolute.ancestors() {
-        match ancestor.canonicalize() {
+        match crate::portable_path::canonicalize_portable(ancestor) {
             Ok(base) => {
                 let tail = absolute.strip_prefix(ancestor)?;
                 ensure!(
@@ -395,8 +395,8 @@ impl Copier<'_> {
                 "不支持符号链接来源 {}",
                 path.display()
             );
-            let canonical = fs::canonicalize(path)?;
-            let destination = self.output.join(&rel);
+            let canonical = crate::portable_path::canonicalize_portable(path)?;
+            let destination = crate::portable_path::join_portable(self.output, &rel);
             ensure!(!self.output.starts_with(&canonical), "备份输出与源目录重叠");
             if let Some(parent) = destination.parent() {
                 fs::create_dir_all(parent)?;
@@ -408,10 +408,10 @@ impl Copier<'_> {
                     let child = item.path().strip_prefix(path)?;
                     let child_key = format!("{rel}/{}", portable_tail(child)?);
                     checked_path(&child_key)?;
-                    let target = self.output.join(&child_key);
+                    let target = crate::portable_path::join_portable(self.output, &child_key);
                     if let Some(old) = self.seen.get(&child_key) {
                         ensure!(
-                            old == &item.path().canonicalize()?,
+                            old == &crate::portable_path::canonicalize_portable(item.path())?,
                             "conflicting archive paths: {child_key}"
                         );
                     }
@@ -426,7 +426,10 @@ impl Copier<'_> {
                     } else {
                         return Err(anyhow!("不支持的资产类型 {}", item.path().display()));
                     }
-                    self.seen.insert(child_key, fs::canonicalize(item.path())?);
+                    self.seen.insert(
+                        child_key,
+                        crate::portable_path::canonicalize_portable(item.path())?,
+                    );
                 }
             } else {
                 transfer(path, Some(&destination))?;
@@ -459,10 +462,10 @@ fn historical_path(conn: &Connection, root: &Path, token: &str) -> Result<PathBu
         );
         // A native Mac library may still contain the original POSIX filename.
         #[cfg(not(windows))]
-        if root.join(&rel).try_exists()? {
-            return Ok(root.join(rel));
+        if crate::portable_path::join_portable(root, &rel).try_exists()? {
+            return Ok(crate::portable_path::join_portable(root, &rel));
         }
-        return Ok(root.join(checked));
+        return Ok(crate::portable_path::join_portable(root, &checked));
     }
     if let Some(path) = token.strip_prefix("file:") {
         let path = Path::new(path);
@@ -471,14 +474,14 @@ fn historical_path(conn: &Connection, root: &Path, token: &str) -> Result<PathBu
     }
     let relative = managed_reference(token).context("unsupported historical document locator")?;
     let mapped = portable_member_path(&relative)?;
-    let raw = root.join(&relative);
+    let raw = crate::portable_path::join_portable(root, &relative);
     #[cfg(not(windows))]
     if raw.try_exists()? {
         return Ok(raw);
     }
     #[cfg(windows)]
     let _ = raw;
-    Ok(root.join(mapped))
+    Ok(crate::portable_path::join_portable(root, &mapped))
 }
 
 pub(super) fn managed_reference(token: &str) -> Option<String> {
@@ -628,7 +631,7 @@ pub(super) fn prepare(
     let mut copier = Copier {
         source: root,
         replacement_root: tx.query_row("SELECT value FROM app_kv WHERE key=?", [REPLACEMENT_ROOT],
-            |r| r.get::<_, String>(0)).optional()?.map(|path| root.join(path)),
+            |r| r.get::<_, String>(0)).optional()?.map(|path| crate::portable_path::join_portable(root, &path)),
         protected: DatabaseFiles::new(database_path)?,
         output,
         assets: BTreeMap::new(),
@@ -788,11 +791,14 @@ pub(super) fn relocate(
             let allowed_absent =
                 field == "coverImagePath" || i.omitted_ids.iter().any(|omitted| omitted == id);
             ensure!(
-                allowed_absent || stage.join(relative).exists(),
+                allowed_absent || crate::portable_path::join_portable(stage, relative).exists(),
                 "备份缺少资产 {relative}"
             );
         }
-        Ok(destination.join(relative).to_string_lossy().into_owned())
+        let clean_dest = crate::portable_path::strip_windows_verbatim(destination);
+        Ok(crate::portable_path::join_portable(&clean_dest, relative)
+            .to_string_lossy()
+            .into_owned())
     })?;
     let mut lookup =
         tx.prepare("SELECT key,value FROM app_kv WHERE key GLOB 'library.backup.locator/*'")?;
@@ -808,7 +814,8 @@ pub(super) fn relocate(
         );
         if let Some(i) = inventory {
             ensure!(
-                i.mode != LibraryBackupMode::Full || stage.join(&mapped).exists(),
+                i.mode != LibraryBackupMode::Full
+                    || crate::portable_path::join_portable(stage, &mapped).exists(),
                 "missing historical source {mapped}"
             );
         }
@@ -820,9 +827,10 @@ pub(super) fn relocate(
         }
     }
     tx.execute_batch("DELETE FROM notebook_version_file_cache; DELETE FROM app_kv WHERE key='library.backup.portable-v1';")?;
+    let prepared_root = crate::portable_path::strip_windows_verbatim(destination);
     tx.execute(
         "INSERT OR REPLACE INTO app_kv(key,value) VALUES('library.backup.prepared-root-v1',?)",
-        [destination.to_string_lossy().as_ref()],
+        [prepared_root.to_string_lossy().as_ref()],
     )?;
     tx.commit()?;
     Ok(())

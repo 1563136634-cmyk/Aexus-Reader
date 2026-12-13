@@ -27,17 +27,22 @@ function LibrarySettings({ onClose, anchor = "left" }: Props) {
   useLayoutEffect(()=>{
     const place=()=>{
       const rect=document.querySelector('[data-control-id="reader.sidebar.libraryMenu"]')?.getBoundingClientRect();
-      setPosition({left:Math.max(8,Math.min(window.innerWidth-264,(rect?rect.left+rect.width/2:254)-128)),top:(rect?.bottom??62)+8});
+      const visible = rect && rect.width > 0 && rect.height > 0 && rect.right > 0;
+      const left = visible ? Math.max(8, Math.min(window.innerWidth - 284, rect.left + rect.width / 2 - 138)) : 14;
+      setPosition({left, top: (visible ? rect.bottom : 62) + 8});
     };
     place();window.addEventListener("resize",place);return()=>window.removeEventListener("resize",place);
   },[]);
   const preserve = settings["reader.preserve-image-colors"] !== "false";
   const algorithm = settings["review.algorithm"] || "fsrs";
 
-  async function save(action: () => Promise<void>) {
+  async function save(action: () => Promise<unknown>) {
     setError("");
     setPending(true);
-    try { await action(); } catch (cause) { setError(String(cause)); }
+    try {
+      const res = await action();
+      if (res === false) setError(t("设置保存失败，请重试", "Could not save setting. Please try again."));
+    } catch (cause) { setError(String(cause)); }
     finally { setPending(false); }
   }
   return <CommonDialog title={t("外观与设置", "Appearance & settings")} variant={anchor === "left" ? "theme-left" : "theme-right"} position={position} onDismiss={onClose}>
@@ -55,7 +60,7 @@ function LibrarySettings({ onClose, anchor = "left" }: Props) {
       <hr/>
       <button className="ax-library-setting-row" role="switch" aria-checked={preserve} disabled={pending} onClick={()=>void save(()=>setSetting("reader.preserve-image-colors",String(!preserve)))}>
         <span>{t("暗黑模式下图片颜色校正","Correct image colors in dark mode")}</span>
-        <svg width="16.5" height="16.5" viewBox="0 0 16.5 16.5" aria-hidden="true" className="ax-setting-check"><circle cx="8.25" cy="8.25" r="7" fill={preserve?"currentColor":"none"} stroke="currentColor" strokeWidth="1.1"/>{preserve&&<path d="m4.4 8.1 2.5 2.6 5.1-5.2" fill="none" stroke="white" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/>}</svg>
+        <svg width="16.5" height="16.5" viewBox="0 0 16.5 16.5" aria-hidden="true" className="ax-setting-check"><circle cx="8.25" cy="8.25" r="7" fill={preserve?"currentColor":"none"} stroke="currentColor" strokeWidth="1.1"/>{preserve&&<path d="m4.4 8.1 2.5 2.6 5.1-5.2" fill="none" stroke="var(--on-accent)" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>}</svg>
       </button>
       <hr/>
       <h2>{t("间隔复习调度算法", "Spaced repetition scheduler")}</h2>

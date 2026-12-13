@@ -1,5 +1,5 @@
 import type { Sheet, Topic } from "../../types/aexus";
-import { assignCopiedTopicID, entries, removeBranches } from "./workbookEditing";
+import { assignCopiedTopicID, entries, reconcileTaskRollups, removeBranches } from "./workbookEditing";
 
 export type BranchOperation="copy"|"cut"|"paste";
 export interface BranchPayload {
@@ -48,6 +48,7 @@ function paste(sheet:Sheet,parent:Topic,payload:BranchPayload):string[] {
   }
   sheet.boundaries.push(...data.boundaries);sheet.summaries.push(...data.summaries);sheet.relationships.push(...data.relationships);
   parent.children.push(...data.topics);parent.collapsed=false;
+  reconcileTaskRollups(sheet);
   return data.topics.map(t=>t.id);
 }
 

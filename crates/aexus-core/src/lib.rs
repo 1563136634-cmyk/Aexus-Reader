@@ -12,6 +12,7 @@ mod media_paths;
 pub mod models;
 pub mod ocr;
 pub mod pdf_engine;
+pub mod portable_path;
 pub mod preferences;
 pub mod presentation;
 pub mod process_memory;

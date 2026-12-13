@@ -2,6 +2,8 @@ import { useRef, useState, type ReactNode } from "react";
 import { StudyReaderGlyph } from "./StudyReaderGlyph";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { ReaderGlyph, type ReaderGlyphKind } from "../common/ReaderGlyph";
+import { shortcutKeyLabel } from "../common/ShortcutCatalog";
+import { useAexusStore } from "../../store/useAexusStore";
 import { useText } from "../../store/i18n";
 import type { AexusDocument, SplitOrientation, StudySet, StudyViewMode } from "../../types/aexus";
 import "./StudyPopoverPanels.css";
@@ -334,7 +336,7 @@ export function StudySplitLayoutPopover({
           <div className="sp-focus-section">
             <div className="sp-compare-head">
               <span className="sp-split-caption">{t("双文对照视图", "Compare Side by Side")}</span>
-              <span className="sp-keycap">⌥⌘S</span>
+              <span className="sp-keycap">{shortcutKeyLabel("Mod+Alt+S", useAexusStore.getState().platform === "macos")}</span>
             </div>
             <div className="sp-compare-list">
               {otherDocs.map(doc => {

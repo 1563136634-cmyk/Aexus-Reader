@@ -132,11 +132,19 @@ pub fn import_local_document_with_options(
         doc.id = id.clone();
         doc.folder_id = folder_id;
         doc.conversion_warnings = warnings;
-        doc.original_file_path = Some(if converted {
-            original.to_string_lossy().into_owned()
-        } else {
-            source_path.to_string_lossy().into_owned()
+        let staged_drop = source_path.ancestors().any(|ancestor| {
+            ancestor
+                .file_name()
+                .and_then(|s| s.to_str())
+                .is_some_and(|name| name.starts_with("aexus-drop-"))
         });
+        doc.original_file_path = if converted {
+            Some(original.to_string_lossy().into_owned())
+        } else if staged_drop {
+            None
+        } else {
+            Some(source_path.to_string_lossy().into_owned())
+        };
         if let Some(title) = requested_title {
             doc.title = title.to_owned();
         } else if doc.format == DocumentFormat::Epub {
@@ -148,7 +156,11 @@ pub fn import_local_document_with_options(
         // with the library, without consulting external paths when reopened.
         if matches!(ext.as_str(), "md" | "markdown") && pages.iter().any(|p| p.2.contains("![")) {
             let source = pages.iter().map(|p| p.2.as_str()).collect::<Vec<_>>().join("\u{c}");
-            if let Some(body) = text::embed_local_images(&source, source_path.parent().unwrap()) {
+            let base_dir = source_path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            if let Some(body) = text::embed_local_images(&source, base_dir) {
                 let copy = dir.join(format!("{id}.md"));
                 fs::write(&copy, body.as_bytes())?;
                 doc.original_file_path = Some(doc.file_path);

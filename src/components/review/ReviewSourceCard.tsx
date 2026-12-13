@@ -14,6 +14,9 @@ interface Props {
   context: ReviewSourceContext;
   back: boolean;
   logs: ReviewLog[];
+  logsLoading?: boolean;
+  logsError?: string;
+  onRetryLogs?: () => void;
   documents: AexusDocument[];
   opening: boolean;
   openMap: (topic: Topic) => void;
@@ -57,7 +60,7 @@ function SourceImage({ path, t }: { path: string; t: Translate }) {
     src={image.data} onError={event => { event.currentTarget.hidden = true; }} /> : null;
 }
 
-function SourceHistory({ card, logs, t }: Pick<Props, "card" | "logs" | "t">) {
+function SourceHistory({ card, logs, logsLoading, logsError, onRetryLogs, t }: Pick<Props, "card" | "logs" | "logsLoading" | "logsError" | "onRetryLogs" | "t">) {
   const rows = useMemo(() => logs.filter(row => row.cardID === card.id).sort((a, b) =>
     b.reviewedAt - a.reviewedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), [logs, card.id]);
   const ratings = [null, t("重来", "Again"), t("困难", "Hard"), t("良好", "Good"), t("简单", "Easy")];
@@ -71,11 +74,14 @@ function SourceHistory({ card, logs, t }: Pick<Props, "card" | "logs" | "t">) {
       <span className="rv-sc-secondary">{t("下次复习", "Next review")}</span>
       {card.dueAt <= Date.now() ? <span className="rv-sc-accent">{t("已到期", "Due")}</span> : <span>{due.format(card.dueAt)}</span>}
     </div>
+    {logsError && <div className="rv-sc-pair"><span className="rv-sc-danger" role="alert">{logsError}</span>{onRetryLogs && <button type="button" onClick={onRetryLogs}>{t("重试", "Retry")}</button>}</div>}
     <details data-control-id={sourceID + ".history"}>
-      <summary tabIndex={0}>{t("复习记录", "Review history")} ({rows.length})</summary>
+      <summary tabIndex={0}>{t("复习记录", "Review history")} ({logsLoading ? "…" : rows.length})</summary>
       <div className="rv-sc-history">
-        {!rows.length && <span className="rv-sc-muted">{t("暂无复习记录", "No review history")}</span>}
-        {rows.map(row => <div key={row.id} className="rv-sc-log rv-sc-numeric">
+        {logsLoading ? <span className="rv-sc-muted" role="status">{t("正在载入复习记录…", "Loading review history…")}</span>
+          : logsError ? <span className="rv-sc-danger">{logsError}</span>
+          : !rows.length && <span className="rv-sc-muted">{t("暂无复习记录", "No review history")}</span>}
+        {!logsLoading && !logsError && rows.map(row => <div key={row.id} className="rv-sc-log rv-sc-numeric">
           <div className="rv-sc-pair">
             <span className="rv-sc-secondary">{reviewed.format(row.reviewedAt)}</span>
             <span className={row.rating === 1 ? "rv-sc-warning" : "rv-sc-accent"}>{ratings[row.rating] ?? row.rating}</span>
@@ -90,7 +96,7 @@ function SourceHistory({ card, logs, t }: Pick<Props, "card" | "logs" | "t">) {
   </section>;
 }
 
-export function ReviewSourceCard({ card, context, back, logs, documents, opening, openMap, openBook, preview, t }: Props) {
+export function ReviewSourceCard({ card, context, back, logs, logsLoading, logsError, onRetryLogs, documents, opening, openMap, openBook, preview, t }: Props) {
   const { topic, ancestors, siblings, children, excerpts, imagePath } = context;
   const onStage = stageComparison(card, back);
   const primaryBody = topic ? normalized(bodyOf(topic)) : "";
@@ -184,6 +190,6 @@ export function ReviewSourceCard({ card, context, back, logs, documents, opening
       <strong className="rv-sc-label">{t("子卡片", "Child cards")} ({children.length})</strong>
       {children.map(node => nodeSurface(node, false))}
     </>}
-    <SourceHistory key={card.id} card={card} logs={logs} t={t} />
+    <SourceHistory key={card.id} card={card} logs={logs} logsLoading={logsLoading} logsError={logsError} onRetryLogs={onRetryLogs} t={t} />
   </div>;
 }

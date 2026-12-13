@@ -8,6 +8,7 @@ import { api } from "../../api/tauri";
 import { MapToolbarGlyph } from "./MapToolbarGlyph";
 import { ReaderPopoverMenu, type PopoverMenuSection } from "../study/StudyPopoverPanels";
 import { hasInputFocus } from "../../store/desktopCommands";
+import { hasPrimaryModifier } from "../common/ShortcutCatalog";
 import { editHistoryOwner, targetStudyID } from "../../store/menuContext";
 import { useText } from "../../store/i18n";
 import { isDarkTheme } from "../../types/themePresets";
@@ -33,14 +34,15 @@ import { WorkbookSheetsBar } from "./WorkbookSheetsBar";
 import { studySession, type WorkbookSession, type WorkbookCanonicalPublication, type WorkbookReplacementReceipt } from "./WorkbookSession";
 import { performRecordedCommand, type RecordedCommand } from "./RecordedStudyCommand";
 import type { ReplacementOptions } from "./WorkbookRecordedEdits";
-import { canRemoveBranches, entries, moveTopic, reorderTopic, newSheet, newTopic, removeBranches, topicReferences } from "./workbookEditing";
+import { canRemoveBranches, entries, moveTopic, reorderTopic, newSheet, newTopic, reconcileTaskRollups, removeBranches, topicReferences } from "./workbookEditing";
 import { MindMapCanvas } from "./MindMapCanvas";
 import { pngMap, saveOutput } from "./LiveCodeExport";
 import { colorStudyMapSelection } from "./StudyMapAppearance";
 import { useInspectorPlacement } from "./InspectorPlacement";
 import type { GraphAnnotationPatch } from "./FormatInspector";
 import { LiveCodeSplit, hasLiveCodeDraft, type LiveCodeHandle } from "./LiveCodeSplit";
-import { OutlineView, TaskBoardView } from "./OutlineAndTasks";
+import { editTask, OutlineView, TaskBoardView } from "./OutlineAndTasks";
+import { taskProgressPercent } from "./TaskProgressValue";
 import { PresentationView } from "./PresentationView";
 import { useMapWorkspaceProjection } from "./useMapWorkspaceProjection";
 import { useGraphNodeActions, type GraphNodeActionOwner } from "./useGraphNodeActions";
@@ -85,12 +87,12 @@ export interface MindMapWorkspaceHandle {
   beginCardTitleEdit(source:StudyCardTitleSource,options:StudyCardTitleOptions):Promise<StudyCardTitleSession>;
   inspect():MapTelemetry; flush():Promise<boolean>; reload(topicId?:string):Promise<boolean>; selectTopic(id:string):void;
   selection():{sheetIndex:number;topicId:string|null}; undo():Promise<void>; redo():Promise<void>;
-  setMode(mode:MindMapViewTab):Promise<void>; toggleInspector():void; fit():boolean; attachExcerpt(excerpt:Excerpt,stillCurrent?:()=>boolean):Promise<boolean>;
+  setMode(mode:MindMapViewTab):Promise<boolean>; toggleInspector():void; fit():boolean; attachExcerpt(excerpt:Excerpt,stillCurrent?:()=>boolean):Promise<boolean>;
   revealExcerpt(excerpt:Excerpt,stillCurrent?:()=>boolean):Promise<boolean>;
   appendTopicNote(topicId:string,text:string,sourceCardId?:string|null):Promise<"added"|"duplicate"|"failed">;
 }
 interface HostProps {
-  studySetId?:string; onJumpSource?:(id:string,topic:Topic)=>void;
+  studySetId?:string; initialMode?:MindMapViewTab; onJumpSource?:(id:string,topic:Topic)=>void;
   onSelectionChange?:(id:string|null,topic:Topic|null,origin?:"recorded"|"projection")=>void;
   captureRecordedStudyHost?:()=>RecordedStudyHost|null;
   studyChangePending?:boolean;
@@ -138,12 +140,26 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
   const [ids,setIds]=useState<string[]>(()=>{const active=initialSheet(props.workbook);return active?[active.root.id]:[];});
   const activeSelection=useRef({sheetId,ids});
   const pendingCenter=useRef<{sheetID:string;topicID:string;isCurrent:()=>boolean}|null>(null),excerptRequest=useRef(0);
-  const [mode,setTab]=useState<MindMapViewTab>("map"),[panel,setPanel]=useState(false),[menu,setMenu]=useState(false);
+  const [mode,setTab]=useState<MindMapViewTab>(props.initialMode??"map"),[panel,setPanel]=useState(false),[menu,setMenu]=useState(false);
   const moreButton=useRef<HTMLButtonElement>(null),moreMenu=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
     if(menu&&props.studySetId&&moreButton.current?.matches(":focus-visible"))
       moreMenu.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
   },[menu,props.studySetId]);
+  useEffect(()=>{
+    if(!menu)return;
+    const onKey=(e:KeyboardEvent)=>{
+      if(scopedOwner?.active()===false||!host.current?.getClientRects().length)return;
+      if(e.key!=="Escape"||e.defaultPrevented||e.isComposing||e.keyCode===229)return;
+      if(document.querySelector('dialog[open],[aria-modal="true"]'))return;
+      e.preventDefault();
+      e.stopPropagation();
+      setMenu(false);
+      moreButton.current?.focus({preventScroll:true});
+    };
+    window.addEventListener("keydown",onKey,true);
+    return ()=>window.removeEventListener("keydown",onKey,true);
+  },[menu,scopedOwner]);
   const [filterOpen,setFilterOpen]=useState(false),[requestedFocus,setFocusBranch]=useState<string|null>(null);
   const observedView=useRef({focusID:requestedFocus,mode:"map" as MapDisplayMode});
   const camera=useRef<GraphCameraHandle|null>(null),composing=useRef(false);
@@ -155,9 +171,18 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
   const [pitch,setPitch]=useState(false),[zen,setZen]=useState(false),[grid,setGrid]=useState(false);
   const [pendingRelationship,setPendingRelationship]=useState<string|null>(null);
   const pendingRelationshipRef=useRef<string|null>(null);
+  const pendingRelOnMapRef=useRef(false);
   function setRelationshipSource(id:string|null){pendingRelationshipRef.current=id;setPendingRelationship(id);}
   function cancelRelationship(){const pending=!!pendingRelationshipRef.current;if(pending)setRelationshipSource(null);return pending;}
-  useEffect(()=>{setRelationshipSource(null);},[sheetId,mode,pitch]);
+  useEffect(()=>{
+    if(mode==="map"&&!pitch&&pendingRelOnMapRef.current){
+      pendingRelOnMapRef.current=false;
+      startToolbarRelationship();
+      return;
+    }
+    pendingRelOnMapRef.current=false;
+    setRelationshipSource(null);
+  },[sheetId,mode,pitch]);
   const [sheetMenu,setSheetMenu]=useState(false);
   const [error,setError]=useState("");
   const [layout,setLayout]=useState<SheetLayout|null>(null),[layoutError,setLayoutError]=useState(""),[version,retry]=useState(0);
@@ -411,11 +436,11 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
   function productionDetailsOpen(){return topicDetails.source!==null||!!host.current?.querySelector("[data-map-topic-details][open]");}
   async function flushCode(){if(productionDetailsOpen()||camera.current?.commitEditor()===false)return false;return !code.current||await code.current.flush();}
   function detailHasDraft(){
-    return productionDetailsOpen()||!!host.current?.querySelector("[data-map-detail][data-workbook-editing=true],[data-map-detail] [data-workbook-editing=true],[data-map-study-scene][data-workbook-editing=true]");
+    return productionDetailsOpen()||!!host.current?.querySelector('[data-map-detail][data-workbook-editing=true],[data-map-detail] [data-workbook-editing=true],[data-map-study-scene][data-workbook-editing=true],.mm-outline-notes,.mm-task-pop[data-task-dirty="true"]');
   }
   async function flush(){
     if(detailHasDraft()){
-      setError(t("请先应用或取消主题详情中的编辑。","Apply or cancel the topic detail edits first."));
+      setError(t("请先应用或取消当前编辑器中的修改。","Apply or cancel the active editor changes first."));
       return false;
     }
     if(!await flushCode())return false;
@@ -423,7 +448,11 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
     if(saved)syncCanonicalPublication();
     return saved;
   }
-  async function setMode(v:MindMapViewTab){
+  async function setMode(v:MindMapViewTab):Promise<boolean>{
+    if(v!==mode && detailHasDraft()){
+      setError(t("请先保存或取消当前大纲笔记或任务编辑。","Save or cancel the active outline note or task edit first."));
+      return false;
+    }
     if(await flushCode()){
       setTab(v);
       setMenu(false);
@@ -431,7 +460,9 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
         setPanel(false);
         setDetail(d => d === "marker" ? null : d);
       }
+      return true;
     }
+    return false;
   }
   function reportHistoryError(reason:unknown){setError(reason instanceof Error?reason.message:String(reason));}
   async function runRecorded(command:RecordedCommand){
@@ -524,7 +555,7 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
       }
     }
   }
-  function patch(ids:string|readonly string[],fn:(node:Topic)=>void,label:HistoryLabel=["编辑主题","Edit Topic"],targetSheetId?:string){
+  function patch(ids:string|readonly string[],fn:(node:Topic,sheet:Sheet)=>void,label:HistoryLabel=["编辑主题","Edit Topic"],targetSheetId?:string){
     const selected=new Set(typeof ids==="string"?[ids]:ids);
     if(!selected.size)return;
     const target=targetSheetId??activeSelection.current.sheetId;
@@ -532,14 +563,31 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
     if(!current)return;
     if(target!==activeSelection.current.sheetId){
       if(!entries(current).some(({topic})=>selected.has(topic.id)))return;
-      mutate(w=>{const s=w.sheets.find(v=>v.id===target);if(s)for(const {topic} of entries(s))if(selected.has(topic.id))fn(topic);},label);
+      mutate(w=>{const s=w.sheets.find(v=>v.id===target);if(s)for(const {topic} of entries(s))if(selected.has(topic.id))fn(topic,s);},label);
       return;
     }
     edit(s=>{
       let found=false;
-      for(const {topic} of entries(s))if(selected.has(topic.id)){fn(topic);found=true;}
+      for(const {topic} of entries(s))if(selected.has(topic.id)){fn(topic,s);found=true;}
       return found;
     },label);
+  }
+  function applyTopicPartial(s:Sheet,topic:Topic,partial:Partial<Topic>){
+    const cloned=structuredClone(partial);
+    const hasTask=Object.prototype.hasOwnProperty.call(cloned,"task");
+    const taskPatch=cloned.task;
+    if(hasTask)delete cloned.task;
+    if(Object.keys(cloned).length)Object.assign(topic,cloned);
+    if(hasTask){
+      if(!taskPatch)editTask(s,topic.id,null);
+      else {
+        const {progress,...taskRest}=taskPatch;
+        const changedProgress=topic.task
+          ? progress!==undefined && progress!==topic.task.progress
+          : progress!==undefined && taskProgressPercent(progress)!==0;
+        editTask(s,topic.id,changedProgress?{...taskRest,progress:taskProgressPercent(progress)}:taskRest);
+      }
+    }
   }
   function beginInitialTopicEdit(before:Workbook,selection:string[],topicID:string,creation?:Creation){
     if(mode!=="map"&&mode!=="code")return;
@@ -756,7 +804,7 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
     edit(s=>{
       const row=entries(s).find(item=>item.topic.id===id);
       if(!row||row.topic===s.root)return false;
-      if(row.parent){if(!s.options.freePosition)return false;row.parent.children=row.parent.children.filter(child=>child.id!==id);s.floating.push(row.topic);}
+      if(row.parent){if(!s.options.freePosition)return false;row.parent.children=row.parent.children.filter(child=>child.id!==id);s.floating.push(row.topic);reconcileTaskRollups(s);}
       row.topic.position=position;
     });
   }
@@ -795,7 +843,7 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
     else setError(t("请选择至少两张来自不同摘录的卡片。","Select at least two cards with distinct sources."));
     setMenu(false);
   }
-  function showMap(id:string){void setMode("map");locate(id);}
+  function showMap(id:string){void setMode("map").then(ok=>{if(ok)locate(id);});}
   async function changeSheet(s:Sheet){
     if(!await flushCode())return;
     if(storage&&s.id!==activeSelection.current.sheetId){
@@ -928,6 +976,10 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
     }finally{refreshing.current=false;}
   }
   async function changeDisplayMode(next:MapDisplayMode){
+    if(next!==mode && detailHasDraft()){
+      setError(t("请先保存或取消当前大纲笔记或任务编辑。","Save or cancel the active outline note or task edit first."));
+      return;
+    }
     if(!await flushCode())return;
     setPitch(next==="pitch");setZen(next==="zen");setMenu(false);
     if(next!=="pitch"&&next!=="zen")setTab(next);
@@ -1364,7 +1416,10 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
   }
   useImperativeHandle(ref,()=>({reloadLayoutWorkbook,setStudyGraphLayout,colorSelectedStudyTopics,importTOC:tocImport.importTOC,beginCardTitleEdit:cardTitleEdit.begin,inspect:()=>inspectMap(liveOwner),flush,selectTopic:locate,selection:currentSelection,
     reload:async id=>{if(!await flushCode())return false;const updated=props.reloadStorage?await props.reloadStorage():book.current;if(!updated)return false;codeHistory.current=null;book.current=updated;history.current={past:[],future:[]};if(id)locate(id,updated);return true;},
-    undo:()=>undoRedo(false),redo:()=>undoRedo(true),setMode,toggleInspector:()=>setPanel(v=>!v),
+    undo:()=>undoRedo(false),redo:()=>undoRedo(true),setMode,toggleInspector:()=>{
+      if(!showInspector&&(mode==="outline"||mode==="tasks")){void setMode("map").then(ok=>{if(ok)setPanel(true);});return;}
+      setPanel(!showInspector);
+    },
     fit(){
       const element=canvas.current,handle=camera.current,box=element?.getBoundingClientRect();
       if(scopedOwner?.active()===false||!canvasVisible||!element?.isConnected||!box?.width||!box.height||!handle)return false;
@@ -1422,7 +1477,10 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
       if(id==="export.mind_png" && !props.studySetId && useAexusStore.getState().route.kind==="workbook"){
         void exportStandalonePng().catch(reason=>setError(String(reason)));
       }
-      if(id==="study.toggle_inspector")setPanel(v=>!v);
+      if(id==="study.toggle_inspector"){
+        if(!showInspector&&(mode==="outline"||mode==="tasks")){void setMode("map").then(ok=>{if(ok)setPanel(true);});}
+        else setPanel(!showInspector);
+      }
       if(id==="study.add_child")add(true);
       if(id==="study.add_sibling")add(false);
       if(id==="study.add_summary")setAnnotations("summaries");
@@ -1469,20 +1527,26 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
     if(scopedOwner?.active()===false||e.defaultPrevented||e.nativeEvent.isComposing||e.nativeEvent.keyCode===229||el.closest("input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only],[role=dialog],[data-map-topic-details][open],"+liveCodeInputSelector)||pitch)return;
     const key=e.key.toLowerCase();
     if(key==="escape"){
-      if(menu&&props.studySetId){e.preventDefault();setMenu(false);moreButton.current?.focus({preventScroll:true});return;}
+      if(menu){e.preventDefault();setMenu(false);moreButton.current?.focus({preventScroll:true});return;}
       if(cancelRelationship()){e.preventDefault();return;}
       if(focusBranch){e.preventDefault();setFocusBranch(null);canvas.current?.focus({preventScroll:true});return;}
       setRelationshipSource(null);setZen(false);closeSearch();setMenu(false);setAnnotations(null);return;
     }
-    if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&key===";"){e.preventDefault();void toggleFocus(true);return;}
-    if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.shiftKey&&key==="r"&&!props.studySetId&&observedView.current.mode!=="code"){
+    const activePlatform = useAexusStore.getState().platform;
+    const mod = hasPrimaryModifier(e, activePlatform);
+    if(mod&&!e.altKey&&!e.shiftKey&&key===";"){e.preventDefault();void toggleFocus(true);return;}
+    const isMacPlatform = activePlatform === "macos";
+    if((isMacPlatform ? (e.metaKey && e.altKey && !e.ctrlKey && e.code==="KeyZ") : (e.ctrlKey && e.altKey && !e.metaKey && (key==="z" || e.code==="KeyZ"))) && !e.shiftKey){
+      e.preventDefault();setZen(v=>!v);(canvasVisible?canvas.current:host.current)?.focus({preventScroll:true});return;
+    }
+    if(mod&&!e.altKey&&e.shiftKey&&key==="r"&&!props.studySetId&&observedView.current.mode!=="code"){
       if(performRelationshipShortcut("r","dom"))e.preventDefault();
       return;
     }
     if(el.closest("button")||mode==="tasks"||mode==="outline")return;
-    if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&key==="enter"){e.preventDefault();addParent();return;}
-    if((e.ctrlKey||e.metaKey)&&!e.altKey&&((key==="l"&&!e.shiftKey)||(key==="r"&&e.shiftKey))){if(performRelationshipShortcut(key==="l"?"l":"r","dom"))e.preventDefault();}
-    else if((e.ctrlKey||e.metaKey)&&key==="f"){e.preventDefault();setSearch(true);}
+    if(mod&&!e.shiftKey&&!e.altKey&&key==="enter"){e.preventDefault();addParent();return;}
+    if(mod&&!e.altKey&&((key==="l"&&!e.shiftKey)||(key==="r"&&e.shiftKey))){if(performRelationshipShortcut(key==="l"?"l":"r","dom"))e.preventDefault();}
+    else if(mod&&key==="f"){e.preventDefault();setSearch(true);}
     else if(e.ctrlKey||e.metaKey||(e.altKey&&key!=="enter"))return;
     else if(key==="tab"){e.preventDefault();if(e.shiftKey)addParent();else add(true);}
     else if(key==="enter"){e.preventDefault();add(false,undefined,e.shiftKey||e.altKey);}
@@ -1496,9 +1560,10 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
     const [zh,en]=entry.label;
     return redo?t("重做"+zh,"Redo "+en):t("撤销"+zh,"Undo "+en);
   }
-  return <div ref={host} data-undo-title={historyTitle(false)} data-redo-title={historyTitle(true)} style={{"--mm-host-surface":props.studySetId ? "1" : "0"} as CSSProperties} data-map-mode={pitch?"pitch":zen?"zen":mode} data-theme={sceneAppearance?(sceneAppearance==="dark"?"darkBlack":"lightWhite"):undefined} className={"mm-workspace"+(zen?" mm-zen":"")} tabIndex={-1} onCompositionStartCapture={()=>{composing.current=true;}} onCompositionEndCapture={()=>{composing.current=false;}} onBlurCapture={()=>{composing.current=false;}} onKeyDown={keyDown}>
+  const platform = useAexusStore(s => s.platform);
+  return <div ref={host} data-platform={platform} data-undo-title={historyTitle(false) ?? ""} data-redo-title={historyTitle(true) ?? ""} style={{"--mm-host-surface":props.studySetId ? "1" : "0"} as CSSProperties} data-map-mode={pitch?"pitch":zen?"zen":mode} data-theme={sceneAppearance?(sceneAppearance==="dark"?"darkBlack":"lightWhite"):undefined} className={"mm-workspace"+(zen?" mm-zen":"")} tabIndex={-1} onCompositionStartCapture={()=>{composing.current=true;}} onCompositionEndCapture={()=>{composing.current=false;}} onBlurCapture={()=>{composing.current=false;}} onKeyDown={keyDown}>
     <header className="mm-bar">
-      <label className="mm-mode"><select aria-label={t("脑图模式","Map mode")} value={mode} onChange={e=>void setMode(e.target.value as MindMapViewTab)}>{tabs.map(([key,zh,en])=><option value={key} key={key}>{t(zh,en)}</option>)}</select><ChevronDown size={9} aria-hidden="true" focusable="false"/></label>
+      <label className="mm-mode"><select aria-label={t("脑图模式","Map mode")} value={mode} onChange={e=>{const el=e.currentTarget;const next=el.value as MindMapViewTab;el.value=mode;void setMode(next);}}>{tabs.map(([key,zh,en])=><option value={key} key={key}>{t(zh,en)}</option>)}</select><ChevronDown size={9} aria-hidden="true" focusable="false"/></label>
       <div className="mm-mode-segments" role="group" aria-label={t("视图切换","View switcher")}>{tabs.map(([key,zh,en])=><button key={key} data-map-mode-select={key} aria-pressed={mode===key} onClick={()=>void setMode(key)}>{t(zh,en)}</button>)}</div>
       <i className="mm-toolbar-divider" aria-hidden="true"/>
       {props.onPickExcerpt&&<><div className="mm-excerpt-controls">
@@ -1526,14 +1591,17 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
       {focusBranch&&<button onClick={()=>setFocusBranch(null)}>{t("退出聚焦","Exit focus")}</button>}
       {zen&&<button onClick={()=>setZen(false)}>{t("退出禅模式","Exit Zen")}</button>}
       <button ref={moreButton} data-study-graph-trigger={props.studySetId?"more":undefined} aria-label={t("更多","More")} aria-expanded={menu||!!studyPanel} onClick={()=>{
-        if(studyPanel&&host.current?.querySelector('[data-study-graph-panel][aria-busy="true"]'))return;
+        if(studyPanel&&document.querySelector('[data-study-graph-panel][aria-busy="true"]'))return;
         setStudyPanel(null);setMenu(!menu);
       }}><CircleEllipsis size={15}/></button>
       <button aria-label={t("查找主题","Find topics")} onClick={()=>{if(search)closeSearch();else setSearch(true);}}><Search size={15}/></button>
       {(mode==="map"||mode==="code")&&<div className="mm-toolbar-markers"><button aria-label={t("图标与贴纸","Icons and stickers")} title={t("图标与贴纸","Icons and stickers")} aria-expanded={detail==="marker"} onClick={()=>setDetail(detail==="marker"?null:"marker")}><MapToolbarGlyph kind="sticker"/></button></div>}
-      <button aria-label={t("格式检查器","Format inspector")} aria-pressed={panel} onClick={()=>{
-        if (!panel && mode === "outline") void setMode("map");
-        setPanel(!panel);
+      <button aria-label={t("格式检查器","Format inspector")} aria-pressed={showInspector} onClick={()=>{
+        if (!showInspector && (mode === "outline" || mode === "tasks")) {
+          void setMode("map").then(ok => { if (ok) setPanel(true); });
+          return;
+        }
+        setPanel(!showInspector);
       }}><PanelRight size={15}/></button>
     </header>
     <div className="mm-workspace-rule" aria-hidden="true"/>
@@ -1546,8 +1614,8 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
             id: "history",
             title: t("编辑历史", "History"),
             items: [
-              { id: "undo", title: t("撤销", "Undo"), icon: "undo", shortcut: "⌘Z", disabled: !canUndo, onClick: () => { void undoRedo(false).catch(reportHistoryError); } },
-              { id: "redo", title: t("重做", "Redo"), icon: "redo", shortcut: "⇧⌘Z", disabled: !canRedo, onClick: () => { void undoRedo(true).catch(reportHistoryError); } },
+              { id: "undo", title: t("撤销", "Undo"), icon: "undo", shortcut: platform === "macos" ? "⌘Z" : "Ctrl+Z", disabled: !canUndo, onClick: () => { void undoRedo(false).catch(reportHistoryError); } },
+              { id: "redo", title: t("重做", "Redo"), icon: "redo", shortcut: platform === "macos" ? "⇧⌘Z" : "Ctrl+Shift+Z", disabled: !canRedo, onClick: () => { void undoRedo(true).catch(reportHistoryError); } },
             ],
           },
           ...(props.studySetId && mode === "map" ? [{
@@ -1577,7 +1645,14 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
             id: "topic-actions",
             title: t("主题与批注", "Topics & Annotations"),
             items: [
-              { id: "rel", title: t("联系", "Relationship"), icon: "crossLink", disabled: !selected && !pendingRelationship, onClick: () => { if (mode === "outline") void setMode("map"); startToolbarRelationship(); } },
+              { id: "rel", title: t("联系", "Relationship"), icon: "crossLink", disabled: !selected && !pendingRelationship, onClick: () => {
+                if (mode === "outline" || mode === "tasks") {
+                  pendingRelOnMapRef.current = true;
+                  void setMode("map").then(ok => { if (!ok) pendingRelOnMapRef.current = false; });
+                  return;
+                }
+                startToolbarRelationship();
+              } },
               { id: "sum", title: t("概要", "Summary"), icon: "outline", disabled: !selected, onClick: () => createToolbarAnnotation("summary") },
               { id: "bnd", title: t("外框", "Boundary"), icon: "focus", disabled: !selected, onClick: () => createToolbarAnnotation("boundary") },
               { id: "call", title: t("标注", "Callout"), icon: "comment", disabled: !selected, onClick: () => createToolbarAnnotation("callout") },
@@ -1599,8 +1674,8 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
             items: [
               { id: "filter", title: t("筛选主题", "Filter topics"), icon: "search", selected: mapFilter.active, onClick: () => setFilterOpen(true) },
               { id: "grid", title: t("显示网格", "Grid"), icon: "grid", selected: grid, toggle: true, onClick: () => setGrid(!grid) },
-              { id: "pitch", title: t("演说模式", "Present"), icon: "play", onClick: () => { void (async () => { if (await flushCode()) setPitch(true); })(); } },
-              { id: "zen", title: t("禅模式", "Zen mode"), icon: "immersive", shortcut: "⌥⌘Z", selected: zen, toggle: true, onClick: () => { setZen(!zen); host.current?.focus(); } },
+              { id: "pitch", title: t("演说模式", "Present"), icon: "play", onClick: () => { void (async () => { if (detailHasDraft()) { setError(t("请先保存或关闭当前主题详情编辑", "Save or close the active topic details draft first")); return; } if (await flushCode()) setPitch(true); })(); } },
+              { id: "zen", title: t("禅模式", "Zen mode"), icon: "immersive", shortcut: platform === "macos" ? "⌥⌘Z" : "Ctrl+Alt+Z", selected: zen, toggle: true, onClick: () => { setZen(!zen); (canvasVisible?canvas.current:host.current)?.focus({preventScroll:true}); } },
             ],
           },
         ] as PopoverMenuSection[]}
@@ -1610,15 +1685,16 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
     {error&&<div className="mm-error" role="alert">{error}<button onClick={()=>setError("")}>{t("关闭","Dismiss")}</button></div>}
     <div className="mm-body">
       <div className="mm-content">
-      {mode==="code"&&<LiveCodeSplit key={sheet.id} studyStorage={storage} ref={code} sheet={sheet} workbook={book.current} selectedTopicId={selected?.id??null} canonicalSheet={canonicalSheet} onHistory={undoRedo} onSheetFromCode={commitCodeSheet} onToggleInspector={()=>setPanel(!panel)}/>}
+      {mode==="code"&&<LiveCodeSplit key={sheet.id} studyStorage={storage} ref={code} sheet={sheet} workbook={book.current} selectedTopicId={selected?.id??null} canonicalSheet={canonicalSheet} onHistory={undoRedo} onSheetFromCode={commitCodeSheet} onToggleInspector={()=>setPanel(!showInspector)}/>}
       {(mode==="map"||mode==="code")&&<div className="mm-surface" data-relationship-pending={!!pendingRelationship}>
         {layoutError?<div className="mm-empty" role="alert">{layoutError}<button onClick={()=>retry(v=>v+1)}>{t("重试","Retry")}</button></div>:!liveLayout?<div className="mm-empty" role="status">{t("正在布局…","Laying out map…")}</div>:
         <MindMapCanvas sheet={layoutSheet??sheet} takeCenterRequest={takeCenterRequest} indexedTopics={indexedTopics} resources={book.current.resources} layout={liveLayout} layoutReady={measuredSheet.current===sheet&&measuredProjection.current===layoutSheet&&measuredAppearance.current===layoutAppearanceKey} isDark={dark} lang={language} selectedTopicId={selected?.id??null} selectedTopicIds={ids} onSelectionChange={selectCanvasTopics} onSelectTopic={id=>selectCanvasTopics(id?[id]:[])}
-          cameraRef={camera} showGrid={grid} searchQuery={query} focused={!!focusBranch} focusTopicId={focusBranch} studyMode={!!props.studySetId} onRelationshipShortcut={performRelationshipShortcut} onToggleFocus={()=>void toggleFocus()} onFocusSelection={()=>void toggleFocus(true)} filterIds={visibleIds} excerptMatches={display.raw} onClearFilter={()=>{if(excerptFilter)excerptFilter.disable();else mapFilter.reset();setFocusBranch(null);}} inspectorInset={showInspector && floatingInspector?284:0} canvasRefOut={canvas}
+          cameraRef={camera} showGrid={grid} zen={zen} onExitZen={()=>setZen(false)} searchQuery={query} focused={!!focusBranch} focusTopicId={focusBranch} studyMode={!!props.studySetId} onRelationshipShortcut={performRelationshipShortcut} onToggleFocus={()=>void toggleFocus()} onFocusSelection={()=>void toggleFocus(true)} filterIds={visibleIds} excerptMatches={display.raw} onClearFilter={()=>{if(excerptFilter)excerptFilter.disable();else mapFilter.reset();setFocusBranch(null);}} inspectorInset={showInspector && floatingInspector?284:0} canvasRefOut={canvas}
           onAddFloatingAt={addFloatingAt} skeletons={skeletons} onAnnotationSelectionChange={setCanvasAnnotation}
           nodeMenuActions={{...clipboardActions,duplicate:()=>void graphActions.duplicate(),copyStyle:()=>void graphActions.copyStyle(),
             pasteStyle:graphActions.canPasteStyle?()=>void graphActions.pasteStyle():undefined,resetStyle:()=>void graphActions.resetStyle(),
             expandSubtree:()=>void graphActions.expandSubtree(),collapseSubtree:()=>void graphActions.collapseSubtree(),
+            expandAll:()=>void graphActions.expandAll(),collapseAll:()=>void graphActions.collapseAll(),
             detachFloating:()=>void graphActions.detachFloating(),newSheetFromBranch:()=>void graphActions.newSheetFromBranch(),
             sortSubtopics:order=>void graphActions.sortSubtopics(order),structure:value=>void graphActions.structure(value),
             copyAs:{markdown:()=>void graphActions.copyAs("markdown"),mermaid:()=>void graphActions.copyAs("mermaid"),png:()=>void graphActions.copyAs("png"),svg:()=>void graphActions.copyAs("svg")},
@@ -1627,23 +1703,23 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
           onToggleCollapse={id=>patch(id,n=>{n.collapsed=!n.collapsed;},["折叠／展开分支","Fold / Unfold Branch"])}
           onResizeTopic={(id,width)=>patch(id,n=>{n.style.fixedWidth=width;})} onMoveFloating={moveFloating} onResizeImage={resizeImage} onBranchClipboard={branchClipboard}
           onReparentTopic={(id,parent)=>edit(s=>moveTopic(s,id,parent),["移动主题","Move Topic"])} onReorderTopic={(id,anchor,placement)=>edit(s=>reorderTopic(s,id,anchor,placement),["调整主题顺序","Reorder Topic"])} onJumpSource={props.onJumpSource?jump:undefined}
-          onToggleTask={(id,p)=>patch(id,n=>{if(n.task)n.task.progress=p;})}
+          onToggleTask={(id,p)=>edit(s=>editTask(s,id,{progress:p}))}
           onAddChild={id=>add(true,id)} onAddSibling={()=>add(false)} onAddSiblingBefore={()=>add(false,undefined,true)} onAddParent={addParent} onToggleBold={toggleBold} onToggleDescendantCollapse={toggleDescendants} onDeleteTopic={deleteSelected}
           onAddBoundary={()=>createToolbarAnnotation("boundary")} onAddSummary={()=>createToolbarAnnotation("summary")} onAddRelationship={startToolbarRelationship}/>}
       </div>}
       {mode==="outline"&&<OutlineView key={sheet.id} sheet={sheet} selectedTopicIds={ids} deleteRef={outlineDelete}
         clipboardOwner={{...graphActionOwner,active:()=>mapActive()&&!useAexusStore.getState().headlessHost}}
         displaySheet={display.raw?layoutSheet:undefined} onHiddenEdit={excerptFilter?.disable} studySetId={props.studySetId} allSheets={book.current.sheets} focusId={focusBranch} onNavigateSheet={navigateStudySheet} onEditAll={fn=>mutate(w=>fn(w.sheets))} onSelectMany={list=>select(list,sheet)} selectedTopicId={selected?.id??null} onSelect={id=>select([id])} onRename={(id,title)=>patch(id,n=>{n.title=title;})} onAddChild={id=>add(true,id)} onToggleCollapse={id=>patch(id,n=>{n.collapsed=!n.collapsed;})} onEdit={edit} onShowMap={showMap} onJumpSource={props.onJumpSource?jump:undefined}/>}
-      {mode==="tasks"&&<TaskBoardView key={sheet.id} sheet={sheet} selectedTopicId={selected?.id} onEdit={edit} onToggleTask={(id,p)=>patch(id,n=>{n.task={...n.task,assignee:n.task?.assignee??"",progress:p};})} onShowMap={showMap}/>}
+      {mode==="tasks"&&<TaskBoardView key={sheet.id} sheet={sheet} selectedTopicId={selected?.id} onEdit={edit} onToggleTask={(id,p)=>edit(s=>editTask(s,id,{progress:p}))} onShowMap={showMap}/>}
       </div>
       {showInspector&&<Suspense fallback={floatingInspector?null:
         <div aria-hidden="true" style={{flex:"0 0 280px",background:"var(--card-elevated)"}}/>}>
         <FormatInspector key={panelEpoch} initialTab={inspectorTab} sheet={sheet} darkAdaptationRequested={adaptLayout} layout={liveLayout} selectedTopics={selectedTopics} selectedAnnotation={canvasAnnotation} onUpdateAnnotation={updateAnnotation} onDeleteAnnotation={deleteAnnotation} floating={floatingInspector} onSetStructure={setStructure}
-          onUpdateTopics={(ids,partial)=>patch(ids,n=>Object.assign(n,structuredClone(partial)),undefined,sheet.id)}
+          onUpdateTopics={(ids,partial)=>patch(ids,(n,s)=>applyTopicPartial(s,n,partial),undefined,sheet.id)}
           onUpdateTopicStyles={(ids,partial)=>patch(ids,n=>Object.assign(n.style,partial),undefined,sheet.id)}
           onUpdateSheet={partial=>{if(activeSelection.current.sheetId===sheet.id)edit(s=>Object.assign(s,partial));}} onFitMap={()=>camera.current?.fit()}/>
       </Suspense>}
-      {props.studySetId&&studyPanel&&<StudyGraphOptionsHost panel={studyPanel} study={props.studySetId} book={book.current} sheet={sheet} selectedIds={ids} mode={mode} grid={grid} focus={focusBranch}
+      {props.studySetId&&studyPanel&&<StudyGraphOptionsHost workspaceHost={host} panel={studyPanel} study={props.studySetId} book={book.current} sheet={sheet} selectedIds={ids} mode={mode} grid={grid} focus={focusBranch}
         onGrid={()=>setGrid(v=>!v)} onPanel={setStudyPanel} onClose={()=>setStudyPanel(null)}
         onNavigate={navigateStudySheet} onExitFocus={()=>setFocusBranch(null)}
         onApply={async(before,plan)=>{
@@ -1656,7 +1732,7 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
       {props.studySetId&&studyRecord&&studyRecord.sheetID===sheet.id&&canvasVisible&&<StudyMapRecordEditor key={studyRecord.scene+studyRecord.id} study={props.studySetId} target={studyRecord} book={book.current}
         save={(before,next)=>applyLiveWorkbook(before,next,props.revision?.()??null)} anchor={()=>studyAnchor(studyRecord.scene,studyRecord.id)} close={()=>setStudyRecord(null)} showCard={openCard}/>}
       {filterOpen&&<MapFilter studyScene={!!props.studySetId} filter={mapFilter} onClose={()=>setFilterOpen(false)}/>}
-      {detail&&detail!=="insert"&&detail!=="welcome"&&detail!=="gallery"&&<TopicDetailPanel ref={detailRef} key={sheet.id+"."+String(selected?.id)} detail={detail} sheetId={sheet.id} topic={selected} resources={book.current.resources} update={(partial,targetId,targetSheetId)=>{const id=targetId??selected?.id;if(id)patch(id,n=>Object.assign(n,partial),["编辑主题","Edit Topic"],targetSheetId);}} linkTargets={linkTargets} onFollowTopic={id=>{setDetail(null);locate(id);}} onClose={()=>setDetail(null)}/>}
+      {detail&&detail!=="insert"&&detail!=="welcome"&&detail!=="gallery"&&<TopicDetailPanel ref={detailRef} key={sheet.id+"."+String(selected?.id)} detail={detail} sheetId={sheet.id} topic={selected} resources={book.current.resources} update={(partial,targetId,targetSheetId)=>{const id=targetId??selected?.id;if(id)patch(id,(n,s)=>applyTopicPartial(s,n,partial),["编辑主题","Edit Topic"],targetSheetId);}} linkTargets={linkTargets} onFollowTopic={id=>{setDetail(null);locate(id);}} onClose={()=>setDetail(null)}/>}
       {detail==="insert"&&<><div className="mm-dismiss" onClick={()=>setDetail(null)}/><MapInsertPanel hasTopic={!!selected} onClose={()=>setDetail(null)} detail={key=>{if(key==="task"||key==="media")void topicDetails.open(key);else setDetail(key);}} annotation={key=>{setDetail(null);if(key==="relationships")startToolbarRelationship();else createToolbarAnnotation(key==="boundaries"?"boundary":"summary");}} callout={()=>{setDetail(null);createToolbarAnnotation("callout");}} float={()=>{setDetail(null);const vp=camera.current?.telemetry();addFloatingAt(vp?{x:(vp.width/2-vp.pan.x)/vp.zoom,y:(vp.height/2-vp.pan.y)/vp.zoom}:{x:0,y:0});}}/></>}
       {annotations&&<MapAnnotations sheet={sheet} selectedIds={ids} initialGroup={annotations} initialItemId={annotationItem} onEdit={edit} onClose={()=>setAnnotations(null)}/>}
     </div>

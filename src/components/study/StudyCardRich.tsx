@@ -113,7 +113,7 @@ export function StudyCardRich({study,node,requestId,flush,close,goTo,select,orph
   function trigger(panel:CardPanel,icon:ReactNode,block?:string){return <button type="button" data-card-trigger={panel} data-comment-id={block}
     aria-label={panelLabels[panel]} title={panelLabels[panel]} aria-expanded={anchor?.panel===panel&&anchor.block===block} disabled={busy}
     onClick={e=>show(panel,e.currentTarget,block)}>{icon}</button>;}
-  function item(label:string,action:()=>void|Promise<void>,disabled=false,danger=false,icon?:StudyCardGlyphKind){return <button key={label} type="button" disabled={disabled||busy} data-danger={danger||undefined}
+  function item(label:string,action:()=>unknown,disabled=false,danger=false,icon?:StudyCardGlyphKind){return <button key={label} type="button" disabled={disabled||busy} data-danger={danger||undefined}
     onClick={()=>{
       const opener=anchor?.button;
       if(opener)focusCardAnchor(opener);

@@ -45,8 +45,8 @@
 .rv-export-check > span:last-child {min-width:0}
 .rv-export-config .rv-export-footer {display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
 .rv-workspace .rv-export-footer button {height:29px;min-width:0;gap:6px;border:.5px solid var(--card-border);border-radius:6px;padding:0 10px;font-size:11.5px;line-height:14px;font-weight:500;transition:background .12s,transform .12s}
-.rv-workspace .rv-export-footer .rv-primary {margin-inline-start:auto;align-self:auto;padding-inline:16px;border-color:var(--accent);background:var(--accent);color:var(--on-accent);font-size:12px;font-weight:600}
-.rv-workspace .rv-export-footer .rv-primary:hover:enabled {background:var(--accent);filter:brightness(1.04)}
+.rv-workspace .rv-export-footer .rv-primary {margin-inline-start:auto;align-self:auto;padding-inline:16px;border-color:var(--primary-btn-bg);background:var(--primary-btn-bg);color:var(--primary-btn-fg);font-size:12px;font-weight:600}
+.rv-workspace .rv-export-footer .rv-primary:hover:enabled {background:var(--primary-btn-bg);filter:brightness(1.07)}
 .rv-workspace .rv-export-footer button:active:enabled {transform:scale(.97)}
 .rv-export-decks {position:relative;display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;justify-self:start}
 .rv-export-deck-label {flex:none;color:var(--secondary-text);font-size:11.5px;font-weight:500}
@@ -56,7 +56,8 @@
 .rv-export-decks [role=listbox] > hr {height:.5px;min-height:.5px;width:100%;border:0;margin:2px 0;background:var(--divider)}
 .rv-workspace .rv-export-decks [role=option] {justify-content:space-between;gap:8px;min-width:0;padding:5px 8px;border-radius:5px;font-size:12px;line-height:1.2;font-weight:500}
 .rv-export-decks > button > span,.rv-export-decks [role=option] > span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.rv-workspace .rv-export-decks [role=option][aria-selected=true] {color:var(--accent);background:var(--selection-fill);font-weight:600}
+.rv-workspace .rv-export-decks [role=option][aria-selected=true] {color:var(--primary-text);background:var(--selection-fill);font-weight:600;box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--accent) 42%,transparent)}
+.rv-workspace .rv-export-decks [role=option][aria-selected=true] svg {color:var(--accent)}
 .rv-export-config output {overflow-wrap:anywhere}
 @media (max-width:580px) {
   .rv-shade > .rv-panel[data-review-surface=export] {padding:12px}

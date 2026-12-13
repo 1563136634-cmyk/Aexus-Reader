@@ -14,11 +14,11 @@
   font-size: 12px; line-height: 1.3; font-weight: 500; white-space: nowrap;
   transition: background-color var(--library-hover-duration) ease-out, transform var(--library-press-duration) ease-out;
 }
-.al-library .al-dialog .al-dialog-actions button.al-primary { --library-action-border: transparent; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.al-library .al-dialog .al-dialog-actions button.al-primary { --library-action-border: transparent; background: var(--primary-btn-bg); color: var(--primary-btn-fg); font-weight: 600; }
 .al-library .al-dialog .al-dialog-actions button:enabled:hover { --library-action-border: color-mix(in srgb,var(--secondary-text) 36%,transparent); background: var(--hover-fill); }
 .al-library .al-dialog .al-dialog-actions button:enabled:active { background: var(--pressed-fill); transform: scale(.975); }
-.al-library .al-dialog .al-dialog-actions button.al-primary:enabled:hover { --library-action-border: transparent; background: color-mix(in srgb,white 10%,var(--accent)); }
-.al-library .al-dialog .al-dialog-actions button.al-primary:enabled:active { background: color-mix(in srgb,black 14%,var(--accent)); }
+.al-library .al-dialog .al-dialog-actions button.al-primary:enabled:hover { --library-action-border: transparent; background: var(--primary-btn-bg); filter: brightness(1.07); }
+.al-library .al-dialog .al-dialog-actions button.al-primary:enabled:active { background: color-mix(in srgb,black 14%,var(--primary-btn-bg)); }
 .al-library .al-dialog .al-dialog-actions button:disabled { --library-action-border: var(--card-border); opacity: .68; color: var(--muted-text); background: var(--subtle-surface); }
 :is([data-theme="darkBlack"],[data-theme="softGray"]) .al-dialog .al-dialog-actions button:disabled {
   --library-action-border: color-mix(in srgb,var(--secondary-text) 34%,transparent);
@@ -31,7 +31,7 @@
 .al-dialog .al-native-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .al-dialog .al-native-form > * { margin: 0; }
 .al-dialog .al-native-form h2 { margin: 0; color: var(--primary-text); font-size: 13px; line-height: 16px; font-weight: 600; }
-.al-dialog .al-native-form .al-error { color: var(--status-danger); font-size: 11px; overflow-wrap: anywhere; }
+.al-dialog .al-native-form .al-error { color: var(--danger-text); font-size: 11px; overflow-wrap: anywhere; }
 .al-library .al-dialog .al-dialog-field {
   display: flex; align-items: center; width: 100%; height: 28px; min-width: 0; padding: 0 10px;
   border: 0; border-radius: 6px; background: var(--card-bg); color: var(--primary-text);

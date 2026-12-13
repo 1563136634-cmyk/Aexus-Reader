@@ -151,50 +151,91 @@ export async function saveOutput(title: string, extension: string, produce: () =
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-async function renderFullSheet(sheet: Sheet, host: HTMLElement, transparent: boolean, resources?: Record<string,string>, scaleFactor = 2) {
+async function prepareSheetExport(sheet: Sheet, resources?: Record<string,string>, scaleFactor = 2) {
   const index = topicIndex(sheet);
-  const [layout, images] = await Promise.all([
-    api.computeMindmapLayout(exportLayoutSheet(sheet), false, layoutResourcesForSheet(sheet, resources, index)),
-    resolveTopicImages(sheet, resources, index)
-  ]);
+  const layout = await api.computeMindmapLayout(exportLayoutSheet(sheet), false, layoutResourcesForSheet(sheet, resources, index));
   const bounds = sceneBounds(layout, sheet), padding = 36;
   const legendMarkers = collectLegendMarkers(sheet);
-  // Match Swift Export.swift:1589 & 2177: reserve bottom space and paint Marker Legend when sheet.showLegend is enabled.
+  // Reserve bottom space and paint Marker Legend when sheet.showLegend is enabled.
   const legendExtraHeight = legendMarkers.length > 0 ? 20 + 22 + legendMarkers.length * 20 + 20 : 0;
   const width = Math.max(legendMarkers.length > 0 ? 168 + 2 * padding : 1, Math.ceil(bounds.width + 2 * padding));
   const height = Math.ceil(bounds.height + 2 * padding + legendExtraHeight);
   // Cap pixel area and longest edge before allocating the backing store in WebKit or WebView2.
-  const scale = Math.min(Math.max(1, scaleFactor), 8192 / Math.max(width,height), Math.sqrt(16_000_000 / (width * height)));
+  const scale = Math.min(Math.max(1, scaleFactor), 8192 / Math.max(width, height), Math.sqrt(16_000_000 / (width * height)));
+  const pxWidth = Math.max(1, Math.ceil(width * scale));
+  const pxHeight = Math.max(1, Math.ceil(height * scale));
+  return { sheet, index, layout, bounds, padding, legendMarkers, width, height, scale, pxWidth, pxHeight };
+}
+
+async function paintPreparedSheet(
+  prepared: Awaited<ReturnType<typeof prepareSheetExport>>,
+  host: HTMLElement,
+  transparent: boolean,
+  resources?: Record<string,string>,
+  headingTitle?: string,
+) {
+  const { sheet, index, layout, bounds, padding, legendMarkers, width, height, scale, pxWidth, pxHeight } = prepared;
+  const headingCssH = headingTitle !== undefined ? 28 : 0;
+  const headingPx = Math.round(headingCssH * scale);
+  const totalHeight = height + headingCssH;
+  const images = await resolveTopicImages(sheet, resources, index);
   const canvas = host.ownerDocument.createElement("canvas");
-  canvas.width = Math.max(1, Math.ceil(width * scale));
-  canvas.height = Math.max(1, Math.ceil(height * scale));
+  canvas.width = pxWidth;
+  canvas.height = pxHeight + headingPx;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas 2D is unavailable.");
-  ctx.scale(scale,scale);
-  const paint = resolveExportPaint(sheet, layout);
-  const options: PaintOptions = {
-    camera: { x: padding-bounds.x, y: padding-bounds.y, scale: 1 },
-    width, height, viewport: {x:bounds.x-padding,y:bounds.y-padding,width,height},
-    ...paint,
-    accent: "#2B7DE9",
-    images, transparentBackground: transparent, grid:false, selected:new Set(), hover:null, drop:null, editing:null, resize:false,
-  };
-  const topics = new Map(entries(sheet).map(({topic}) => [topic.id,topic]));
-  paintScene(ctx,sheet,layout,topics,options);
-  if (legendMarkers.length > 0) {
-    paintExportLegend(ctx, legendMarkers, padding, height, paint.paper, paint.ink, transparent);
+  if (!ctx) {
+    canvas.width = 1; canvas.height = 1;
+    throw new Error("Canvas 2D is unavailable.");
   }
-  if (!transparent) {
-    // The native raster export composites translucent sheet paper onto white.
-    // Fill the full backing store, including any fractional edge left by pixel rounding.
+  try {
+    ctx.scale(scale, scale);
+    if (headingTitle !== undefined) {
+      if (!transparent) {
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, width, headingCssH);
+      }
+      ctx.save();
+      ctx.fillStyle = "#334155";
+      ctx.font = '600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif';
+      ctx.textBaseline = "middle";
+      ctx.fillText(headingTitle, 12, headingCssH / 2);
+      ctx.restore();
+    }
     ctx.save();
-    ctx.setTransform(1,0,0,1,0,0);
-    ctx.globalCompositeOperation = "destination-over";
-    ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(0,0,canvas.width,canvas.height);
+    if (headingCssH > 0) ctx.translate(0, headingCssH);
+    const paint = resolveExportPaint(sheet, layout);
+    const options: PaintOptions = {
+      camera: { x: padding - bounds.x, y: padding - bounds.y, scale: 1 },
+      width, height, viewport: { x: bounds.x - padding, y: bounds.y - padding, width, height },
+      ...paint,
+      accent: "#2B7DE9",
+      images, transparentBackground: transparent, grid: false, selected: new Set(), hover: null, drop: null, editing: null, resize: false,
+    };
+    const topics = new Map(entries(sheet).map(({ topic }) => [topic.id, topic]));
+    paintScene(ctx, sheet, layout, topics, options);
+    if (legendMarkers.length > 0) {
+      paintExportLegend(ctx, legendMarkers, padding, height, paint.paper, paint.ink, transparent);
+    }
     ctx.restore();
+    if (!transparent) {
+      // Composite translucent sheet paper onto white, filling any fractional pixel-rounding edge.
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+    }
+    return { canvas, width, height: totalHeight };
+  } catch (err) {
+    canvas.width = 1; canvas.height = 1;
+    throw err;
   }
-  return {canvas,width,height};
+}
+
+async function renderFullSheet(sheet: Sheet, host: HTMLElement, transparent: boolean, resources?: Record<string,string>, scaleFactor = 2) {
+  const prepared = await prepareSheetExport(sheet, resources, scaleFactor);
+  return paintPreparedSheet(prepared, host, transparent, resources);
 }
 
 function imageBlob(canvas: HTMLCanvasElement, mime: string): Promise<Blob> {
@@ -230,39 +271,52 @@ function renderHeadingBanner(host: HTMLElement, title: string, widthPx: number, 
 }
 
 export async function pngWorkbook(sheets: readonly Sheet[], host: HTMLElement, transparent: boolean, resources?: Record<string,string>, scaleFactor = 2) {
-  if (sheets.length <= 1) return pngMap(sheets[0], host, transparent, resources, scaleFactor);
-  const rendered: { title: string; canvas: HTMLCanvasElement; width: number; height: number }[] = [];
+  if (sheets.length === 0) throw new Error("No sheets to export.");
+  if (sheets.length === 1) return pngMap(sheets[0], host, transparent, resources, scaleFactor);
+  // Pass 1: measure layout bounds for all sheets before allocating any raster backing stores.
+  const measured = [];
+  for (const s of sheets) {
+    measured.push(await prepareSheetExport(s, resources, scaleFactor));
+  }
+  const effectiveScale = Math.max(1, scaleFactor);
+  const gap = Math.round(24 * effectiveScale);
+  const rawW = Math.max(...measured.map(r => r.pxWidth));
+  const rawH = measured.reduce((sum, r, i) => sum + Math.round(28 * r.scale) + r.pxHeight + (i > 0 ? gap : 0), 0);
+  // Cap composite dimensions and pixel area so multi-sheet exports never exceed WebKit/WebView2 backing limits.
+  const fit = Math.min(1, 16_384 / Math.max(1, rawW, rawH), Math.sqrt(32_000_000 / Math.max(1, rawW * rawH)));
+  const out = host.ownerDocument.createElement("canvas");
+  out.width = Math.max(1, Math.ceil(rawW * fit));
+  out.height = Math.max(1, Math.ceil(rawH * fit));
   try {
-    for (const s of sheets) {
-      const r = await renderFullSheet(s, host, transparent, resources, scaleFactor);
-      rendered.push({ title: s.title, ...r });
-    }
-    const gap = Math.round(24 * Math.max(1, scaleFactor));
-    const headingH = Math.round(28 * Math.max(1, scaleFactor));
-    const totalW = Math.max(...rendered.map(r => r.canvas.width));
-    const totalH = rendered.reduce((sum, r, i) => sum + headingH + r.canvas.height + (i > 0 ? gap : 0), 0);
-    const out = host.ownerDocument.createElement("canvas");
-    out.width = Math.max(1, totalW);
-    out.height = Math.max(1, totalH);
     const ctx = out.getContext("2d");
     if (!ctx) throw new Error("Canvas 2D is unavailable.");
     if (!transparent) {
       ctx.fillStyle = "#FFFFFF";
       ctx.fillRect(0, 0, out.width, out.height);
     }
+    ctx.scale(fit, fit);
+    // Pass 2: render, composite, and immediately release one sheet canvas at a time to bound peak GPU memory.
     let y = 0;
-    for (const r of rendered) {
-      const x = Math.floor((out.width - r.canvas.width) / 2);
-      const banner = renderHeadingBanner(host, r.title, r.canvas.width, Math.max(1, scaleFactor), transparent);
-      ctx.drawImage(banner, x, y);
-      banner.width = 1; banner.height = 1;
-      ctx.drawImage(r.canvas, x, y + headingH);
-      y += headingH + r.canvas.height + gap;
+    for (const item of measured) {
+      const itemHeadingH = Math.round(28 * item.scale);
+      const x = Math.floor((rawW - item.pxWidth) / 2);
+      const banner = renderHeadingBanner(host, item.sheet.title, item.pxWidth, item.scale, transparent);
+      try {
+        ctx.drawImage(banner, x, y);
+      } finally {
+        banner.width = 1; banner.height = 1;
+      }
+      const { canvas } = await paintPreparedSheet(item, host, transparent, resources);
+      try {
+        ctx.drawImage(canvas, x, y + itemHeadingH);
+      } finally {
+        canvas.width = 1; canvas.height = 1;
+      }
+      y += itemHeadingH + item.pxHeight + gap;
     }
-    try { return await imageBlob(out, "image/png"); }
-    finally { out.width = 1; out.height = 1; }
+    return await imageBlob(out, "image/png");
   } finally {
-    for (const r of rendered) { r.canvas.width = 1; r.canvas.height = 1; }
+    out.width = 1; out.height = 1;
   }
 }
 
@@ -316,35 +370,16 @@ export function svgWorkbook(svgs: readonly string[], transparent: boolean): stri
 }
 
 export async function pdfWorkbook(sheets: readonly Sheet[], host: HTMLElement, resources?: Record<string,string>) {
+  if (sheets.length === 0) throw new Error("No sheets to export.");
   const pages: { jpeg: ArrayBuffer; iw: number; ih: number; w: string; h: string }[] = [];
   const includeHeading = sheets.length > 1;
   for (const sheet of sheets) {
-    const {canvas,width,height} = await renderFullSheet(sheet, host, false, resources);
-    let pageCanvas = canvas, pageWidth = width, pageHeight = height;
-    if (includeHeading) {
-      const scale = canvas.width / Math.max(1, width);
-      const headingCssH = 28;
-      const headingPx = Math.round(headingCssH * scale);
-      const merged = host.ownerDocument.createElement("canvas");
-      merged.width = canvas.width;
-      merged.height = canvas.height + headingPx;
-      const mctx = merged.getContext("2d");
-      if (mctx) {
-        mctx.fillStyle = "#FFFFFF";
-        mctx.fillRect(0, 0, merged.width, merged.height);
-        const banner = renderHeadingBanner(host, sheet.title, canvas.width, scale, false);
-        mctx.drawImage(banner, 0, 0);
-        banner.width = 1; banner.height = 1;
-        mctx.drawImage(canvas, 0, headingPx);
-        canvas.width = 1; canvas.height = 1;
-        pageCanvas = merged;
-        pageHeight = height + headingCssH;
-      }
-    }
-    const iw = pageCanvas.width, ih = pageCanvas.height;
+    const prepared = await prepareSheetExport(sheet, resources, 2);
+    const {canvas, width: pageWidth, height: pageHeight} = await paintPreparedSheet(prepared, host, false, resources, includeHeading ? sheet.title : undefined);
+    const iw = canvas.width, ih = canvas.height;
     let jpeg: ArrayBuffer;
-    try { jpeg = await (await imageBlob(pageCanvas, "image/jpeg")).arrayBuffer(); }
-    finally { pageCanvas.width = 1; pageCanvas.height = 1; }
+    try { jpeg = await (await imageBlob(canvas, "image/jpeg")).arrayBuffer(); }
+    finally { canvas.width = 1; canvas.height = 1; }
     const ratio = Math.min(.75, 14400 / Math.max(pageWidth,pageHeight));
     pages.push({ jpeg, iw, ih, w: (pageWidth*ratio).toFixed(3), h: (pageHeight*ratio).toFixed(3) });
   }

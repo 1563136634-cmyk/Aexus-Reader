@@ -3,6 +3,7 @@ import { ChevronRight, Eye, Grid2x2, Layers, Maximize, PanelRight, Search, Star,
 import { api } from "../../api/tauri";
 import { useText } from "../../store/i18n";
 import { useAexusStore } from "../../store/useAexusStore";
+import { hasPrimaryModifier } from "../common/ShortcutCatalog";
 import type { MindMapTemplateInfo, Workbook } from "../../types/aexus";
 import { entries, newSheet } from "./workbookEditing";
 import "./MapTemplateGallery.css";
@@ -191,7 +192,7 @@ export function MapTemplateGallery({variant,documentHome=false,onClose,onChoose}
         }
       }
       if(e.key==="Escape"){e.preventDefault();close();}
-      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="f"){e.preventDefault();search.current?.focus();search.current?.select();}
+      if(hasPrimaryModifier(e, useAexusStore.getState().platform)&&e.key.toLowerCase()==="f"){e.preventDefault();search.current?.focus();search.current?.select();}
     }}>
     <div className="mtg-main">
       <nav aria-label={t("模板分类","Template categories")} data-scene-element="gallery.sidebar">

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.3] - 2026-12-13
+
+- **Cross-Platform Windows & macOS Reliability**: Added shared portable path handling (`\\?\` verbatim stripping, exFAT/FAT32/SMB atomic publication & file identity fallbacks, Windows forbidden filename/device-name sanitization, and binary chunked HTML5 drag-and-drop staging).
+- **Performance & Rendering**: Split PDFium rasterization from PNG encoding, moved background PDF text extraction off the hot path, eliminated React re-renders during 240Hz live ink drawing, optimized Canvas 2D dot-grid and dirty-rect repaints, extracted ref-counted EPUB asset caching (reducing initial JS bundle size by 316 KB), and added SQLite secondary indexes and O(1) FTS5 cleanup.
+- **Review & Data Integrity**: Protected manually edited flashcard answers and split-cloze siblings across study sync, comment appending, deck regeneration, and backup merges; refined Cram/Due completion states, Review shortcuts, Deck Home analytics, and Anki export isolation.
+- **UI, Themes & Workflow Polish**: Completed a full 5-theme WCAG AA contrast sweep (`lightWhite`, `darkBlack`, `softGray`, `warmParchment`, `eyeCareGreen`), standardized Cmd/Ctrl shortcuts and CJK IME guards, unified unsaved-draft departure guards across Reader, Mind Map, Live Code, Review, Backup, and Standalone Workbooks, and improved responsive layouts for 1024px+ and Windows 125%–150% DPI.
+
 ## [1.0.2] - 2026-12-12
 
 - Keep PDF source jumps on the intended page and restore EPUB positions within a chapter after layout changes. Media clip selection can be cancelled.
@@ -27,7 +34,3 @@
   - FSRS v5 & SM-2 spaced repetition with progressive cloze, source-linked preview, scratchpad, 365-day heatmap, and Anki `.apkg` export.
   - SQLite WAL + FTS5 boolean search, SHA-256 deduplicated notebook version history, `.aexusbackup` whole-library incremental backups, and dual native Rust CLIs (`aexus-reader` & `aexus-mind`).
 - Automated GitHub Actions CI and Release pipelines building, smoke-testing, and publishing both **`Aexus-Reader-macOS-arm64.dmg`** and **`Aexus-Reader-Windows-x64-setup.exe`**.
-
----
-
-> Historical macOS-only Swift builds remain archived under tag [`v3.12.1`](https://github.com/Daijunfan/Aexus-Reader/releases/tag/v3.12.1).

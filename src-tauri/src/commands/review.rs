@@ -38,6 +38,20 @@ pub async fn set_flashcard_due_date(
 }
 
 #[tauri::command]
+pub async fn schedule_review_deck_due_today(state: State<'_, AppState>, study_set_id: String, deck_name: String) -> CmdResult<usize> {
+    db_work(state, move |db| db.schedule_review_deck_due_today(&study_set_id, &deck_name).map_err(map_err)).await
+}
+
+#[tauri::command]
+pub async fn list_library_review_summaries(
+    state: State<'_, AppState>,
+    now_ms: Option<f64>,
+) -> CmdResult<Vec<aexus_core::db::LibraryReviewSummary>> {
+    let now = now_ms.filter(|v| v.is_finite()).unwrap_or_else(now_millis);
+    db_work(state, move |db| db.list_library_review_summaries(now).map_err(map_err)).await
+}
+
+#[tauri::command]
 pub async fn reset_review_deck(state: State<'_, AppState>, study_set_id: String, deck_name: String) -> CmdResult<usize> {
     db_work(state, move |db| db.reset_review_progress(Some(&study_set_id), Some(&deck_name), None).map_err(map_err)).await
 }
@@ -115,9 +129,14 @@ pub async fn update_flashcard(state: State<'_, AppState>, card: Flashcard) -> Cm
 }
 
 #[tauri::command]
-pub async fn list_review_logs(state: State<'_, AppState>, study_set_id: Option<String>) -> CmdResult<Vec<aexus_review::ReviewLog>> {
+pub async fn list_review_logs(
+    state: State<'_, AppState>,
+    study_set_id: Option<String>,
+    since_ms: Option<f64>,
+) -> CmdResult<Vec<aexus_review::ReviewLog>> {
+    let since = since_ms.filter(|v| v.is_finite());
     db_work(state, move |db| {
-        db.list_review_logs(study_set_id.as_deref()).map_err(map_err)
+        db.list_review_logs_since(study_set_id.as_deref(), since).map_err(map_err)
     }).await
 }
 

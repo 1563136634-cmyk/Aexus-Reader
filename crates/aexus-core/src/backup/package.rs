@@ -86,7 +86,7 @@ pub(super) fn destination(path: &Path) -> Result<PathBuf> {
             .parent()
             .ok_or_else(|| anyhow!("目标路径没有父目录"))?;
     }
-    let mut absolute = fs::canonicalize(cursor)?;
+    let mut absolute = crate::portable_path::canonicalize_portable(cursor)?;
     for part in missing.into_iter().rev() {
         absolute.push(part);
     }
@@ -215,11 +215,20 @@ fn materialized_name(path: &str, portable: bool) -> Result<String> {
     Ok(mapped)
 }
 
+fn is_ignorable_os_metadata(name: &str) -> bool {
+    name == ".DS_Store"
+        || name.starts_with("._")
+        || name.eq_ignore_ascii_case("Thumbs.db")
+        || name.eq_ignore_ascii_case("desktop.ini")
+}
+
 pub(super) fn write_index(root: &Path, inventory: Inventory) -> Result<()> {
     let library = root.join("Library");
     let mut entries = Vec::new();
     for (path, member) in tree(&library)? {
-        if path == ".DS_Store" && !member.directory { continue; }
+        if !member.directory && path.rsplit('/').next().is_some_and(is_ignorable_os_metadata) {
+            continue;
+        }
         checked_path(&path)?;
         let dir = member.directory;
         let (size, hash) = if dir {
@@ -260,17 +269,15 @@ pub(super) fn write_index(root: &Path, inventory: Inventory) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn inspect(
-    root: &Path,
-    stage: Option<&Path>,
-) -> Result<(BackupManifest, Option<Inventory>)> {
+fn read_manifest_header(root: &Path) -> Result<(BackupManifest, Option<Inventory>, bool)> {
     ensure!(fs::symlink_metadata(root)?.is_dir(), "备份包不是普通目录");
     for entry in fs::read_dir(root)? {
         let entry = entry?;
         let ty = entry.file_type()?;
         match entry.file_name().to_str() {
             Some("Library") if ty.is_dir() => (),
-            Some("manifest.json" | "manifest.sha256" | ".DS_Store") if ty.is_file() => (),
+            Some("manifest.json" | "manifest.sha256") if ty.is_file() => (),
+            Some(name) if ty.is_file() && is_ignorable_os_metadata(name) => (),
             _ => bail!("备份根目录有未声明项目 {}", entry.path().display()),
         }
     }
@@ -281,7 +288,7 @@ pub(super) fn inspect(
         "备份清单校验失败"
     );
     let raw: serde_json::Value = serde_json::from_slice(&bytes)?;
-    let (manifest, mut inventory, portable_names) = if raw.get("inventory").is_some() {
+    let (manifest, inventory, portable_names) = if raw.get("inventory").is_some() {
         let index: Index = serde_json::from_value(raw)?;
         ensure!(matches!(index.portable_names_version, None | Some(1)), "未知文件名编码版本");
         let portable_names = index.portable_names_version == Some(1);
@@ -320,6 +327,27 @@ pub(super) fn inspect(
         manifest.schema == SCHEMA && manifest.format_version == 1,
         "不支持的备份格式"
     );
+    let db_meta = fs::symlink_metadata(root.join("Library").join("library.sqlite"))
+        .map_err(|_| anyhow!("备份缺少数据库"))?;
+    ensure!(
+        db_meta.is_file() && !db_meta.file_type().is_symlink(),
+        "备份缺少数据库"
+    );
+    Ok((manifest, inventory, portable_names))
+}
+
+/// Fast summary check for listing backup folders: verifies manifest integrity and
+/// presence of `Library/library.sqlite` without hashing every media file or running
+/// `PRAGMA quick_check`. Full verification runs on explicit Check / Restore.
+pub(super) fn inspect_summary(root: &Path) -> Result<BackupManifest> {
+    Ok(read_manifest_header(root)?.0)
+}
+
+pub(super) fn inspect(
+    root: &Path,
+    stage: Option<&Path>,
+) -> Result<(BackupManifest, Option<Inventory>)> {
+    let (manifest, mut inventory, portable_names) = read_manifest_header(root)?;
     let library = root.join("Library");
     let mut files = tree(&library)?;
     ensure!(
@@ -348,11 +376,11 @@ pub(super) fn inspect(
             "成员类型错误 {path}"
         );
         let dst = stage.map(|p| {
-            p.join(if path == "library.sqlite" {
-                "reader.sqlite"
+            if path == "library.sqlite" {
+                p.join("reader.sqlite")
             } else {
-                mapped.as_str()
-            })
+                crate::portable_path::join_portable(p, mapped.as_str())
+            }
         });
         if dir {
             if let Some(p) = dst {
@@ -363,9 +391,11 @@ pub(super) fn inspect(
             ensure!(n == e.size && h == e.sha256, "成员校验失败 {path}");
         }
     }
-    // Finder can add this metadata after the manifest was signed. Declared files
-    // have already passed the same size and hash checks as every other member.
-    files.retain(|name, member| member.directory || name.rsplit('/').next() != Some(".DS_Store"));
+    // Finder/Explorer/macOS exFAT can add OS metadata files after the manifest was signed.
+    // Declared files have already passed the same size and hash checks as every other member.
+    files.retain(|name, member| {
+        member.directory || !name.rsplit('/').next().is_some_and(is_ignorable_os_metadata)
+    });
     ensure!(
         files.is_empty() || (inventory.is_none() && files.iter().all(|(p, m)| m.directory && checked_path(p).is_ok())),
         "备份含未声明的成员"

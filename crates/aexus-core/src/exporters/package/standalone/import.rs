@@ -83,7 +83,7 @@ fn packed_file(stage: &Path, desc: &Value) -> Result<PathBuf> {
             "无效源文件摘要"
         );
         let source = stage.join("History").join("Objects").join(h);
-        let target = if dir { dst.join(rel) } else { dst.clone() };
+        let target = if dir { crate::portable_path::join_portable(&dst, rel) } else { dst.clone() };
         fs::create_dir_all(target.parent().context("无效目标")?)?;
         let mut from = File::open(&source)?;
         let mut to = fs::OpenOptions::new()
@@ -116,7 +116,7 @@ pub(in super::super) fn import(
     fs::create_dir_all(&root)?;
     let stage = tempfile::Builder::new()
         .prefix("Notebook-")
-        .tempdir_in(root.canonicalize()?)?;
+        .tempdir_in(crate::portable_path::canonicalize_portable(&root)?)?;
     import_assets(&mut zip, &names, &Value::Null, stage.path())?;
     let (_, current) = read_zip_json(&mut zip, "Notebook/current.json")?;
     ensure!(
@@ -124,7 +124,7 @@ pub(in super::super) fn import(
         "当前笔记快照校验错误"
     );
     fs::create_dir(stage.path().join("Notebook"))?;
-    fs::write(stage.path().join("Notebook/current.json"), &current)?;
+    fs::write(crate::portable_path::join_portable(stage.path(), "Notebook/current.json"), &current)?;
     for (k, p) in [
         ("historyIndexHash", "History/index.json"),
         ("crossHistoryIndexHash", "History/cross-index.json"),
@@ -136,7 +136,7 @@ pub(in super::super) fn import(
         );
         if let Some(sha) = h {
             ensure!(
-                digest_file(&stage.path().join(p))? == sha,
+                digest_file(&crate::portable_path::join_portable(stage.path(), p))? == sha,
                 "文档包历史清单无效"
             );
         }

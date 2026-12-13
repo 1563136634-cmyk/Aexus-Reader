@@ -1,6 +1,7 @@
 import { useActiveReaderRow } from "./readerDisplay";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { isTauri } from "@tauri-apps/api/core";
+import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { AexusDocument, Excerpt, TocItem } from "../../types/aexus";
 import { useText } from "../../store/i18n";
@@ -22,9 +23,10 @@ export interface ReaderTocEditorProps {
   onToggleChapterFold?: (id: string, expectedItems: TocItem[]) => Promise<boolean>;
   onImportChapter?: (id: string, expectedItems: TocItem[]) => Promise<boolean>;
   onImportAll?: (expectedItems: TocItem[]) => Promise<boolean>;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 type Base = { items: TocItem[]; signature: string };
-type Draft = { kind: "insert"; title: string } | { kind: "rename"; id: string; title: string; base: Base };
+type Draft = { kind: "insert"; title: string } | { kind: "rename"; id: string; title: string; originalTitle: string; base: Base };
 type Menu = { kind: "toc"; anchor: DOMRect } | { kind: "row"; anchor: DOMRect; row: ReaderTocRow; base: Base };
 
 function SelectionCircle({ selected }: { selected: boolean }) {
@@ -36,7 +38,7 @@ function SelectionCircle({ selected }: { selected: boolean }) {
   </svg>;
 }
 
-export function ReaderTocEditor({ doc, toc, page, excerpts, scopeKey, standalone = false, busy, error, panelID, labelledBy, go, showFolds, foldControls, onInsert, onReset, onApply, onReorganizeChapter, onToggleChapterFold, onImportChapter, onImportAll }: ReaderTocEditorProps) {
+export function ReaderTocEditor({ doc, toc, page, excerpts, scopeKey, standalone = false, busy, error, panelID, labelledBy, go, showFolds, foldControls, onInsert, onReset, onApply, onReorganizeChapter, onToggleChapterFold, onImportChapter, onImportAll, onDirtyChange }: ReaderTocEditorProps) {
   const t = useText(), list = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), menuButton = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState(""), [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState(false), [selected, setSelected] = useState<Set<string>>(new Set());
@@ -75,6 +77,17 @@ export function ReaderTocEditor({ doc, toc, page, excerpts, scopeKey, standalone
     activeReaderTocID(toc.items, page, new Set(visible.map(row => row.item.id))), [toc.items, toc.jumpToHeading, toc.headingID, rows, page, visible]);
   const navigate = (item: TocItem) => toc.jumpToHeading ? toc.jumpToHeading(item) : go(item.pageIndex);
   const draftKind = draft?.kind, renameID = draft?.kind === "rename" ? draft.id : null;
+  const draftDirty = draft !== null && (draft.kind === "insert" ? draft.title.trim().length > 0 : draft.title !== draft.originalTitle);
+  const confirmDiscardDraft = async () => {
+    if (!draftDirty) return true;
+    const msg = t("当前目录项标题有未保存的编辑，继续将会放弃修改。确定继续？", "This chapter title has unsaved edits. Continuing will discard them. Continue?");
+    if (isTauri()) return confirmDialog(msg, { title: t("放弃未保存的目录编辑", "Discard unsaved TOC edit"), kind: "warning", okLabel: t("放弃", "Discard"), cancelLabel: t("取消", "Cancel") });
+    return window.confirm(msg);
+  };
+  useEffect(() => {
+    onDirtyChange?.(draftDirty);
+    return () => { onDirtyChange?.(false); };
+  }, [draftDirty, onDirtyChange]);
   useEffect(() => { if (draftKind) input.current?.focus({ preventScroll: true }); }, [draftKind, renameID]);
   useActiveReaderRow(list, editing || draftKind ? null : active ?? null, 0);
   useEffect(() => {
@@ -102,8 +115,11 @@ export function ReaderTocEditor({ doc, toc, page, excerpts, scopeKey, standalone
   }
   function rename(row: ReaderTocRow, expected: Base) {
     if (!writable) return;
-    setEditing(false); clearSelection(); setResetConfirmation(false);
-    setDraft({ kind: "rename", id: row.item.id, title: row.item.title, base: expected });
+    void confirmDiscardDraft().then(ok => {
+      if (!ok || !alive.current) return;
+      setEditing(false); clearSelection(); setResetConfirmation(false);
+      setDraft({ kind: "rename", id: row.item.id, title: row.item.title, originalTitle: row.item.title, base: expected });
+    });
   }
   function apply(kind: "indent" | "outdent" | "delete", ids: string[], expected: Base) {
     if (!writable || !ids.length) return;
@@ -159,16 +175,29 @@ export function ReaderTocEditor({ doc, toc, page, excerpts, scopeKey, standalone
       { title: t("删除目录项及子目录", "Delete chapter and descendants"), destructive: true, disabled: !writable, run: () => apply("delete", [menu.row.item.id], menu.base) },
     ] : []),
   ] : [];
-  const toggleEditing = () => { setEditing(value => !value); clearSelection(); setDraft(null); setMenu(null); setResetConfirmation(false); };
+  const toggleEditing = () => {
+    void confirmDiscardDraft().then(ok => {
+      if (!ok || !alive.current) return;
+      setEditing(value => !value); clearSelection(); setDraft(null); setMenu(null); setResetConfirmation(false);
+    });
+  };
   const canBatch = writable && !changed && !selectedMissing && roots.length > 0;
   return <div id={panelID} className="ar-toc-editor" role="tabpanel" data-nav-tab="0" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : t("目录", "Contents")} data-toc-editing={editing} data-toc-menu-open={menu ? "" : undefined} data-standalone={standalone} aria-busy={pending}>
     <div className="ar-nav-search">
       <div className="ar-toc-search-line"><label><ReaderGlyph kind="search" size={12}/><input type="search" disabled={!ready} aria-label={t("搜索章节标题", "Search chapter titles")} placeholder={t("搜索章节标题", "Search chapter titles")} value={query} onChange={event => setQuery(event.target.value)}/></label>
-        {doc.format === "pdf" && <button type="button" className="ar-toc-add" disabled={!writable} aria-expanded={draft !== null} aria-label={draft ? t("关闭目录编辑", "Close chapter editing") : t("在当前页新增目录项", "Add chapter at this page")} title={draft ? t("关闭目录编辑", "Close chapter editing") : t("在当前页 (P." + (page + 1) + ") 新增目录项", "Add chapter at page " + (page + 1))} onClick={() => { setEditing(false); clearSelection(); setResetConfirmation(false); setDraft(draft ? null : { kind: "insert", title: "" }); }}><ReaderGlyph kind={draft ? "close" : "plus"} size={12}/></button>}
+        {doc.format === "pdf" && <button type="button" className="ar-toc-add" disabled={!writable} aria-expanded={draft !== null} aria-label={draft ? t("关闭目录编辑", "Close chapter editing") : t("在当前页新增目录项", "Add chapter at this page")} title={draft ? t("关闭目录编辑", "Close chapter editing") : t("在当前页 (P." + (page + 1) + ") 新增目录项", "Add chapter at page " + (page + 1))} onClick={() => {
+          void confirmDiscardDraft().then(ok => {
+            if (!ok || !alive.current) return;
+            setEditing(false); clearSelection(); setResetConfirmation(false); setDraft(draft ? null : { kind: "insert", title: "" });
+          });
+        }}><ReaderGlyph kind={draft ? "close" : "plus"} size={12}/></button>}
       </div>
       {draft && <form className="ar-toc-title-form" onSubmit={event => { event.preventDefault(); submit(); }} onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) { if (event.key === "Enter") event.preventDefault(); return; }
-        if (event.key === "Escape" && !blocked) { event.preventDefault(); event.stopPropagation(); setDraft(null); }
+        if (event.key === "Escape" && !blocked) {
+          event.preventDefault(); event.stopPropagation();
+          void confirmDiscardDraft().then(ok => { if (ok && alive.current) setDraft(null); });
+        }
       }}><input ref={input} disabled={blocked} aria-label={t("章节标题", "Chapter title")} placeholder={draft.kind === "rename" ? t("输入新的章节标题…", "Enter a new chapter title…") : t("输入 P." + (page + 1) + " 章节标题…", "Enter a chapter title for page " + (page + 1) + "…")} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })}/>
         <button type="submit" disabled={!writable || changed || !draft.title.trim()}>{draft.kind === "rename" ? t("保存", "Save") : t("添加", "Add")}</button></form>}
     </div>
@@ -215,6 +244,6 @@ export function ReaderTocEditor({ doc, toc, page, excerpts, scopeKey, standalone
       if (event.key === "Escape" && !event.nativeEvent.isComposing && !blocked) { event.preventDefault(); event.stopPropagation(); setResetConfirmation(false); menuButton.current?.focus(); }
     }}><span>{t("还原原始目录？", "Restore original contents?")}</span><button type="button" autoFocus disabled={blocked} onClick={() => { setResetConfirmation(false); menuButton.current?.focus(); }}>{t("取消", "Cancel")}</button>
       <button type="button" className="ar-toc-reset-action" disabled={!writable} onClick={() => void run(onReset, () => { setResetConfirmation(false); setCollapsed(new Set()); setDraft(null); clearSelection(); menuButton.current?.focus(); })}>{t("还原", "Restore")}</button></div>}
-    {menu && createPortal(<ActionMenu surface="reader-toc-actions" anchor={menu.anchor} items={menuItems} close={() => setMenu(null)}/>, list.current?.closest<HTMLDialogElement>("dialog[open]") ?? document.body)}
+    {menu && <ActionMenu surface="reader-toc-actions" anchor={menu.anchor} items={menuItems} container={list.current?.closest<HTMLDialogElement>("dialog[open]") ?? document.body} close={() => setMenu(null)}/>}
   </div>;
 }

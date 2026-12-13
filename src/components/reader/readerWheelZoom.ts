@@ -1,4 +1,6 @@
 import { flushSync } from "react-dom";
+import { useAexusStore } from "../../store/useAexusStore";
+import { hasPrimaryModifier } from "../common/ShortcutCatalog";
 import { beginZoomHold } from "./readerContinuousViewport";
 import { readReaderFoldViewport, type ReaderFoldRect } from "./readerFoldViewport";
 
@@ -17,7 +19,7 @@ const SETTLE_MS = 100;
 const LOG_SCALE_PER_PIXEL = .0045;
 const PIXELS_PER_LINE = 6;
 const controls = 'input,textarea,select,[role="textbox"],[contenteditable]:not([contenteditable=false])';
-const covers = 'dialog[open],[aria-modal=true],[role=menu],.ar-reader-pop,.study-popup,.study-card-popover';
+const covers = 'dialog[open],[aria-modal=true],[role=menu],.ar-reader-pop:not(.ar-pen-box),.ar-pen-panel,.study-popup,.study-card-popover';
 const contains = (rect: ReaderFoldRect,x: number,y: number) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 
 function capture(port: HTMLElement, x: number, y: number, center: boolean) {
@@ -133,29 +135,39 @@ export function installReaderWheelZoom(port: HTMLElement, owner: WheelHost) {
         !event.cancelable || event.defaultPrevented || composing || !visible() ||
         !Number.isFinite(event.deltaY) || !event.deltaY || event.deltaMode === WheelEvent.DOM_DELTA_PAGE ||
         !(event.target instanceof Element) || event.target.closest(".ar-reader-scroll") !== port ||
-        event.target.closest("button") || event.target.closest(controls) || document.activeElement?.closest(controls) || [...document.querySelectorAll(covers)].some(el => el.getClientRects().length && !el.closest("[hidden],[inert]"))) return;
+        event.target.closest("button:not(.ar-highlight)") || event.target.closest(controls) || document.activeElement?.closest(controls) || [...document.querySelectorAll(covers)].some(el => el.getClientRects().length && !el.closest("[hidden],[inert]"))) return;
     const entry = begin(event.clientX,event.clientY);
     if (!entry) return;
     entry.animation = undefined;
     event.preventDefault();
-    const units = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? PIXELS_PER_LINE : 1;
-    entry.requested = owner.clamp(entry.requested * Math.exp(-event.deltaY*units*LOG_SCALE_PER_PIXEL));
+    const isMac = useAexusStore.getState().platform === "macos";
+    const isDiscreteNotch = event.deltaMode === WheelEvent.DOM_DELTA_LINE
+      || (!isMac && event.deltaX === 0 && Math.abs(event.deltaY) >= 48);
+    const stepDelta = isDiscreteNotch
+      ? Math.sign(event.deltaY) * Math.min(30, Math.abs(event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * PIXELS_PER_LINE : event.deltaY))
+      : event.deltaY;
+    entry.requested = owner.clamp(entry.requested * Math.exp(-stepDelta * LOG_SCALE_PER_PIXEL));
     if (!frame) frame = requestAnimationFrame(draw);
     clearTimeout(timer);
     timer = window.setTimeout(settle, SETTLE_MS);
   }
   function key(event: KeyboardEvent) {
-    if (event.target !== port || event.defaultPrevented || event.isComposing || event.altKey ||
-        event.ctrlKey === event.metaKey || !["+", "=", "-", "_", "0", "9"].includes(event.key) || !visible()) return;
+    if (event.defaultPrevented || event.isComposing || event.altKey ||
+        !hasPrimaryModifier(event, useAexusStore.getState().platform) || !visible()) return;
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest(controls) || document.activeElement?.closest(controls) ||
+        target.closest('dialog[open],[role="dialog"],[aria-modal="true"]')) return;
+    const isFit = (event.key === "0" || event.code === "Digit0") && event.shiftKey;
+    const isZoomKey = ["+", "=", "-", "_", "9"].includes(event.key) || isFit;
+    if (!isZoomKey) return;
     const bounds = port.getBoundingClientRect();
     const entry = begin(bounds.left+port.clientWidth/2, bounds.top+port.clientHeight/2, true);
     if (!entry) return;
     event.preventDefault();
     const base = entry.animation?.target ?? entry.requested;
-    const fit = event.key === "0";
-    const target = fit ? entry.initial/owner.multiplier() : event.key === "9" ? 1 :
+    const targetScale = isFit ? entry.initial/owner.multiplier() : event.key === "9" ? 1 :
       owner.clamp(event.key === "+" || event.key === "=" ? base*1.2 : base/1.2);
-    entry.animation = { start: performance.now(), from: entry.requested, target, fit };
+    entry.animation = { start: performance.now(), from: entry.requested, target: targetScale, fit: isFit };
     clearTimeout(timer);
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return settle();
     if (!frame) frame = requestAnimationFrame(draw);
@@ -164,7 +176,8 @@ export function installReaderWheelZoom(port: HTMLElement, owner: WheelHost) {
   function endComposition() { composing = false; }
   function onVisibility() { if (document.hidden) cancel(); }
   function interrupt() { if (preview) settle(); }
-  port.addEventListener("keydown",key);
+  const keyScope = port.closest<HTMLElement>(".ar-reader") ?? port;
+  keyScope.addEventListener("keydown",key);
   port.addEventListener("wheel",wheel,{passive:false});
   port.addEventListener("pointerdown",interrupt,true);
   document.addEventListener("compositionstart",startComposition,true);
@@ -177,7 +190,7 @@ export function installReaderWheelZoom(port: HTMLElement, owner: WheelHost) {
     dispose() {
       disposed = true;
       cancel();
-      port.removeEventListener("keydown",key);
+      keyScope.removeEventListener("keydown",key);
       port.removeEventListener("wheel",wheel);
       port.removeEventListener("pointerdown",interrupt,true);
       document.removeEventListener("compositionstart",startComposition,true);

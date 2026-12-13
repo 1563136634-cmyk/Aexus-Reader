@@ -46,7 +46,7 @@ pub fn run_ocr_on_region(
 
 fn page_image(document: &AexusDocument, page_index: i32) -> Result<image::DynamicImage, ReaderError> {
     match document.format {
-        DocumentFormat::Image => Ok(image::open(&document.file_path)?),
+        DocumentFormat::Image => Ok(crate::document_ops::read_image(Path::new(&document.file_path))?),
         DocumentFormat::Pdf => {
             let tile = render_pdf_page_bytes_with_priority(
                 Path::new(&document.file_path),

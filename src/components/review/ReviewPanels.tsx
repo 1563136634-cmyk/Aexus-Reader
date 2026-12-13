@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { BarChart3, Brackets, ChevronRight, Trash2 } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
@@ -27,7 +27,14 @@ export function ClozeKeyword({source,apply,t}: {source:string;apply:(value:strin
     setWord("");setError("");
   }
   return <><div className="rv-form-row"><input aria-label={t("挖空关键词","Cloze keyword")} placeholder={t("输入要设为挖空的词语","Enter a term to turn into a cloze")}
-    value={word} onChange={event=>{setWord(event.target.value);setError("");}}/>
+    value={word} onChange={event=>{setWord(event.target.value);setError("");}}
+    onKeyDown={event=>{
+      if(event.key==="Enter"&&!event.nativeEvent.isComposing&&event.keyCode!==229){
+        event.preventDefault();
+        event.stopPropagation();
+        wrap();
+      }
+    }}/>
     <button className="rv-cloze-action" type="button" disabled={!word.trim()} onClick={wrap}><Brackets size={12}/>{t("挖空","Make cloze")}</button></div>
     {error && <p role="alert">{error}</p>}</>;
 }
@@ -43,12 +50,14 @@ export function CardColors({value,change,t}: {value:number;change:(value:number)
         onClick={()=>change(color.index)}>{dot(color)}</button>)}</div></section>;
 }
 
-export function Editor({ card, onSave, onCancel, onDelete, t }: {
+export function Editor({ card, onSave, onCancel, onDelete, onDirtyChange, t }: {
   card: Flashcard; onSave: (original: Flashcard, draft: Flashcard) => Promise<void>; onCancel?: () => void;
-  onDelete?: (original: Flashcard) => Promise<void>; t: Translate;
+  onDelete?: (original: Flashcard) => Promise<void>; onDirtyChange?: (dirty: boolean) => void; t: Translate;
 }) {
-  const opened = useRef(card);
   const [original, setOriginal] = useState(card);
+  useEffect(() => {
+    setOriginal(prev => prev.isStarred === card.isStarred ? prev : { ...prev, isStarred: card.isStarred });
+  }, [card.isStarred]);
   const [title, setTitle] = useState(card.frontTitle), [prompt, setPrompt] = useState(card.frontPrompt);
   const [markup, setMarkup] = useState(card.clozeMarkup), [back, setBack] = useState(card.backContent);
   const [tags, setTags] = useState(card.tags.join(" ")), [pending, setPending] = useState(false);
@@ -57,6 +66,13 @@ export function Editor({ card, onSave, onCancel, onDelete, t }: {
   const [failure,setFailure] = useState("");
   const fields = ["frontTitle","frontPrompt","clozeMarkup","backContent","tags","deckName","questionMode","colorIndex"] as const;
   const hasExternalChange = fields.some(key => JSON.stringify(card[key]) !== JSON.stringify(original[key]));
+  const isDirty = title !== original.frontTitle || prompt !== original.frontPrompt || markup !== original.clozeMarkup
+    || back !== original.backContent || tags !== original.tags.join(" ") || deck !== original.deckName
+    || mode !== original.questionMode || color !== original.colorIndex;
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+    return () => { onDirtyChange?.(false); };
+  }, [isDirty, onDirtyChange]);
   const hidesDraft = (card.questionMode==="cloze") !== cloze && mode===original.questionMode &&
     (cloze ? markup!==original.clozeMarkup : prompt!==original.frontPrompt);
   function mergeLatest() {
@@ -93,13 +109,13 @@ export function Editor({ card, onSave, onCancel, onDelete, t }: {
     setFailure(""); setPending(true);
     try {
       const confirmed = isTauri() ? await confirmDialog(message, {title:t("删除卡片","Delete card"), kind:"warning", okLabel:t("删除","Delete"), cancelLabel:t("取消","Cancel")}) : window.confirm(message);
-      if (confirmed && target?.isConnected) await onDelete(opened.current);
+      if (confirmed && target?.isConnected) await onDelete(original);
     } catch (error) { setFailure(String(error)); }
     finally { setPending(false); }
   }
   const modeName = (m:Flashcard["questionMode"]) => t(modeNames[m][0],modeNames[m][1]);
   return <form ref={form} className="rv-form-fields" data-card-id={card.id} onSubmit={submit}><fieldset disabled={pending}>
-    <div className="rv-form-row rv-deck-mode"><input aria-label={t("复习卡片组","Review deck")} value={deck} onChange={e=>setDeck(e.target.value)}/>
+    <div className="rv-form-row rv-deck-mode"><input aria-label={t("复习卡片组","Review deck")} placeholder={t("未命名卡片组","Untitled deck")} value={deck} onChange={e=>setDeck(e.target.value)}/>
       <select aria-label={t("制卡模板","Question type")} value={mode} onChange={e=>setMode(e.target.value as Flashcard["questionMode"])}>
         {(Object.keys(modeNames) as Flashcard["questionMode"][]).map(m=><option key={m} value={m}>{modeName(m)}</option>)}</select></div>
     <input aria-label={t("标题","Title")} placeholder={t("正面标题（问题）","Front title (question)")} value={title} onChange={e=>setTitle(e.target.value)}/>
@@ -265,21 +281,28 @@ function scopeReviewStats(cards: Flashcard[], logs: ReviewLog[]): ReviewStats {
     heatmap,
     forecast,
     stabilityDistribution,
-    decks: [...deckMap.values()],
+    decks: [...deckMap.values()].sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
 
-export function Stats({ studyId, scopedCards, scopedLogs, scopeLabel, t, onExpand, onSelectDeck }: {
-  studyId: string | null; scopedCards?: Flashcard[]; scopedLogs?: ReviewLog[]; scopeLabel?: string;
+export function Stats({ studyId, scopedCards, scopedLogs, logsLoading, logsError, onRetryLogs, scopeLabel, t, onExpand, onSelectDeck }: {
+  studyId: string | null; scopedCards?: Flashcard[]; scopedLogs?: ReviewLog[]; logsLoading?: boolean; logsError?: string; onRetryLogs?: () => void; scopeLabel?: string;
   t: Translate; onExpand?: () => void; onSelectDeck?: (name: string) => void;
 }) {
   // Filtered views use the same card and log scope, including an explicitly empty selection.
   // The unfiltered report is computed by the native database snapshot.
   const filtered = scopedCards !== undefined;
-  const data = useResource(useMemo(() => filtered ? null : () => api.getReviewStats(studyId), [studyId, filtered]));
-  const scoped = useMemo(() => scopedCards ? scopeReviewStats(scopedCards, scopedLogs ?? []) : data?.data,
-    [data?.data, scopedCards, scopedLogs]);
-  if (!scoped) return <p role={data?.error ? "alert" : "status"}>{data?.error ?? t("正在读取复习日志…","Loading review history…")}</p>;
+  const [statsRetry, setStatsRetry] = useState(0);
+  const data = useResource(useMemo(() => filtered ? null : () => api.getReviewStats(studyId), [studyId, filtered, statsRetry]));
+  const scoped = useMemo(() => scopedCards ? (logsLoading || logsError ? undefined : scopeReviewStats(scopedCards, scopedLogs ?? [])) : data?.data,
+    [data?.data, scopedCards, scopedLogs, logsLoading, logsError]);
+  if (filtered && logsError) {
+    return <div className="rv-empty" role="alert"><p>{logsError}</p>{onRetryLogs && <button type="button" onClick={onRetryLogs}>{t("重试","Retry")}</button>}</div>;
+  }
+  if (!filtered && data?.error) {
+    return <div className="rv-empty" role="alert"><p>{data.error}</p><button type="button" onClick={() => setStatsRetry(v => v + 1)}>{t("重试","Retry")}</button></div>;
+  }
+  if (!scoped) return <p role="status">{t("正在读取复习日志…","Loading review history…")}</p>;
   const s = scoped;
   if (onExpand) return <div className="rv-quick-stats">
     <header><BarChart3 size={16}/><strong>{scopeLabel ? `${t("复习统计","Review stats")} · ${scopeLabel}` : t("复习统计与记忆热力图","Review statistics and activity")}</strong>

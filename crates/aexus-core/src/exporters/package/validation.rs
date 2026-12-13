@@ -40,7 +40,7 @@ pub(super) fn import_assets(
         );
         let mut f = zip.by_name(name)?;
         let mut output = if asset {
-            let dst = stage.join(name);
+            let dst = crate::portable_path::join_portable(stage, name);
             fs::create_dir_all(dst.parent().ok_or_else(|| anyhow!("成员没有父目录"))?)?;
             Some(
                 fs::OpenOptions::new()
@@ -96,7 +96,7 @@ pub(super) fn import_assets(
                 .filter(|key| key.starts_with(&format!("{name}/")))
                 .count();
             ensure!(actual == declared.len(), "源文档目录含未声明成员");
-            fs::create_dir_all(stage.join(name))?;
+            fs::create_dir_all(crate::portable_path::join_portable(stage, name))?;
             allowed.insert(name.clone());
         }
     }

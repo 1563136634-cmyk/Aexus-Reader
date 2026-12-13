@@ -121,7 +121,7 @@ export function GraphCanvasControls(props: Props) {
         onChange={event => props.onZoom(Math.exp(Number(event.currentTarget.value)), false)}/>
       <hr/>
       <button type="button" aria-pressed={Math.abs(scale - 1) < .005} onClick={() => chooseZoom(1)}>
-        <CanvasGlyph kind="focus"/><span>{text("实际大小", "Actual Size")}</span><small>{mac ? "⇧" : "Shift+"}{commandKey}0</small>
+        <CanvasGlyph kind="focus"/><span>{text("实际大小", "Actual Size")}</span><small>{mac ? "⇧⌘0" : "Ctrl+Shift+0"}</small>
       </button>
       <button type="button" onClick={() => { closeZoom(); props.onFit(); }}>
         <CanvasGlyph kind="fit"/><span>{text("适应窗口", "Fit Map")}</span><small>{commandKey}0</small>

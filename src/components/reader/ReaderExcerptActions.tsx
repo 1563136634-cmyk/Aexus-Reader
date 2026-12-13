@@ -1,4 +1,6 @@
 import { forwardRef, lazy, Suspense, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { Check, MessageSquare, PanelRight, Copy, X } from "lucide-react";
 import { ReaderGlyph } from "../common/ReaderGlyph";
 import { readerIconLineWidth } from "../common/readerIconMetrics";
@@ -78,6 +80,10 @@ function ExcerptUtilityGlyph({ kind }: { kind: "palette" | "chevron" | "more" })
   </svg>;
 }
 
+function normalizeExcerptTags(raw: string): string[] {
+  return [...new Set(raw.split(/[\s,#，]+/u).filter(Boolean))];
+}
+
 export const ReaderExcerptActions = forwardRef<ReaderExcerptActionsHandle, Props>(function ReaderExcerptActions({ excerpt, text, selectionKey, selectionOwner, pdf, direct, color, busy, fullPalette, more,
   onPalette, onMore, onDismissMore, onColor, onCopy, onExcerpt, onExtend, onRemove, onSave, onClose, onPending, menu }, ref) {
   const t = useText();
@@ -101,22 +107,37 @@ export const ReaderExcerptActions = forwardRef<ReaderExcerptActionsHandle, Props
       setComposer(false); setTextPanel(null);
       setComment(excerpt?.commentText ?? ""); setTags(excerpt?.tags.join(" ") ?? "");
       setWord(""); setHint("");
+    } else if (!composer) {
+      setComment(excerpt?.commentText ?? "");
+      setTags(excerpt?.tags.join(" ") ?? "");
     }
     previous.current = { id: excerpt?.id, selectionKey };
-  }, [excerpt?.id, excerpt?.commentText, excerpt?.tags, selectionKey]);
+  }, [excerpt?.id, excerpt?.commentText, excerpt?.tags, selectionKey, composer]);
   useLayoutEffect(() => () => { operation.current++; }, []);
-  const commentDirty = comment !== (excerpt?.commentText ?? "") || tags !== (excerpt?.tags.join(" ") ?? "");
+  const normalizedTags = normalizeExcerptTags(tags);
+  const savedTags = excerpt?.tags ?? [];
+  const tagsChanged = normalizedTags.length !== savedTags.length || normalizedTags.some((tag, i) => tag !== savedTags[i]);
+  const commentDirty = comment !== (excerpt?.commentText ?? "") || tagsChanged;
+  const clozeDirty = Boolean(word || hint);
+  const composerDirty = composer && (commentDirty || clozeDirty);
   const clozeBody = excerpt ? savedClozeBody(excerpt) : text;
+  const confirming = useRef(false);
   useEffect(() => {
-    onPending(composer && (commentDirty || !!word || !!hint) || !!textPanel && textPanel.value !== text);
+    onPending(composerDirty || (!!textPanel && textPanel.value !== text));
     return () => onPending(false);
-  }, [composer, commentDirty, word, hint, textPanel, text, onPending]);
+  }, [composerDirty, textPanel, text, onPending]);
 
+  const swatchCheckColor = (hex: string) => {
+    const clean = hex.replace("#", "");
+    if (clean.length !== 6) return "#1f2329";
+    const r = parseInt(clean.slice(0, 2), 16), g = parseInt(clean.slice(2, 4), 16), b = parseInt(clean.slice(4, 6), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) < 145 ? "#FFFFFF" : "#1F2329";
+  };
   const swatch = (index: number, large = false) => {
     const sw = HIGHLIGHT_PALETTE[index];
     return <button type="button" key={index} disabled={busy} aria-label={t(sw.name, "Highlight color " + (index + 1))}
       aria-pressed={index === color} className="ar-hud-color" onClick={() => onColor(index)}>
-      <span style={{ background: sw.base, width: large ? 18 : 16, height: large ? 18 : 16 }}>{index === color && <Check size={11}/>}</span>
+      <span style={{ background: sw.base, color: swatchCheckColor(sw.base), width: large ? 18 : 16, height: large ? 18 : 16 }}>{index === color && <Check size={11}/>}</span>
     </button>;
   };
   const action = (id: string, title: string, icon: ReactNode, run: () => void) =>
@@ -126,7 +147,11 @@ export const ReaderExcerptActions = forwardRef<ReaderExcerptActionsHandle, Props
 
   async function saveComment() {
     const token = operation.current;
-    if (await onSave({ commentText: comment, tags: [...new Set(tags.split(/[\s,#，]+/u).filter(Boolean))] }) && token === operation.current) setComposer(false);
+    const normalized = normalizeExcerptTags(tags);
+    if (await onSave({ commentText: comment, tags: normalized }) && token === operation.current) {
+      setTags(normalized.join(" "));
+      if (!clozeDirty) setComposer(false);
+    }
   }
   async function saveCloze() {
     if (!clozeBody.trim()) {
@@ -141,7 +166,8 @@ export const ReaderExcerptActions = forwardRef<ReaderExcerptActionsHandle, Props
     const token = operation.current;
     try {
       if (await onSave(excerptClozePatch(excerpt, clozeBody, word, hint, t)) && token === operation.current) {
-        setWord(""); setHint(""); setComposer(false);
+        setWord(""); setHint("");
+        if (!commentDirty) setComposer(false);
       }
     } catch (error) { store.showToast(String(error)); }
   }
@@ -149,10 +175,54 @@ export const ReaderExcerptActions = forwardRef<ReaderExcerptActionsHandle, Props
     const token = operation.current;
     if (await menu.applyText(value) && token === operation.current) setTextPanel(null);
   }
+  async function confirmDiscard(title: string, message: string): Promise<boolean> {
+    if (confirming.current) return false;
+    confirming.current = true;
+    try {
+      if (isTauri()) return await confirmDialog(message, { title, kind: "warning", okLabel: t("放弃", "Discard"), cancelLabel: t("取消", "Cancel") });
+      return window.confirm(message);
+    } finally {
+      confirming.current = false;
+    }
+  }
+  async function toggleComposer() {
+    const token = operation.current;
+    if (composer && composerDirty) {
+      const ok = await confirmDiscard(
+        t("放弃未保存的摘录编辑", "Discard unsaved excerpt edits"),
+        t("当前评论或填空草稿尚未保存，收起将会放弃修改。确定放弃吗？", "Your comment or cloze draft is unsaved. Collapsing will discard it. Discard changes?")
+      );
+      if (!ok || token !== operation.current) return;
+      setComment(excerpt?.commentText ?? "");
+      setTags(excerpt?.tags.join(" ") ?? "");
+      setWord("");
+      setHint("");
+    }
+    setComposer(value => !value);
+  }
+  async function closeTextPanel() {
+    const token = operation.current;
+    if (textPanel && textPanel.value !== text) {
+      const ok = await confirmDiscard(
+        t("放弃未保存的识别文字", "Discard unsaved OCR text"),
+        t("当前识别文字草稿尚未保存，关闭将会放弃修改。确定放弃吗？", "Your edited OCR text is unsaved. Closing will discard it. Discard changes?")
+      );
+      if (!ok || token !== operation.current) return;
+    }
+    setTextPanel(null);
+  }
   async function recognize() {
-    const token = ++operation.current;
+    const token = operation.current;
+    if (textPanel && textPanel.value !== text) {
+      const ok = await confirmDiscard(
+        t("覆盖未保存的识别文字", "Replace unsaved OCR text"),
+        t("当前识别文字草稿尚未保存，重新识别将覆盖修改。确定继续？", "Your edited OCR text is unsaved. Re-running OCR will overwrite it. Continue?")
+      );
+      if (!ok || token !== operation.current) return;
+    }
+    const nextToken = ++operation.current;
     const value = await menu.recognize();
-    if (value !== null && token === operation.current) setTextPanel({ title: t("识别文字", "Recognized text"), value });
+    if (value !== null && nextToken === operation.current) setTextPanel({ title: t("识别文字", "Recognized text"), value });
   }
   useImperativeHandle(ref, () => ({ recognize: () => void recognize(), cloze: () => void saveCloze() }));
   const row = (id: string, zh: string, en: string, run: () => void, disabled = false): ExcerptMenuItem =>
@@ -189,7 +259,7 @@ export const ReaderExcerptActions = forwardRef<ReaderExcerptActionsHandle, Props
       {action("copy", t("复制", "Copy"), <Copy size={18} strokeWidth={1.5}/>, onCopy)}
       {action("excerpt", t("摘录", "Save excerpt"), <ReaderGlyph kind={direct ? "highlighter" : "childMap"} size={18}/>, onExcerpt)}
       {action("extend", pdf ? t("留白", "Extend note") : t("边距", "Margin"), <PanelRight size={18} strokeWidth={1.5}/>, onExtend)}
-      {action("comment", t("评论", "Comment"), <MessageSquare size={18} strokeWidth={1.5}/>, () => setComposer(value => !value))}
+      {action("comment", t("评论", "Comment"), <MessageSquare size={18} strokeWidth={1.5}/>, () => void toggleComposer())}
       <button type="button" data-excerpt-action="palette" aria-expanded={fullPalette} aria-label={t("色板", "Colors")} title={fullPalette ? t("收起 16 色摘录色板", "Collapse the 16-color excerpt palette") : t("展开 16 色摘录色板", "Expand the 16-color excerpt palette")} disabled={busy} onClick={onPalette}>
         <ExcerptUtilityGlyph kind={fullPalette ? "chevron" : "palette"}/>
       </button>
@@ -211,20 +281,20 @@ export const ReaderExcerptActions = forwardRef<ReaderExcerptActionsHandle, Props
     </div>}
     {composer && <div className="ar-hud-composer">
       <form onSubmit={event => { event.preventDefault(); void saveComment(); }}>
-        <input autoFocus value={comment} aria-label={t("摘录评论", "Excerpt comment")} placeholder={direct ? t("文档备注…", "Document note…") : t("添加批注（支持 Markdown / $公式$）…", "Add a comment…")} onChange={event => setComment(event.target.value)}/>
-        <input className="ar-hud-tag" value={tags} aria-label={t("摘录标签", "Excerpt tags")} placeholder={t("#标签", "#tags")} onChange={event => setTags(event.target.value)}/>
+        <input autoFocus readOnly={busy} value={comment} aria-label={t("摘录评论", "Excerpt comment")} placeholder={direct ? t("文档备注…", "Document note…") : t("添加批注（支持 Markdown / $公式$）…", "Add a comment…")} onChange={event => setComment(event.target.value)}/>
+        <input className="ar-hud-tag" readOnly={busy} value={tags} aria-label={t("摘录标签", "Excerpt tags")} placeholder={t("#标签", "#tags")} onChange={event => setTags(event.target.value)}/>
         <button type="submit" disabled={busy || !commentDirty}>{t("保存", "Save")}</button>
       </form>
       {text.trim() && <form onSubmit={event => { event.preventDefault(); void saveCloze(); }}>
-        <input value={word} aria-label={t("填空关键词", "Cloze keyword")} placeholder={t("填空关键词（留空则整段设为填空）", "Cloze keyword, or the whole excerpt")} onChange={event => setWord(event.target.value)}/>
-        <input className="ar-hud-tag" value={hint} aria-label={t("填空提示词", "Cloze hint")} placeholder={t("提示词", "Hint")} onChange={event => setHint(event.target.value)}/>
+        <input readOnly={busy} value={word} aria-label={t("填空关键词", "Cloze keyword")} placeholder={t("填空关键词（留空则整段设为填空）", "Cloze keyword, or the whole excerpt")} onChange={event => setWord(event.target.value)}/>
+        <input className="ar-hud-tag" readOnly={busy} value={hint} aria-label={t("填空提示词", "Cloze hint")} placeholder={t("提示词", "Hint")} onChange={event => setHint(event.target.value)}/>
         <button type="submit" disabled={busy}>{t("设为填空", "Make cloze")}</button>
       </form>}
     </div>}
     {textPanel && <div className="ar-hud-text-panel">
-      <header><strong>{textPanel.title}</strong><button type="button" disabled={busy} aria-label={t("关闭", "Close")} onClick={() => setTextPanel(null)}><X size={13}/></button></header>
+      <header><strong>{textPanel.title}</strong><button type="button" disabled={busy} aria-label={t("关闭", "Close")} onClick={() => void closeTextPanel()}><X size={13}/></button></header>
       <form onSubmit={event => { event.preventDefault(); void saveRecognizedText(textPanel.value); }}>
-        <textarea autoFocus aria-label={textPanel.title} value={textPanel.value} onChange={event => setTextPanel({ ...textPanel, value: event.target.value })}/>
+        <textarea autoFocus readOnly={busy} aria-label={textPanel.title} value={textPanel.value} onChange={event => setTextPanel({ ...textPanel, value: event.target.value })}/>
         <button type="submit" disabled={busy || !textPanel.value.trim()}>{t("保存识别文字", "Save recognized text")}</button>
       </form>
     </div>}

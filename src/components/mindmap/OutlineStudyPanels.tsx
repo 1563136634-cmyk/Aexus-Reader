@@ -3,6 +3,7 @@ import { ArrowDownUp, BookOpen, Check, ChevronsDownUp, ChevronsUpDown, Circle, C
 import { api } from "../../api/tauri";
 import { useText } from "../../store/i18n";
 import { useAexusStore } from "../../store/useAexusStore";
+import { shortcutKeyLabel } from "../common/ShortcutCatalog";
 import { StandaloneOwnerContext } from "../../store/standaloneOwner";
 import { HIGHLIGHT_PALETTE, type Excerpt, type Sheet } from "../../types/aexus";
 import { rawDetail } from "../study/StudyCardModel";
@@ -236,10 +237,10 @@ export function OutlineStudyPanels({model:m,actions:a}:{model:Model;actions:Pane
       {row(t("新建同级卡片","New sibling card"),()=>a.more("sibling"),undefined,undefined,!a.canEdit)}
       {row(t("新建子卡片","New child card"),()=>a.more("child"),undefined,undefined,!a.canEdit)}
       <hr/>{row(t("增加缩进 (Tab)","Indent (Tab)"),()=>a.more("indent"),undefined,undefined,!a.canIndent)}
-      {row(t("减少缩进 (⇧Tab)","Outdent (Shift+Tab)"),()=>a.more("outdent"),undefined,undefined,!a.canOutdent)}
+      {row(t("减少缩进","Outdent")+" ("+shortcutKeyLabel("Shift+Tab", useAexusStore.getState().platform==="macos")+")",()=>a.more("outdent"),undefined,undefined,!a.canOutdent)}
       {row(t("按层级展开…","Expand by level…"),()=>m.setOpen("outline-expand-level-panel"),undefined,undefined,!a.hasRows)}
       <hr/>{collapse}
-      {row(t("选择全部","Select all")+" ("+(/Mac/i.test(navigator.platform)?"⌘A":"Ctrl+A")+")",()=>a.more("all"),undefined,undefined,!a.hasRows)}
+      {row(t("选择全部","Select all")+" ("+shortcutKeyLabel("Mod+A", useAexusStore.getState().platform==="macos")+")",()=>a.more("all"),undefined,undefined,!a.hasRows)}
       <hr/>{row(a.recall?t("关闭回忆遮挡","Disable recall mask"):t("开启回忆遮挡","Enable recall mask"),()=>a.more("recall"),undefined,a.recall)}
       {row(a.hasDetails?t("收起卡片详情","Close card details"):t("打开卡片详情","Open card details"),()=>a.more("details"),undefined,a.hasDetails,!a.hasRows)}</>}
     {name==="outline-batch-color-panel"&&<div className="os-swatches">{HIGHLIGHT_PALETTE.map(sw=><button type="button" key={sw.index}

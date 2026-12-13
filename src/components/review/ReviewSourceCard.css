@@ -46,6 +46,7 @@
 .rv-source-card .rv-sc-muted { color: var(--muted-text) }
 .rv-source-card .rv-sc-secondary { color: var(--secondary-text) }
 .rv-source-card .rv-sc-warning { color: var(--status-warning) }
+.rv-source-card .rv-sc-danger { color: var(--danger-text) }
 .rv-source-card .rv-sc-accent, .rv-source-card .rv-sc-tags { color: var(--accent) }
 .rv-source-card .rv-sc-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
 .rv-source-card .rv-sc-surface button { padding: 2px 6px; align-self: flex-start; color: var(--accent); border-radius: 5px; font: inherit }

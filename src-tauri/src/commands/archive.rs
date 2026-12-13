@@ -113,9 +113,22 @@ pub async fn restore_backup(bundle_path: String, target_dir: String) -> CmdResul
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BackupHistorySummary {
+    pub format_version: u32,
+    pub snapshot_id: String,
+    pub mode: aexus_core::backup::LibraryBackupMode,
+    pub created_at: String,
+    pub created_at_microseconds: i64,
+    pub counts: std::collections::HashMap<String, usize>,
+    pub total_bytes: u64,
+    pub file_count: usize,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BackupHistoryItem {
     pub path: String,
-    pub manifest: Option<BackupManifest>,
+    pub manifest: Option<BackupHistorySummary>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -127,10 +140,23 @@ pub async fn list_backups(state: State<'_, AppState>) -> CmdResult<Vec<BackupHis
         let items = inspect_backup_history(Path::new(&cfg.folder)).map_err(map_err)?;
         Ok(items
             .into_iter()
-            .map(|(p, m)| BackupHistoryItem {
-                path: p.to_string_lossy().to_string(),
-                error: m.as_ref().err().map(map_err),
-                manifest: m.ok(),
+            .map(|(p, m)| {
+                let error = m.as_ref().err().map(map_err);
+                let manifest = m.ok().map(|manifest| BackupHistorySummary {
+                    format_version: manifest.format_version,
+                    snapshot_id: manifest.snapshot_id,
+                    mode: manifest.mode,
+                    created_at: manifest.created_at,
+                    created_at_microseconds: manifest.created_at_microseconds,
+                    counts: manifest.counts,
+                    total_bytes: manifest.entries.iter().map(|e| e.size).sum(),
+                    file_count: manifest.entries.iter().filter(|e| e.kind != "directory").count(),
+                });
+                BackupHistoryItem {
+                    path: p.to_string_lossy().to_string(),
+                    error,
+                    manifest,
+                }
             })
             .collect())
     }).await
@@ -168,11 +194,17 @@ pub async fn export_study_file(
             "svg" => export_study_svg(db, &study_set_id, &out, dark_mode.unwrap_or(false))
                 .map_err(map_err)?,
             "xmind" => {
+                let target = aexus_core::exporters::checked_export_path(
+                    db,
+                    &out,
+                    aexus_core::exporters::ExportTarget::External,
+                )
+                .map_err(map_err)?;
                 let (_, wb) = db
                     .get_study_workbook(&study_set_id)
                     .map_err(map_err)?
                     .ok_or_else(|| "workbook not found".to_string())?;
-                write_xmind_file(&wb, &out).map_err(map_err)?;
+                write_xmind_file(&wb, &target).map_err(map_err)?;
             }
             "apkg" | "anki" => {
                 aexus_core::exporters::export_study_apkg(db,&study_set_id,&out).map_err(map_err)?;

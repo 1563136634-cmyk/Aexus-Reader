@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as Pointer, ReactNode, RefCallback } from "react";
 import "./EpubPagination.css";
 import { useEpubInkGeometry } from "./epubInkGeometry";
@@ -59,7 +59,7 @@ const position = (r: CodableRect): CSSProperties => ({
   left: r.x * 100 + "%", top: r.y * 100 + "%", width: r.width * 100 + "%", height: r.height * 100 + "%"
 });
 const pointString = (points: Point[]) => points.map(p => p.x * 1000 + "," + p.y * 1000).join(" ");
-function Ink({ a, w, h, scale, theme,matrix }: {matrix?:readonly number[]; a: PageAnnotation; w:number; h:number; scale:number; theme:ThemePreset }) {
+const Ink = memo(function Ink({ a, w, h, scale, theme,matrix }: {matrix?:readonly number[]; a: PageAnnotation; w:number; h:number; scale:number; theme:ThemePreset }) {
   const r = pageRect(a.rect, w, h,matrix);
   const points = a.rect.isNormalized === false ?
     a.points.map(p=>rasterPoint(p,w,h,matrix)) : a.points;
@@ -68,7 +68,7 @@ function Ink({ a, w, h, scale, theme,matrix }: {matrix?:readonly number[]; a: Pa
   const props = { stroke: color, strokeWidth: (a.lineWidth || 2)*scale, opacity: highlight?Math.max(.25,Math.min(1,a.opacity/.36)):a.opacity, fill: "none",
     style:{mixBlendMode:highlight?(isDarkTheme(theme)?"screen":"multiply"):"normal"} as CSSProperties,
     strokeLinecap: (highlight?"butt":"round") as "butt"|"round", strokeLinejoin: "round" as const, vectorEffect:"non-scaling-stroke" };
-  if (a.kind === "textbox") return <foreignObject x={r.x*1000} y={r.y*1000} width={r.width*1000} height={r.height*1000}><div style={{color}}>{a.textContent}</div></foreignObject>;
+  if (a.kind === "textbox") return null;
   if (a.kind === "rect") return <rect {...props} x={r.x*1000} y={r.y*1000} width={r.width*1000} height={r.height*1000}/>;
   if (a.kind === "ellipse") return <ellipse {...props} cx={(r.x+r.width/2)*1000} cy={(r.y+r.height/2)*1000} rx={r.width*500} ry={r.height*500}/>;
   if(a.kind==="arrow"&&points.length>=2){const key="arrow-"+a.id.replace(/[^\w-]/g,"");return <><defs><marker id={key} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 Z" fill={color}/></marker></defs><polyline {...props} points={pointString(points)} markerEnd={"url(#"+key+")"}/></>;}
@@ -77,7 +77,7 @@ function Ink({ a, w, h, scale, theme,matrix }: {matrix?:readonly number[]; a: Pa
     return <path {...props} d={smoothInkPath(points)}/>;
   }
   return <polyline {...props} points={pointString(points)} />;
-}
+});
 function nearestInk(items: PageAnnotation[], point: Point, box: DOMRect, w:number, h:number,matrix?:readonly number[]) {
   const dist = (a: Point,b:Point) => {
     const dx=(b.x-a.x)*box.width, dy=(b.y-a.y)*box.height;
@@ -114,7 +114,8 @@ export function ReaderPage(props: PageProps) {
   const gesture = useRef<Gesture | null>(null), draftToken = useRef<ReaderSelectionToken | null>(null);
   const draftSink=useRef(props.onDraft);
   useLayoutEffect(()=>{draftSink.current=props.onDraft;},[props.onDraft]);
-  const [preview,setPreview] = useState<Point[]>([]);
+  const liveRectRef = useRef<SVGRectElement>(null);
+  const livePathRef = useRef<SVGPathElement>(null);
   const generation=props.contentGeneration??0;
   const geometry=useEpubInkGeometry(paper,doc.format==="epub",index,generation);
   const projectedInk=useMemo(()=>props.annotations.map(geometry.project).filter((mark):mark is PageAnnotation=>!!mark),[props.annotations,geometry.revision,doc.format,index]);
@@ -220,10 +221,44 @@ export function ReaderPage(props: PageProps) {
   function beginSelection() {
     const token=props.selectionOwner.begin();draftToken.current=token;return token;
   }
+  function updateLivePreview(pts: Point[], activeTool?: ReaderToolMode) {
+    const rectEl = liveRectRef.current, pathEl = livePathRef.current;
+    if (pts.length <= 1) {
+      if (rectEl) rectEl.style.display = "none";
+      if (pathEl) pathEl.style.display = "none";
+      return;
+    }
+    const mode = activeTool ?? gesture.current?.tool ?? interaction;
+    if (["rectExcerpt", "ocrBox", "shapeRect", "textbox"].includes(mode)) {
+      if (pathEl) pathEl.style.display = "none";
+      if (rectEl) {
+        const box = svgRect(bounds(pts));
+        rectEl.setAttribute("x", String(box.x));
+        rectEl.setAttribute("y", String(box.y));
+        rectEl.setAttribute("width", String(box.width));
+        rectEl.setAttribute("height", String(box.height));
+        rectEl.style.display = "";
+      }
+      return;
+    }
+    if (rectEl) rectEl.style.display = "none";
+    if (pathEl) {
+      const lasso = tool === "lassoExcerpt", hl = tool === "highlighter";
+      pathEl.setAttribute("d", smoothInkPath(pts, lasso));
+      pathEl.setAttribute("fill", lasso ? "var(--selection-fill)" : "none");
+      pathEl.setAttribute("stroke", lasso ? "var(--accent)" : hl ? readerHighlight(props.color, theme) : palette(props.color).cardHeader);
+      pathEl.setAttribute("stroke-width", String(props.penWidth * (isPdf && size.w && tile ? size.w / w : 1)));
+      pathEl.setAttribute("opacity", String(hl ? 1 : opacity));
+      pathEl.setAttribute("stroke-linecap", hl ? "butt" : "round");
+      if (hl) pathEl.setAttribute("class", "ar-live-highlighter");
+      else pathEl.removeAttribute("class");
+      pathEl.style.display = "";
+    }
+  }
   function cancelSelection() {
     const token=draftToken.current;draftToken.current=null;
     if(token)props.selectionOwner.cancel(token);
-    gesture.current=null;press.current=null;setPreview([]);
+    gesture.current=null;press.current=null;updateLivePreview([]);
   }
   function pickText() {
     if (tool!=="selectText" || !paper.current) return;
@@ -263,7 +298,7 @@ export function ReaderPage(props: PageProps) {
     if(!raster && ["rectExcerpt","lassoExcerpt","ocrBox"].includes(tool)) return;
     gesture.current={id:e.pointerId,tool:action,points:[p],client:{x:e.clientX,y:e.clientY},scroll:{x:scroll?.scrollLeft||0,y:scroll?.scrollTop||0},selection};
     e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault();
-    setPreview([p]);
+    updateLivePreview([p], action);
   }
   function move(e:Pointer<HTMLDivElement>) {
     const hold=press.current;
@@ -282,11 +317,11 @@ export function ReaderPage(props: PageProps) {
         if (next.x !== last.x || next.y !== last.y) g.points.push(next);
       }
     }
-    setPreview(g.points.slice());
+    updateLivePreview(g.points, g.tool);
   }
   const life = useRef(true);
   useLayoutEffect(()=>{
-    life.current=true;gesture.current=null;press.current=null;setPreview([]);
+    life.current=true;gesture.current=null;press.current=null;updateLivePreview([]);
     return()=>{
       life.current=false;
       const token=draftToken.current;draftToken.current=null;
@@ -303,7 +338,7 @@ export function ReaderPage(props: PageProps) {
     const g=gesture.current;
     if(!g && interaction==="selectText"){ pickText(); return; }
     if(!g || g.id!==e.pointerId) return;
-    gesture.current=null; setPreview([]);
+    gesture.current=null; updateLivePreview([]);
     if(g.tool==="hand")return;
     const p=atPointer(e.clientX,e.clientY,e.currentTarget.getBoundingClientRect());
     const last=g.points[g.points.length-1],points=last.x===p.x&&last.y===p.y?g.points:[...g.points,p];let rect=bounds(points);
@@ -354,6 +389,12 @@ export function ReaderPage(props: PageProps) {
     }
     return spans.map((span,index)=><span key={index} style={textStyle(span)}>{span.text}</span>);
   }, [spans,displayToPage,size.w,size.h]);
+  const latestAnnotations = useRef(props.annotations);
+  latestAnnotations.current = props.annotations;
+  const latestExcerpts = useRef(props.excerpts);
+  latestExcerpts.current = props.excerpts;
+  const latestNotes = useRef(props.notes);
+  latestNotes.current = props.notes;
   function openExcerptContextMenu(ex: Excerpt) {
     void showNativeContextMenu([
       { kind: "item", id: "edit", label: t("打开摘录菜单", "Open Excerpt Menu") },
@@ -361,11 +402,13 @@ export function ReaderPage(props: PageProps) {
       ...(ex.linkedNodeID && props.onOpenCard ? [{ kind: "item" as const, id: "card", label: t("在脑图中定位卡片", "Locate Card in Mind Map") }] : []),
       ...(props.onDeleteExcerpt ? [{ kind: "separator" as const }, { kind: "item" as const, id: "delete", label: t("删除摘录", "Delete Excerpt") }] : []),
     ], null).then(res => {
-      if (!res.handled || !res.selectedId) return;
-      if (res.selectedId === "edit") props.onPick(ex);
-      else if (res.selectedId === "copy") void navigator.clipboard?.writeText(ex.text || ex.ocrText || "");
-      else if (res.selectedId === "card") props.onOpenCard?.(ex);
-      else if (res.selectedId === "delete") props.onDeleteExcerpt?.(ex);
+      if (!life.current || !res.handled || !res.selectedId) return;
+      const fresh = latestExcerpts.current.find(x => x.id === ex.id);
+      if (!fresh) return;
+      if (res.selectedId === "edit") props.onPick(fresh);
+      else if (res.selectedId === "copy") void navigator.clipboard?.writeText(fresh.text || fresh.ocrText || "");
+      else if (res.selectedId === "card") props.onOpenCard?.(fresh);
+      else if (res.selectedId === "delete") props.onDeleteExcerpt?.(fresh);
     });
   }
   function handlePageContextMenu(e: React.MouseEvent<HTMLDivElement>) {
@@ -389,9 +432,11 @@ export function ReaderPage(props: PageProps) {
             { kind: "item", id: "edit", label: t("编辑文本框", "Edit Textbox") },
             { kind: "item", id: "delete", label: t("删除文本框", "Delete Textbox") },
           ], null).then(res => {
-            if (!res.handled || !res.selectedId) return;
-            if (res.selectedId === "edit") props.onTextbox(a);
-            else if (res.selectedId === "delete") props.onErase(a.id);
+            if (!life.current || !res.handled || !res.selectedId) return;
+            const canonical = latestAnnotations.current.find(x => x.id === a.id);
+            if (!canonical) return;
+            if (res.selectedId === "edit") props.onTextbox(canonical);
+            else if (res.selectedId === "delete") props.onErase(canonical.id);
           });
           return;
         }
@@ -441,12 +486,14 @@ export function ReaderPage(props: PageProps) {
       { kind: "separator" },
       { kind: "item", id: "delete", label: t("删除高亮笔迹", "Delete Highlighter Stroke") },
     ], null).then(res => {
-      if (!res.handled || !res.selectedId) return;
-      if (res.selectedId === "delete") props.onErase(targetStroke.id);
+      if (!life.current || !res.handled || !res.selectedId) return;
+      const canonical = latestAnnotations.current.find(x => x.id === targetStroke.id);
+      if (!canonical) return;
+      if (res.selectedId === "delete") props.onErase(canonical.id);
       else if (res.selectedId.startsWith("color-")) {
         const idx = Number(res.selectedId.slice(6));
         if (Number.isInteger(idx) && idx >= 0 && idx < HIGHLIGHT_PALETTE.length) {
-          props.onInk({ ...targetStroke, colorIndex: idx });
+          props.onInk({ ...canonical, colorIndex: idx });
         }
       }
     });
@@ -507,18 +554,28 @@ export function ReaderPage(props: PageProps) {
           { kind: "item", id: "open", label: t("编辑页边笔记", "Edit Margin Note") },
           ...(props.onDeleteNote ? [{ kind: "separator" as const }, { kind: "item" as const, id: "delete", label: t("删除页边笔记", "Delete Margin Note") }] : []),
         ], null).then(res => {
-          if (!res.handled || !res.selectedId) return;
-          if (res.selectedId === "open") props.onEditNote(note);
-          else if (res.selectedId === "delete") props.onDeleteNote?.(note);
+          if (!life.current || !res.handled || !res.selectedId) return;
+          const fresh = latestNotes.current.find(n => n.id === note.id);
+          if (!fresh) return;
+          if (res.selectedId === "open") props.onEditNote(fresh);
+          else if (res.selectedId === "delete") props.onDeleteNote?.(fresh);
         });
       }}
       onClick={()=>props.onEditNote(note)}>✎</button>)}
     <svg className="ar-ink" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
-      {annotationsVisible && projectedInk.map(a=><g key={a.id} data-ink-id={a.id} data-ink-reference={!isEditableAnnotation(a)||undefined} opacity={isEditableAnnotation(a)?undefined:0.35}><Ink a={a} w={w} h={h} matrix={displayToPage} scale={isPdf&&size.w&&tile?size.w/w:1} theme={theme}/></g>)}
-      {preview.length>1 && (["rectExcerpt","ocrBox","shapeRect","textbox"].includes(gesture.current?.tool??interaction) ? <rect {...svgRect(bounds(preview))} className="ar-region"/>
-        : <path d={smoothInkPath(preview,tool==="lassoExcerpt")} fill={tool==="lassoExcerpt"?"var(--selection-fill)":"none"} stroke={tool==="lassoExcerpt"?"var(--accent)":tool==="highlighter"?readerHighlight(props.color,theme):palette(props.color).cardHeader}
-          strokeWidth={props.penWidth*(isPdf&&size.w&&tile?size.w/w:1)} opacity={tool==="highlighter"?1:opacity} className={tool==="highlighter"?"ar-live-highlighter":undefined} strokeLinecap={tool==="highlighter"?"butt":"round"} vectorEffect="non-scaling-stroke"/>)}
+      {annotationsVisible && projectedInk.map(a=>a.kind==="textbox"?null:<g key={a.id} data-ink-id={a.id} data-ink-reference={!isEditableAnnotation(a)||undefined} opacity={isEditableAnnotation(a)?undefined:0.35}><Ink a={a} w={w} h={h} matrix={displayToPage} scale={isPdf&&size.w&&tile?size.w/w:1} theme={theme}/></g>)}
+      <rect ref={liveRectRef} className="ar-region" style={{display:"none"}}/>
+      <path ref={livePathRef} style={{display:"none"}} vectorEffect="non-scaling-stroke"/>
     </svg>
+    {annotationsVisible && projectedInk.some(a=>a.kind==="textbox") && <div className="ar-ink-textboxes" aria-hidden="true">
+      {projectedInk.filter(a=>a.kind==="textbox").map(a=>{
+        const r=pageRect(a.rect,w,h,displayToPage);
+        const editable=isEditableAnnotation(a);
+        const pageScale=isPdf&&size.w&&tile?size.w/w:1;
+        return <div key={a.id} className="ar-ink-textbox" data-ink-id={a.id} data-ink-reference={!editable||undefined}
+          style={{...position(r),fontSize:Math.max(8,13*pageScale)+"px",color:palette(a.colorIndex).cardHeader,opacity:editable?a.opacity:0.35}}>{a.textContent}</div>;
+      })}
+    </div>}
   </div>;
 }
 function svgRect(r:CodableRect) { return {x:r.x*1000,y:r.y*1000,width:r.width*1000,height:r.height*1000}; }

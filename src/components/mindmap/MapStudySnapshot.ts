@@ -55,7 +55,7 @@ export function useStudyMapSnapshot(owner:Owner){
       if(target.sheetID!==sheetID||(req.args.sheetID&&req.args.sheetID!==sheetID)||(req.args.recordID&&req.args.recordID!==target.recordID))
         throw new Error("The requested panel target no longer matches the active worksheet");
       const {recordID,topicIDs}=target;
-      const query=()=>host.querySelector<HTMLElement>('[data-map-study-scene="'+scene+'"]');
+      const query=()=>host.querySelector<HTMLElement>('[data-map-study-scene="'+scene+'"]')??document.querySelector<HTMLElement>('[data-map-study-scene="'+scene+'"]');
       const button=()=>host.querySelector<HTMLButtonElement>('[data-outline-open="'+scene+'"]');
       const rows=()=>[...host.querySelectorAll<HTMLElement>(".mm-outline [role=treeitem][data-topic-id]")].filter(row=>row.dataset.sheetId===sheetID);
       const rowFor=(id:string)=>rows().find(row=>row.dataset.topicId===id);

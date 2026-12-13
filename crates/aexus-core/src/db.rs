@@ -51,6 +51,7 @@ mod review_sync;
 pub mod review_deck;
 pub mod study_layout;
 mod review_mutations;
+pub use review_mutations::LibraryReviewSummary;
 mod review_card_edit;
 pub use review_card_edit::ReviewBatch;
 mod rich_cards;
@@ -120,12 +121,24 @@ impl AexusDatabase {
     }
 
     pub fn list_review_logs(&self, study_set_id: Option<&str>) -> Result<Vec<ReviewLog>> {
+        self.list_review_logs_since(study_set_id, None)
+    }
+
+    pub fn list_review_logs_since(
+        &self,
+        study_set_id: Option<&str>,
+        since_ms: Option<f64>,
+    ) -> Result<Vec<ReviewLog>> {
         self.with_conn(|conn| {
-            if let Some(study) = study_set_id {
-                query_payloads(conn, "SELECT payload_json FROM review_logs WHERE study_set_id=?1 ORDER BY reviewed_at DESC", [study])
-            } else {
-                query_payloads(conn, "SELECT payload_json FROM review_logs ORDER BY reviewed_at DESC", [])
-            }
+            filtered_payloads(
+                conn,
+                "SELECT payload_json FROM review_logs WHERE 1=1",
+                &[
+                    ("study_set_id = ?", optional(&study_set_id)),
+                    ("reviewed_at >= ?", optional(&since_ms)),
+                ],
+                " ORDER BY reviewed_at DESC",
+            )
         })
     }
 

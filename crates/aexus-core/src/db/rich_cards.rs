@@ -59,34 +59,101 @@ fn synchronize(conn:&Connection,study:&StudySet,topic:&Topic,cards:&[Flashcard])
     let mode=if cloze{FlashcardQuestionMode::Cloze}else if !comments.is_empty()&&!body.is_empty(){FlashcardQuestionMode::ExcerptToComment}else{FlashcardQuestionMode::TitleToContent};
     let plain_title=review_sync::preview(title,false);
     let plain_body=review_sync::preview(&body,false);
-    let mut card=cards.first().cloned().unwrap_or_else(||Flashcard::new(&study.id,&study.title,"","",""));
-    if cards.is_empty(){card.source_excerpt_id=excerpt_id.map(str::to_owned);}
-    if card.source_node_id.as_deref().is_some_and(|old|old!=topic.id.as_str()){
-        conn.execute("INSERT OR IGNORE INTO card_link_origins(card_id,study_set_id,original_node_id) VALUES(?,?,?)",
-            params![card.id,study.id,card.source_node_id])?;
-    }
-    card.source_node_id=Some(topic.id.clone());
-    if card.is_question_manually_edited!=Some(true){
-        card.question_mode=mode;
-        let masked_title=review_sync::preview(title,true);
-        card.front_title=if masked_title.is_empty(){"重点卡片".into()}else{masked_title.clone()};
-        card.front_prompt=match mode{
-            FlashcardQuestionMode::Cloze=>join(&masked_title,&review_sync::preview(&body,true),"\n"),
-            FlashcardQuestionMode::ExcerptToComment=>plain_body.clone(),
-            _ if plain_title.is_empty()=>plain_body.clone(),_=>plain_title.clone(),
-        };
-        if cloze&&card.front_prompt.is_empty(){card.front_prompt="重点卡片".into();}
-        card.cloze_markup=if cloze{join(title,&body,"\n")}else{String::new()};
-    }
+    let split_peers: Vec<&Flashcard> = cards.iter().filter(|c| super::review_deck::is_split_cloze_id(&c.id)).collect();
+    let ordinary_cards: Vec<&Flashcard> = cards.iter().filter(|c| !super::review_deck::is_split_cloze_id(&c.id)).collect();
     let back=join(&plain_body,&review_sync::preview(&comments,false),"\n\n");
-    card.back_content=if back.is_empty(){plain_title}else{back};
-    card.image_path=field("imagePath").and_then(Value::as_str).map(str::to_owned);
-    card.tags=topic.labels.clone();
-    card.color_index=topic.color_index().or_else(||field("colorIndex").and_then(Value::as_i64).and_then(|v|i32::try_from(v).ok())).unwrap_or(0);
-    card.document_id=topic.document_id().or_else(||field("documentID").and_then(Value::as_str)).map(str::to_owned);
-    card.page_index=topic.page_index().or_else(||field("pageIndex").and_then(Value::as_i64).and_then(|v|i32::try_from(v).ok()));
-    card.highlight_rect=field("highlightRect").filter(|v|!v.is_null()).map(|v|serde_json::from_value(v.clone())).transpose()?;
-    write_card(conn,&card)
+    let resolved_back=if back.is_empty(){plain_title.clone()}else{back};
+    let image_path=field("imagePath").and_then(Value::as_str).map(str::to_owned);
+    let color_index=topic.color_index().or_else(||field("colorIndex").and_then(Value::as_i64).and_then(|v|i32::try_from(v).ok())).unwrap_or(0);
+    let document_id=topic.document_id().or_else(||field("documentID").and_then(Value::as_str)).map(str::to_owned);
+    let page_index=topic.page_index().or_else(||field("pageIndex").and_then(Value::as_i64).and_then(|v|i32::try_from(v).ok()));
+    let highlight_rect=field("highlightRect").filter(|v|!v.is_null()).map(|v|serde_json::from_value(v.clone())).transpose()?;
+    if !split_peers.is_empty() {
+        let combined_markup = if cloze { join(title, &body, "\n") } else { String::new() };
+        let masked_title = review_sync::preview(title, true);
+        let base_title = if masked_title.is_empty() { "重点卡片".into() } else { masked_title };
+        let mut by_deck: std::collections::BTreeMap<&str, Vec<&Flashcard>> = std::collections::BTreeMap::new();
+        for old in &split_peers {
+            by_deck.entry(old.deck_name.as_str()).or_default().push(*old);
+        }
+        for deck_peers in by_deck.values() {
+            let assignments = super::review_deck::split_assignments(deck_peers, &combined_markup);
+            for old in deck_peers {
+                let mut card = (*old).clone();
+                if card.source_node_id.as_deref().is_some_and(|prev| prev != topic.id.as_str()) {
+                    conn.execute("INSERT OR IGNORE INTO card_link_origins(card_id,study_set_id,original_node_id) VALUES(?,?,?)",
+                        params![card.id, study.id, card.source_node_id])?;
+                }
+                card.source_node_id = Some(topic.id.clone());
+                if card.is_question_manually_edited != Some(true) {
+                    if let Some(&(group, pos, total)) = assignments.get(&card.id) {
+                        card.question_mode = FlashcardQuestionMode::Cloze;
+                        card.front_title = format!("{base_title} ({pos}/{total})");
+                        card.cloze_markup = super::review_deck::isolate_cloze_markup(&combined_markup, group);
+                        card.front_prompt = super::review_deck::masked_cloze_text(&card.cloze_markup);
+                    }
+                }
+                if card.is_answer_manually_edited != Some(true) {
+                    card.back_content = resolved_back.clone();
+                }
+                card.image_path = image_path.clone();
+                card.tags = topic.labels.clone();
+                card.color_index = color_index;
+                card.document_id = document_id.clone();
+                card.page_index = page_index;
+                card.highlight_rect = highlight_rect.clone();
+                if card != **old {
+                    write_card(conn, &card)?;
+                }
+            }
+        }
+        if ordinary_cards.is_empty() {
+            return Ok(());
+        }
+    }
+    let targets: Vec<Option<&Flashcard>> = if ordinary_cards.is_empty() {
+        vec![None]
+    } else {
+        ordinary_cards.into_iter().map(Some).collect()
+    };
+    for existing in targets {
+        let mut card = existing.cloned().unwrap_or_else(|| Flashcard::new(&study.id, &study.title, "", "", ""));
+        if existing.is_none() { card.source_excerpt_id = excerpt_id.map(str::to_owned); }
+        if card.source_node_id.as_deref().is_some_and(|old| old != topic.id.as_str()) {
+            conn.execute("INSERT OR IGNORE INTO card_link_origins(card_id,study_set_id,original_node_id) VALUES(?,?,?)",
+                params![card.id, study.id, card.source_node_id])?;
+        }
+        card.source_node_id = Some(topic.id.clone());
+        if card.is_question_manually_edited != Some(true) {
+            card.question_mode = mode;
+            let masked_title = review_sync::preview(title, true);
+            card.front_title = if masked_title.is_empty() { "重点卡片".into() } else { masked_title.clone() };
+            if cloze {
+                card.cloze_markup = join(title, &body, "\n");
+                card.front_prompt = review_sync::preview(&card.cloze_markup, true);
+            } else {
+                card.cloze_markup.clear();
+                card.front_prompt = if mode == FlashcardQuestionMode::ExcerptToComment || masked_title.is_empty() {
+                    plain_body.clone()
+                } else {
+                    masked_title
+                };
+            }
+        }
+        if card.is_answer_manually_edited != Some(true) {
+            card.back_content = resolved_back.clone();
+        }
+        card.image_path = image_path.clone();
+        card.tags = topic.labels.clone();
+        card.color_index = color_index;
+        card.document_id = document_id.clone();
+        card.page_index = page_index;
+        card.highlight_rect = highlight_rect.clone();
+        if existing.is_none_or(|old| *old != card) {
+            write_card(conn, &card)?;
+        }
+    }
+    Ok(())
 }
 
 impl AexusDatabase{
@@ -101,7 +168,7 @@ impl AexusDatabase{
                     conn.execute("DELETE FROM review_undo WHERE card_id=?",[&card.id])?;
                     conn.execute("DELETE FROM card_link_origins WHERE study_set_id=? AND card_id=?",params![study.id,card.id])?;
                     conn.execute("DELETE FROM native_geometry WHERE table_name='flashcards' AND row_id=?",[&card.id])?;
-                    conn.execute("DELETE FROM aexus_fts WHERE entity_kind='flashcard' AND entity_id=?",[&card.id])?;
+                    crate::db::rows::clear_card(conn, &card.id)?;
                     conn.execute("DELETE FROM flashcards WHERE study_set_id=? AND id=?",params![study.id,card.id])?;
                 }
             }
@@ -121,8 +188,8 @@ impl AexusDatabase{
         image::load_from_memory_with_format(&bytes,image::ImageFormat::Png).context("PNG 图像解码失败")?;
         let path=self.with_transaction(|conn|{
             checked_node(conn,study_set_id,node_id,expected_revision)?;
-            let root=self.storage_root().canonicalize()?;
-            let media=self.media_dir().canonicalize()?;
+            let root=crate::portable_path::canonicalize_portable(&self.storage_root())?;
+            let media=crate::portable_path::canonicalize_portable(&self.media_dir())?;
             ensure!(media.parent()==Some(root.as_path()) && media.is_dir(),"媒体目录不属于当前资料库");
             let mut staged=tempfile::Builder::new().prefix("comment_img_").suffix(".png").rand_bytes(20).tempfile_in(media)?;
             staged.write_all(&bytes)?;staged.as_file().sync_all()?;

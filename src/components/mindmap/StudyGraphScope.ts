@@ -1,6 +1,6 @@
 import type { Sheet, Topic, Workbook } from "../../types/aexus";
 import { childMapOwnerKey, childSheetPlan } from "./MapChildSheet";
-import { entries, newTopic } from "./workbookEditing";
+import { entries, newTopic, reconcileTaskRollups } from "./workbookEditing";
 
 const ownerField="aexus.margin.childMapID", detailsField="aexus.margin.nodeDetails";
 export interface StudyGraphPlan {workbook:Workbook;sheetId:string;ids:string[]}
@@ -99,6 +99,7 @@ export function restoreStudyBranch(book:Workbook,relation:GraphOwner):StudyGraph
   if(d)target.extras[detailsField]={...d,hasChildMindMap:false};
   target.collapsed=false;
   target.children.push(...(keep?[copy.root]:copy.root.children),...copy.floating);
+  reconcileTaskRollups(restored);
 
   const movedID=(value:string)=>!keep&&value===copy.root.id?target.id:value;
   for(const key of ["relationships","boundaries","summaries"] as const){

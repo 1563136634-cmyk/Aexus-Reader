@@ -15,6 +15,14 @@ pub struct IndexedReaderPage {
 
 impl AexusDatabase {
     pub fn get_document_search_index(&self, document_id: &str) -> Result<Vec<IndexedReaderPage>> {
+        self.get_document_search_index_filtered(document_id, false)
+    }
+
+    pub fn get_document_search_index_filtered(
+        &self,
+        document_id: &str,
+        ocr_only: bool,
+    ) -> Result<Vec<IndexedReaderPage>> {
         self.with_conn(|conn| {
             let snapshot = conn.transaction()?;
             single_payload::<AexusDocument>(
@@ -23,7 +31,20 @@ impl AexusDatabase {
                 document_id,
             )?
             .context("document not found")?;
-            let pages = {
+            let pages = if ocr_only {
+                let mut statement = snapshot.prepare_cached(
+                    "SELECT page_index, ocr_text FROM document_pages
+                     WHERE document_id=?1 AND page_index>=0 AND ocr_text<>'' ORDER BY page_index",
+                )?;
+                let rows = statement.query_map([document_id], |row| {
+                    Ok(IndexedReaderPage {
+                        page_index: row.get(0)?,
+                        raw_text: String::new(),
+                        ocr_text: row.get(1)?,
+                    })
+                })?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            } else {
                 let mut statement = snapshot.prepare_cached(
                     "SELECT page_index, raw_text, ocr_text FROM document_pages
                      WHERE document_id=?1 AND page_index>=0 ORDER BY page_index",

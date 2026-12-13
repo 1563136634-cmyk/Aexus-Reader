@@ -1,4 +1,5 @@
 import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { graphBranchExportSheet } from "./GraphNodeActionPlans";
 import { entries } from "./workbookEditing";
 import { api } from "../../api/tauri";
 import { useText } from "../../store/i18n";
@@ -119,22 +120,7 @@ export const LiveCodeSplit = forwardRef<LiveCodeHandle, Props>(function LiveCode
   function branchSheet(base: Sheet): Sheet | null {
     const targetId = props.selectedTopicId;
     if (!targetId || targetId === base.root.id) return null;
-    const found = entries(base).find(row => row.topic.id === targetId)?.topic;
-    if (!found) return null;
-    const cloned = structuredClone(found);
-    cloned.position = null;
-    const branchIds = new Set<string>();
-    const visit = (node: typeof cloned) => { branchIds.add(node.id); for (const c of node.children) visit(c); };
-    visit(cloned);
-    return {
-      ...base,
-      title: cloned.title || base.title,
-      root: cloned,
-      floating: [],
-      relationships: base.relationships.filter(r => branchIds.has(r.source) && branchIds.has(r.target)),
-      boundaries: base.boundaries.filter(b => b.topics.some(id => branchIds.has(id))),
-      summaries: base.summaries.filter(s => s.topics.some(id => branchIds.has(id))),
-    };
+    try { return graphBranchExportSheet(base, targetId); } catch { return null; }
   }
   async function encode(format: "svg" | "xmind", workbook: Workbook, sheetId: string) {
     return api.encodeMindmapFile(workbook, sheetId, format, false);
@@ -245,6 +231,11 @@ export const LiveCodeSplit = forwardRef<LiveCodeHandle, Props>(function LiveCode
     if (parent > 0) setFraction(Math.max(Math.min(48, 28000 / parent), Math.min(65, width * 100 / parent)));
   };
   const extension = readSource().language === "markdown" ? "md" : "mmd";
+  async function saveRawDraft() {
+    const source = readSource();
+    const ext = source.language === "markdown" ? "md" : "mmd";
+    return saveOutput(sheet.title, ext, async () => source.text);
+  }
   async function saveCode() {
     const source = readSource();
     const ext = source.language === "markdown" ? "md" : "mmd";
@@ -298,7 +289,7 @@ export const LiveCodeSplit = forwardRef<LiveCodeHandle, Props>(function LiveCode
           })}
           {conflict && <><button onClick={() => action(() => flush(true))}>{t("使用代码草稿", "Keep code draft")}</button><button onClick={() => action(() => discardTextDraft(true))}>{t("使用当前画布", "Use current canvas")}</button></>}
           {!conflict && status === "error" && hasDraft && <>
-            <button onClick={() => action(saveCode)}>{t("另存完整草稿…","Save entire draft…")}</button>
+            <button onClick={() => action(saveRawDraft)}>{t("另存完整草稿…","Save entire draft…")}</button>
             <button onClick={() => action(() => discardTextDraft(true))}>{t("放弃草稿并还原画布代码","Discard draft and restore canvas code")}</button>
           </>}
           {!conflict && <button onClick={() => action(retry)}>{t("重新同步", "Retry sync")}</button>}
@@ -326,9 +317,15 @@ export const LiveCodeSplit = forwardRef<LiveCodeHandle, Props>(function LiveCode
         {menu === "export" && <div className="lc-menu lc-right lc-up lc-export-menu">
           <span className="lc-menu-heading">{t("导出范围", "Export scope")}</span>
           <div className="lc-menu-row" role="group" aria-label={t("导出范围", "Export scope")}>
-            <button type="button" aria-pressed={exportScope === "sheet"} onClick={() => setExportScope("sheet")}>{t("当前画布", "Sheet")}</button>
-            <button type="button" disabled={!props.selectedTopicId || props.selectedTopicId === sheet.root.id} aria-pressed={exportScope === "branch"} onClick={() => setExportScope("branch")}>{t("选中分支", "Branch")}</button>
-            <button type="button" aria-pressed={exportScope === "workbook"} onClick={() => setExportScope("workbook")}>{t("全部工作表", "All sheets")}</button>
+            {(() => {
+              const canBranch = Boolean(props.selectedTopicId && props.selectedTopicId !== sheet.root.id);
+              const effectiveScope = exportScope === "branch" && !canBranch ? "sheet" : exportScope;
+              return <>
+                <button type="button" aria-pressed={effectiveScope === "sheet"} onClick={() => setExportScope("sheet")}>{t("当前画布", "Sheet")}</button>
+                <button type="button" disabled={!canBranch} aria-pressed={effectiveScope === "branch"} onClick={() => setExportScope("branch")}>{t("选中分支", "Branch")}</button>
+                <button type="button" aria-pressed={effectiveScope === "workbook"} onClick={() => setExportScope("workbook")}>{t("全部工作表", "All sheets")}</button>
+              </>;
+            })()}
           </div>
           <span className="lc-menu-heading">{t("PNG 清晰度与背景", "PNG clarity & background")}</span>
           <div className="lc-menu-row" role="group" aria-label={t("PNG 清晰度", "PNG scale")}>
@@ -350,11 +347,12 @@ export const LiveCodeSplit = forwardRef<LiveCodeHandle, Props>(function LiveCode
     <div role="separator" aria-orientation="vertical" tabIndex={0} aria-label={t("调整代码栏宽度", "Resize code panel")}
       aria-valuenow={Math.round(fraction)} className="lc-divider" onDoubleClick={() => setFraction(42)}
       onPointerDown={e => {
+        if (e.button !== 0) return;
         const self = panel.current; if (!self?.parentElement) return;
         e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId);
         drag.current = {x:e.clientX, width:self.getBoundingClientRect().width, parent:self.parentElement.getBoundingClientRect().width};
       }} onPointerMove={e => {if (drag.current) resize(drag.current.width + e.clientX - drag.current.x, drag.current.parent);}}
-      onLostPointerCapture={() => {drag.current = null;}} onKeyDown={e => {
+      onPointerUp={() => {drag.current = null;}} onPointerCancel={() => {drag.current = null;}} onLostPointerCapture={() => {drag.current = null;}} onKeyDown={e => {
         if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
         const self = panel.current; if (!self?.parentElement) return;
         e.preventDefault(); e.stopPropagation();

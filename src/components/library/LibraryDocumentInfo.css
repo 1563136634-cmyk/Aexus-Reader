@@ -30,15 +30,15 @@
 .al-dialog .al-document-info-text p { margin: 0; color: var(--secondary-text); font-size: 11px; line-height: 14px; overflow-wrap: anywhere; user-select: text; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .al-dialog .al-document-info-warning p { color: var(--status-warning); white-space: pre-wrap; -webkit-line-clamp: 3; }
 .al-document-info-linked { gap: 6px; }
-.al-document-info .al-document-info-linked button { display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 100%; height: 24px; padding: 0 8px; color: var(--accent); background: var(--sidebar-selection); font-size: 11.5px; font-weight: 500; }
-.al-document-info-linked button svg { flex: none; }
+.al-document-info .al-document-info-linked button { display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 100%; height: 24px; padding: 0 8px; color: var(--primary-text); background: var(--sidebar-selection); font-size: 11.5px; font-weight: 500; }
+.al-document-info-linked button svg { flex: none; color: var(--accent); }
 .al-document-info-linked button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .al-dialog .al-document-info footer { display: flex; align-items: center; flex-wrap: nowrap; justify-content: space-between; gap: 10px; padding: 0; }
 .al-dialog .al-document-info footer button.al-document-info-reveal { display: inline-flex; align-items: center; justify-content: flex-start; gap: 5px; min-width: 0; min-height: 28px; padding: 0; border: 0; background: transparent; color: var(--secondary-text); font-size: 12px; font-weight: 400; white-space: normal; }
 .al-document-info-reveal svg { flex: none; }
 .al-document-info .al-document-info-tags button:enabled:hover { background: var(--subtle-surface); }
 .al-document-info .al-document-info-linked button:enabled:hover { background: var(--sidebar-selection); }
-.al-dialog .al-document-info .al-error { margin: 0; color: var(--status-danger); font-size: 11px; overflow-wrap: anywhere; }
+.al-dialog .al-document-info .al-error { margin: 0; color: var(--danger-text); font-size: 11px; overflow-wrap: anywhere; }
 @media (max-width: 420px) {
   .al-document-info-top { flex-direction: column; }
   .al-document-info-cover { flex: none; }

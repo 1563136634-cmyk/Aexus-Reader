@@ -79,7 +79,7 @@ fn sidecar(db: &AexusDatabase) -> Result<PathBuf> {
         db.db_path != Path::new(":memory:"),
         "in-memory libraries cannot configure background backup"
     );
-    let db_path = fs::canonicalize(&db.db_path)?;
+    let db_path = crate::portable_path::canonicalize_portable(&db.db_path)?;
     let mut name = std::ffi::OsString::from(".");
     name.push(db_path.file_name().context("database has no filename")?);
     name.push(".backup-schedule.json");
@@ -166,7 +166,7 @@ fn target(path: &Path) -> Result<PathBuf> {
         "select an absolute local backup directory"
     );
     if path.exists() {
-        return Ok(fs::canonicalize(path)?);
+        return Ok(crate::portable_path::canonicalize_portable(path)?);
     }
     let name = path.file_name().context("invalid backup directory")?;
     Ok(target(path.parent().context("invalid backup directory")?)?.join(name))
@@ -175,7 +175,7 @@ fn validate_folder(db: &AexusDatabase, path: &Path) -> Result<PathBuf> {
     let directory = target(path)?;
     for managed in [db.managed_documents_dir(), db.media_dir()] {
         let managed = if managed.exists() {
-            fs::canonicalize(managed)?
+            crate::portable_path::canonicalize_portable(&managed)?
         } else {
             managed
         };

@@ -64,6 +64,12 @@ fn apply_patch(before: &Flashcard, mut payload: Value, changes: &Fields) -> Resu
             card.is_question_manually_edited = Some(true);
         }
     }
+    if changes.contains_key("backContent")
+        && normalized(&card.back_content) != normalized(&before.back_content)
+        && review_deck::is_split_cloze_id(&before.id)
+    {
+        card.is_answer_manually_edited = Some(true);
+    }
     Ok(card)
 }
 
@@ -76,7 +82,7 @@ fn check_removal(conn: &Connection, id: &str, expected: &Fields) -> Result<()> {
 pub(super) fn remove_card(conn: &Connection, id: &str) -> Result<()> {
     conn.execute("DELETE FROM review_undo WHERE card_id=?1", [id])?;
     conn.execute("DELETE FROM flashcards WHERE id=?1", [id])?;
-    conn.execute("DELETE FROM aexus_fts WHERE entity_kind='flashcard' AND entity_id=?1", [id])?;
+    crate::db::rows::clear_card(conn, id)?;
     Ok(())
 }
 
@@ -110,8 +116,9 @@ impl AexusDatabase {
                     }
                     let selected = serde_json::to_string(&cards.iter().map(|(id,_)| id).collect::<Vec<_>>())?;
                     conn.execute("DELETE FROM flashcards WHERE id IN (SELECT value FROM json_each(?1))", [&selected])?;
-                    conn.execute("DELETE FROM aexus_fts WHERE entity_kind='flashcard'
-                                  AND entity_id IN (SELECT value FROM json_each(?1))", [&selected])?;
+                    for (id, _) in cards {
+                        crate::db::rows::clear_card(conn, id)?;
+                    }
                     selected
                 }
             };
@@ -131,9 +138,15 @@ impl AexusDatabase {
             if QUESTION.iter().any(|key| changes.contains_key(*key)) {
                 ensure!(QUESTION.iter().all(|key| expected.contains_key(*key)), "编辑题面需要完整的题面原值");
             }
-            let updated = apply_patch(&current, payload, changes)?;
+            let mut updated = apply_patch(&current, payload, changes)?;
             if current != updated {
-                origin::sync(conn, &current, &updated)?;
+                let back_propagated = origin::sync(conn, &current, &updated)?;
+                if changes.contains_key("backContent")
+                    && normalized(&updated.back_content) != normalized(&current.back_content)
+                    && !back_propagated
+                {
+                    updated.is_answer_manually_edited = Some(true);
+                }
                 write_card(conn, &updated)?;
                 conn.execute("DELETE FROM review_undo WHERE card_id=?1", [id])?;
             }

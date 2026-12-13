@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { Check, Network, X } from "lucide-react";
 import { StudyCardGlyph } from "../study/StudyCardGlyph";
 import { LibraryGlyph } from "../library/LibraryGlyph";
@@ -27,10 +29,11 @@ import { saveStudyAs } from "../../api/studyExport";
 import { menuExportFormat, ReviewExportConfiguration, type ReviewExportFormat } from "./ReviewExportConfiguration";
 import { ReviewDeckActions, type DeckAction, type ReviewChange } from "./ReviewDeckActions";
 import { hasInputFocus } from "../../store/desktopCommands";
+import { hasPrimaryModifier } from "../common/ShortcutCatalog";
 import { ReviewSource, type Perspective } from "./ReviewSource";
 import { openReviewMapNode, openReviewSource, reviewSourcePage } from "./reviewSourceNavigation";
 import { createReviewResources, type ReviewBranch } from "./reviewSourceContext";
-import { drawerNames, reviewDeckTotals, filterReviewCards, initialOptions, latestRatings, sortNames, studyQueue, type Order, type QueuedReview, type ReviewOptions, type ReviewTab } from "./ReviewQueueState";
+import { deckDisplayLabel, deckFilterFromName, deckFilterMatches, deckNameFromFilter, drawerNames, reviewDeckTotals, filterReviewCards, initialOptions, latestRatings, sortNames, studyQueue, type Order, type QueuedReview, type ReviewOptions, type ReviewTab } from "./ReviewQueueState";
 import { ReviewWorkbench, ReviewQueueFilters, tabLabel } from "./ReviewWorkbench";
 import { useReviewReload, type ReviewRead } from "./useReviewReload";
 import { languageKey, rateFor, reviewSpeechLanguages, reviewSpeechRates, speedKey, useReviewSpeech } from "./ReviewSpeech";
@@ -96,9 +99,75 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
   const [pane, setPane] = useState<Pane>(null);
   const [opt,setOptions]=useState<ReviewOptions>(()=>({...initialOptions,tab:initialTab??initialOptions.tab,deckName:initialDeckName??""}));
   const [logs,setLogs]=useState<ReviewLog[]>([]);
+  const [logsLoaded,setLogsLoaded]=useState<"none"|"today"|"full">("none");
+  const [logsError,setLogsError]=useState("");
+  const [logsRetry,setLogsRetry]=useState(0);
   const [stamp,setStamp]=useState(0), [editRevision,bumpEditRevision]=useState(0);
   const resourceRevision=stamp+editRevision;
   const hasSnapshot=useRef(false);
+  const formDirty=useRef(false);
+  const [hasUnsavedForm,setHasUnsavedForm]=useState(false);
+  const confirmingClose=useRef(false);
+  const confirmingAction=useRef(false);
+  const cramTurnRef=useRef<string|null>(null);
+  const setFormDirty=useCallback((dirty:boolean)=>{
+    formDirty.current=dirty;
+    setHasUnsavedForm(dirty);
+    useAexusStore.getState().setReviewUnsaved(dirty);
+  },[]);
+  useEffect(()=>()=>{useAexusStore.getState().setReviewUnsaved(false);},[]);
+  const confirmPrompt=useCallback(async(title:string,message:string,okLabel:string,kind:"warning"|"info"="warning")=>{
+    if(isTauri()) return confirmDialog(message,{title,kind,okLabel,cancelLabel:t("取消","Cancel")});
+    return window.confirm(message);
+  },[t]);
+  useEffect(()=>{
+    const { headlessHost } = useAexusStore.getState();
+    if(!isTauri() || headlessHost) return;
+    let active=true, detach:(()=>void)|undefined;
+    void getCurrentWindow().onCloseRequested(async event=>{
+      if(!active || !formDirty.current) return;
+      event.preventDefault();
+      if(confirmingClose.current) return;
+      confirmingClose.current=true;
+      try {
+        const ok=await confirmPrompt(t("放弃未保存的修改","Discard unsaved changes"),
+          t("当前复习卡片表单有尚未保存的内容，关闭窗口将会丢失这些编辑。确定放弃并关闭吗？","You have unsaved edits in the review form. Closing the window will discard them. Discard and close?"),
+          t("放弃并关闭","Discard & Close"));
+        if(ok && active){
+          setFormDirty(false);
+          await getCurrentWindow().close();
+        }
+      } finally { confirmingClose.current=false; }
+    }).then(fn=>{ if(active) detach=fn; else fn(); }).catch(()=>{});
+    return()=>{ active=false; detach?.(); };
+  },[confirmPrompt,t]);
+  const leaveToLibrary=useCallback(()=>{
+    if(inFlight.current||confirmingClose.current)return;
+    if(formDirty.current){
+      confirmingClose.current=true;
+      void confirmPrompt(t("放弃未保存的修改","Discard unsaved changes"),
+        t("当前表单有尚未保存的内容，离开复习将会丢失这些编辑。确定放弃吗？","This form has unsaved edits that will be lost if you leave Review. Discard changes?"),
+        t("放弃","Discard"))
+        .then(ok=>{if(ok&&alive.current){setFormDirty(false);setRoute({kind:"library",section:"review"});}})
+        .finally(()=>{confirmingClose.current=false;});
+      return;
+    }
+    setRoute({kind:"library",section:"review"});
+  },[confirmPrompt,setRoute,t]);
+  const closePane=useCallback(()=>{
+    if(inFlight.current||confirmingClose.current)return;
+    if((pane==="edit"||pane==="newCard"||pane==="rename")&&formDirty.current){
+      confirmingClose.current=true;
+      void confirmPrompt(t("放弃未保存的修改","Discard unsaved changes"),
+        t("当前表单有尚未保存的内容，关闭将会丢失这些编辑。确定放弃吗？","This form has unsaved edits that will be lost if closed. Discard changes?"),
+        t("放弃","Discard"))
+        .then(ok=>{if(ok&&alive.current){setFormDirty(false);setPane(null);}})
+        .finally(()=>{confirmingClose.current=false;});
+      return;
+    }
+    setFormDirty(false);
+    setPane(null);
+  },[pane,confirmPrompt,setFormDirty,t]);
   const [incorrect,setIncorrect]=useState<Set<string>>(()=>new Set());
   const patch=(values:Partial<ReviewOptions>)=>setOptions(previous=>({...previous,...values}));
   const {search,starredOnly:stars,tag,sort}=opt;
@@ -188,12 +257,26 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
     const resolve=()=>reviewRoot.current?.querySelector<HTMLElement>(selector)??null;
     return pane==="filter"?{resolve}:{resolve,edge:"bottom"};
   },[pane,editedCardID,opt.tab]);
-  const currentIndex = card ? reviewed + selectedIndex + 1 : reviewed;
-  const completed = !card && !!all && (reviewed > 0 || filtered.length > 0);
-  const completedCount = Math.max(reviewed, filtered.length);
-  const missed = !card ? filtered.filter(c=>incorrect.has(c.id)).length : 0;
-  const emptyFilter = !filtered.length && !!(activeFilterCount || search.trim()) && scoped.some(c=>!opt.deckName || c.deckName===opt.deckName);
-  const recall = useMemo(()=>completed && reviewed ? averageRecall(opt.deckName ? scoped.filter(c=>c.deckName===opt.deckName) : scoped,asOf) : 0,
+  const activeCramDoneCount = useMemo(() => cram ? filtered.filter(c => doneIDs.has(c.id)).length : 0, [cram, filtered, doneIDs]);
+  const sessionCompleted = cram ? activeCramDoneCount : reviewed;
+  const currentIndex = card ? sessionCompleted + selectedIndex + 1 : sessionCompleted;
+  const sessionTotal = sessionCompleted + left.length;
+  const nonDuePool = useMemo(
+    () => card ? [] : (opt.dueOnly ? filterReviewCards(scoped, { ...opt, dueOnly: false }, mode, asOf, seed, ratings, documentTitles) : filtered),
+    [card, opt, scoped, mode, asOf, seed, ratings, documentTitles, filtered]
+  );
+  const missed = useMemo(() => (card ? 0 : nonDuePool.filter(c => incorrect.has(c.id)).length), [card, nonDuePool, incorrect]);
+  const hasDeckCards = useMemo(() => scoped.some(c => deckFilterMatches(opt.deckName, c.deckName)), [scoped, opt.deckName]);
+  const hasNonDueFilters = opt.rating !== 0 || stars || !!tag || !!opt.documentID || opt.colorIndex >= 0 || !!mode || !!search.trim();
+  const completedDueSession = !filtered.length && reviewed > 0 && opt.dueOnly && nonDuePool.length > 0;
+  const emptyFilter = !filtered.length && !completedDueSession && (hasNonDueFilters || (opt.dueOnly && reviewed === 0)) && hasDeckCards;
+  const completed = !card && !!all && !emptyFilter && (filtered.length > 0 || completedDueSession);
+  const completedTitleCount = cram && reviewed === 0 && activeCramDoneCount > 0
+    ? t("本轮演练已跳过全部卡片", "All cards skipped")
+    : reviewed > 0
+      ? t("已完成 ", "Completed ") + reviewed + " / " + reviewed
+      : t("今日暂无待复习卡片", "No cards due today");
+  const recall = useMemo(()=>completed && reviewed ? averageRecall(opt.deckName ? scoped.filter(c=>deckFilterMatches(opt.deckName,c.deckName)) : scoped,asOf) : 0,
     [completed,reviewed,scoped,opt.deckName,asOf]);
   const tokens = useMemo(() => card ? cardClozes(card) : [],[card]);
   const plainFront = tokens.map(token => token.text).join("").trim();
@@ -231,6 +314,7 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
   function flipCard() {
     if (!card || inFlight.current) return;
     speech.stop();
+    cramTurnRef.current = null;
     if (flipped) { setRevealedImage(null); setAddingNote(false); }
     setReveal({ id:card.id, group:activeGroup, ids:flipped ? [] : blanks.map(p=>p.index), back:!flipped, flip:true });
   }
@@ -255,12 +339,15 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
     reveal: () => { if (card) setReveal({id:card.id, group:activeGroup, ids:targets.map(p=>p.index), back:true}); },
   });
   useLayoutEffect(() => {
+    cramTurnRef.current = null;
+  }, [card?.id, flipped]);
+  useLayoutEffect(() => {
     presented.current = Date.now();
     setRevealedImage(null);
     setAddingNote(false);
     setReveal(old => old && old.id !== card?.id ? null : old);
   }, [card?.id]);
-  useEffect(() => { if (!speechStage) setScratchOpen(false); }, [speechStage]);
+  useEffect(() => { if (!speechStage || !card) setScratchOpen(false); }, [speechStage, card]);
   const resources=useMemo(()=>createReviewResources(card?.studySetID ?? ""),[card?.studySetID,dbPath,resourceRevision]);
   const sourceImage=useResource(useMemo(()=>{
     const id=card?.sourceExcerptID;
@@ -276,25 +363,42 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
     sourceComments?.data?.map(c=>c.content) ?? []) : "",[flipped,rawAnswer,hideFront,prompt,hasCloze,plainFront,sourceComments]);
   useEffect(() => { if (resourceRevision) void speech.refresh(); }, [resourceRevision]);
   useEffect(() => { if (pane === "speech") void speech.refresh(); }, [pane]);
+  const advanceNextId = () => {
+    for (let i = selectedIndex + 1; i < left.length; i++) if (left[i].id !== card?.id) return left[i].id;
+    for (let i = 0; i < selectedIndex; i++) if (left[i].id !== card?.id) return left[i].id;
+    return "";
+  };
   async function rate(grade: number) {
     if (!card || inFlight.current) return;
     if (!flipped) { flipCard(); return; }
     // Keyboard grading uses the scheduler directly. Preview IPC only supplies the interval labels.
     if (!cram && preview?.error) return;
     const advanceQueue = () => {
-      if (grade!==3) setIncorrect(old=>{
+      setIncorrect(old=>{
         const next=new Set(old);
-        if(grade===4)next.delete(card.id);else next.add(card.id);
+        if(grade>=3)next.delete(card.id);else next.add(card.id);
         return next;
       });
       setReviewed(count=>count+1);
       setReveal(null); setRevealedImage(null); setAddingNote(false);
-      setFocus(left.find(c=>c.id!==card.id)?.id ?? "");
+      setFocus(advanceNextId());
       presented.current=Date.now();
     };
     if (cram) {
-      if (grade!==1) setCramDone(prev=>[...prev,card.id]);
-      advanceQueue();
+      const turnKey = card.id + ":rate:" + String(flipped);
+      if (cramTurnRef.current === turnKey) return;
+      cramTurnRef.current = turnKey;
+      const completedInCram = grade !== 1 && !doneIDs.has(card.id);
+      if (grade!==1) setCramDone(prev=>prev.includes(card.id)?prev:[...prev,card.id]);
+      setIncorrect(old=>{
+        const next=new Set(old);
+        if(grade>=3)next.delete(card.id);else next.add(card.id);
+        return next;
+      });
+      if (completedInCram) setReviewed(count=>count+1);
+      setReveal(null); setRevealedImage(null); setAddingNote(false);
+      setFocus(advanceNextId());
+      presented.current=Date.now();
       return;
     }
     if (!lock()) return;
@@ -309,22 +413,41 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
     } catch (e) { showError(e); } finally { unlock(); }
   }
   async function postpone() {
-    if (!card || !lock()) return;
+    if (!card || inFlight.current) return;
+    if (cram) {
+      const turnKey = card.id + ":postpone";
+      if (cramTurnRef.current === turnKey) return;
+      cramTurnRef.current = turnKey;
+      setCramDone(prev => prev.includes(card.id) ? prev : [...prev, card.id]);
+      setReveal(null);
+      setRevealedImage(null);
+      setAddingNote(false);
+      setFocus(advanceNextId());
+      presented.current = Date.now();
+      showToast(t("已在本轮演练中跳过该卡片（复习计划不变）", "Skipped for this practice session (schedule unchanged)"));
+      return;
+    }
+    if (!lock()) return;
     try {
       const updated = await api.setFlashcardDueDate(card.id, Date.now() + 86400000);
       if (!alive.current) return;
       setAll(old => old?.map(c => c.id === card.id ? updated : c) ?? []);
       setUndo(prev => prev.filter(item => item.id !== card.id));
-      setCramDone(prev => [...prev, card.id]);
       setAsOf(Date.now());
       setReveal(null);
-      setFocus(left.find(c => c.id !== card.id)?.id ?? "");
+      setFocus(advanceNextId());
       showToast(t("已推迟该卡片至明日复习", "Postponed to tomorrow"));
     } catch (error) { showError(error); } finally { unlock(); }
   }
   async function undoRating() {
     const last = undo.at(-1);
     if (cram || !last || !lock()) return;
+    const targetCard = all?.find(c => c.id === last.id);
+    if (opt.deckName && targetCard && !deckFilterMatches(opt.deckName, targetCard.deckName)) {
+      setUndo(prev => prev.slice(0, -1));
+      unlock();
+      return;
+    }
     try {
       const restored = await invoke<Flashcard>("undo_flashcard_rating",{ reviewLogId: last.logId });
       if (!alive.current) return;
@@ -333,9 +456,14 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       setIncorrect(old=>{const next=new Set(old);if(last.wasIncorrect)next.add(last.id);else next.delete(last.id);return next;});
       setReviewed(count=>Math.max(0,count-1)); setAsOf(Date.now());
       setUndo(prev => prev.slice(0,-1));
+      bumpEditRevision(value => value + 1);
       setFocus(restored.id); setReveal(null);
       showToast(t("已撤销评分","Rating undone"));
-    } catch(e) { showError(e); } finally { unlock(); }
+    } catch(e) {
+      if (!alive.current) return;
+      setUndo(prev => prev.filter(item => item.logId !== last.logId));
+      showError(e);
+    } finally { unlock(); }
   }
   async function reloadEditBase() {
     try {
@@ -355,7 +483,7 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
         setUndo(history=>history.filter(entry=>entry.id!==saved.id));
         bumpEditRevision(value=>value+1);
       }
-      if (alive.current && close) setPane(null);
+      if (alive.current && close) { setFormDirty(false); setPane(null); }
       else if (alive.current && changes.isStarred !== undefined) showToast(draft.isStarred ? t("已加入星标重点卡片","Card starred") : t("已取消星标重点","Star removed"));
     } catch(error) {showError(error);await reloadEditBase();} finally {unlock();}
   }
@@ -371,15 +499,31 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       setOptions(old=>({...old,selectedCardIDs:old.selectedCardIDs.filter(value=>value!==id)}));
       setFocus(current=>current===id?"":current);setReveal(current=>current?.id===id?null:current);
       if(card?.id===id) speech.stop();
-      setEditTarget(null);setPane(null);bumpEditRevision(value=>value+1);
+      setFormDirty(false);setEditTarget(null);setPane(null);bumpEditRevision(value=>value+1);
     } catch(error) {showError(error);await reloadEditBase();} finally {unlock();}
   }
   async function updateBatch(ids:string[], starred:boolean|"remove") {
+    const selected = new Set(ids);
+    const targets = filtered.filter(row=>selected.has(row.id) && row.isStarred!==starred);
+    if (!targets.length) return;
+    if (starred==="remove") {
+      if (inFlight.current) return;
+      const manualCount = targets.filter(row => !row.sourceExcerptID && !row.sourceNodeID).length;
+      const msg = targets.length === 1
+        ? t("从复习中移除这张卡片？", "Remove this card from review?") + "\n\n" + (targets[0].frontTitle || targets[0].frontPrompt)
+          + (manualCount ? "\n\n" + t("这是一张手动创建的卡片，移除后将永久删除且无法从笔记重建。", "This is a manually authored card and will be permanently deleted.") : "")
+        : t(`确定从复习中永久移除选中的 ${targets.length} 张卡片？`, `Permanently remove ${targets.length} selected cards from review?`)
+          + (manualCount ? "\n\n" + t(`其中包含 ${manualCount} 张手动创建的卡片，移除后无法从源笔记重建。`, `${manualCount} of them are manually authored and cannot be reconstructed from notes.`) : "\n\n" + t("源笔记与学习集摘录将会保留。", "Source notes and excerpts will be preserved."));
+      if (confirmingAction.current) return;
+      confirmingAction.current = true;
+      let ok = false;
+      try {
+        ok = await confirmPrompt(t("移除复习卡片", "Remove review cards"), msg, t("移除", "Remove"));
+      } finally { confirmingAction.current = false; }
+      if (!ok || !alive.current) return;
+    }
     if (!lock()) return;
     try {
-      const selected = new Set(ids);
-      const targets = filtered.filter(row=>selected.has(row.id) && row.isStarred!==starred);
-      if (!targets.length) return;
       const changed = new Set(targets.map(row=>row.id));
       await api.applyReviewBatch(starred==="remove"
         ? {action:"remove",cards:targets.map(row=>[row.id,flashcardEditSnapshot(row)])}
@@ -479,7 +623,7 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
         }
       }
       if (!dialog && pane !== next) { finish(); return; }
-      if (inFlight.current || dialog?.querySelector("dialog[open]")) { finish(t("请先完成当前子对话框或保存","Finish the current dialog or save first")); return; }
+      if (inFlight.current || formDirty.current || dialog?.querySelector("dialog[open]")) { finish(t("请先完成当前表单保存或关闭子对话框","Finish saving the current form or close the active dialog first")); return; }
       setPane(null);
       return;
     }
@@ -498,15 +642,19 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       return;
     }
     if (inFlight.current) { finish(t("当前操作尚未完成","A review operation is still in progress")); return; }
-    if (pane==="edit") { finish(t("请先完成当前卡片的编辑","Finish editing the current card first")); return; }
+    if (pane==="edit" || formDirty.current) { finish(t("请先完成当前卡片的编辑","Finish editing the current card first")); return; }
     if (target) { openEditor(target); return; }
     if (next==="export") setExportDefault("md");
     setPane(next);
   }, [pendingRequest,all,studyId,pane,editCard,card,loadError,showOmniSearch,showShortcuts,t]);
-  useLayoutEffect(() => {
-    const listener = (e: KeyboardEvent) => {
+  const windowHandlersRef = useRef<{ listener: (e: KeyboardEvent) => void; onMenu: (e: Event) => void }>({
+    listener: () => {},
+    onMenu: () => {},
+  });
+  windowHandlersRef.current = {
+    listener: (e: KeyboardEvent) => {
       if (!["dueStage","cramAllStage","incorrect"].includes(opt.tab) || working || pane || showOmniSearch || showShortcuts || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat) return;
-      if (document.querySelector('[aria-modal="true"],[role="menu"]')) return;
+      if (document.querySelector('dialog[open],[aria-modal="true"],[role="menu"]')) return;
       if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
         if (addingNote) setAddingNote(false);
         else if (scratchOpen) setScratchOpen(false);
@@ -517,10 +665,10 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
         stage.current?.focus({preventScroll:true});
         return;
       }
-      if (addingNote || (e.target instanceof Element && e.target.closest("input,textarea,select,[contenteditable=true],[role=dialog],[role=menu]"))) return;
+      if (addingNote || (e.target instanceof Element && e.target.closest('input,textarea,select,audio,video,[contenteditable]:not([contenteditable="false"]),[role=textbox],[role=dialog],[role=menu]'))) return;
       if (!card || e.altKey || e.shiftKey) return;
-      const letter=e.key.toLowerCase(),modifier=e.ctrlKey||e.metaKey;
-      if ((!modifier&&letter==="m"&&card.sourceNodeID) || (!modifier&&(letter==="o"||letter==="s") || modifier&&letter==="l")&&
+      const letter=e.key.toLowerCase(),modifier=hasPrimaryModifier(e, platform),anyMod=e.ctrlKey||e.metaKey;
+      if ((!anyMod&&letter==="m"&&card.sourceNodeID) || ((!anyMod&&(letter==="o"||letter==="s")) || (modifier&&letter==="l"))&&
         (card.documentID||card.sourceExcerptID||card.sourceNodeID)) {
         const host=reviewRoot.current;
         if(!host)return;
@@ -529,7 +677,7 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
         void (letter==="m"?openReviewMapNode:openReviewSource)(card,owns,t);
         return;
       }
-      if (modifier) return;
+      if (anyMod) return;
       const focusedControl = e.target instanceof Element && e.target.closest("button,a,[role=button],[tabindex]:not([tabindex='-1']):not(.rv-paper)");
       if (/^[1-4]$/.test(e.key)) { e.preventDefault(); void rate(Number(e.key)); }
       else if (e.key === "Enter" && !focusedControl && !flipped) { e.preventDefault(); flipCard(); }
@@ -539,7 +687,7 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       else if (e.key === "Tab" && !focusedControl && !flipped && hasCloze) {
         if (nextBlank) { e.preventDefault(); toggleBlank(nextBlank.index); }
       }
-      else if (["ArrowLeft","ArrowRight","[","]"].includes(e.key)) {
+      else if (["ArrowLeft","ArrowRight","[","]"].includes(e.key) && !focusedControl && left.length > 1) {
         e.preventDefault();
         const delta=e.key==="ArrowLeft"||e.key==="["?-1:1;
         setFocus(left[(selectedIndex+delta+left.length)%left.length].id);
@@ -548,10 +696,10 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
         presented.current=Date.now();
         stage.current?.focus({preventScroll:true});
       }
-      else if (e.key.toLowerCase() === "e") openEditor(card);
-      else if (e.key.toLowerCase() === "f") void saveFields(card,{...card,isStarred:!card.isStarred},false);
-    };
-    const onMenu = (e: Event) => {
+      else if (letter === "e") { e.preventDefault(); openEditor(card); }
+      else if (letter === "f") { e.preventDefault(); void saveFields(card,{...card,isStarred:!card.isStarred},false); }
+    },
+    onMenu: (e: Event) => {
       const command=(e as CustomEvent<string>).detail;
       if (set && !pane && !inFlight.current && typeof command==="string" && command.startsWith("export.")) {
         if (command==="export.xmind") {if(lock()) void saveStudyAs(set,"xmind",useAexusStore.getState().theme).catch(showError).finally(unlock);return;}
@@ -559,29 +707,34 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
         if(format) {setExportDefault(format);setPane("export");} return;
       }
       if (command==="review.sync_current" && set && !pane) {void syncScope();return;}
-      if (command === "review.undo_rating" && !scratchOpen && !addingNote && !cram && undo.length && !working && !pane && !showOmniSearch && !showShortcuts && !hasInputFocus()) void undoRating();
-    };
-    window.addEventListener("aexus-menu-action",onMenu);
-    window.addEventListener("keydown",listener);
-    return () => {window.removeEventListener("keydown",listener);window.removeEventListener("aexus-menu-action",onMenu);};
-  });
+      if (command === "review.undo_rating" && !alternative && !scratchOpen && !addingNote && !cram && undo.length && !working && !pane && !showOmniSearch && !showShortcuts && !hasInputFocus()) void undoRating();
+    },
+  };
+  useLayoutEffect(() => {
+    const onKey = (e: KeyboardEvent) => windowHandlersRef.current.listener(e);
+    const onMenu = (e: Event) => windowHandlersRef.current.onMenu(e);
+    window.addEventListener("aexus-menu-action", onMenu);
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("aexus-menu-action", onMenu); };
+  }, []);
 
-  function applyRead({cards,logs:updatedLogs,command,searchSelection,stamp:nextStamp}:ReviewRead){
+  function applyRead({cards,logs:updatedLogs,logsMode:readLogsMode,command,searchSelection,stamp:nextStamp}:ReviewRead){
     const now=Date.now();
     const intent:Pick<QueuedReview,"patch"|"cardID"|"back"|"drawer"|"leftSidebar">|null=searchSelection
       ? {patch:{tab:"cramAllStage",deckName:searchSelection.deckName},cardID:searchSelection.cardID,back:false}
       : command;
+    const effectiveLogs = updatedLogs ?? logs;
     if(intent){
       // A search hit starts an unfiltered practice session. CLI requests keep their strict filters.
       const next={...(searchSelection ? initialOptions : opt),...intent.patch};
       const random=intent.patch.sort==="random"?Math.random():seed;
       const resetCram=intent.patch.tab==="cramAllStage"||intent.patch.tab==="incorrect";
       const previousDone=resetCram?new Set<string>():doneIDs;
-      const matches=filterReviewCards(cards,next,searchSelection?"":mode,now,random,latestRatings(updatedLogs),documentTitles);
+      const matches=filterReviewCards(cards,next,searchSelection?"":mode,now,random,latestRatings(effectiveLogs),documentTitles);
       const choices=studyQueue(matches,next.tab,previousDone,incorrect,now);
       const selected=choices.find(c=>c.id===(intent.cardID??focus))??choices[0];
       if(intent.cardID && selected?.id!==intent.cardID)throw new Error("Requested card is outside the filtered review queue");
-      if(intent.patch.deckName && !cards.some(c=>c.deckName===intent.patch.deckName))throw new Error("Review deck not found in this study");
+      if(intent.patch.deckName && !cards.some(c=>deckFilterMatches(intent.patch.deckName!,c.deckName)))throw new Error("Review deck not found in this study");
       if(next.selectedCardIDs.length) {
         const visible=new Set(matches.map(row=>row.id));
         if(intent.patch.selectedCardIDs?.some(id=>!visible.has(id)))throw new Error("Selected review cards are outside the current filters");
@@ -599,10 +752,52 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       if(intent.leftSidebar!==undefined)setQueueOpen(intent.leftSidebar);
       if(searchSelection)setProblem("");
     }
-    hasSnapshot.current=true;setAll(cards);setLogs(updatedLogs);setAsOf(now);setLoadError("");setStamp(nextStamp);
+    hasSnapshot.current=true;setAll(cards);
+    if (updatedLogs !== null) {
+      setLogs(updatedLogs);
+      setLogsLoaded(readLogsMode);
+    } else {
+      setLogsLoaded("none");
+    }
+    setAsOf(now);setLoadError("");setLogsError("");setStamp(nextStamp);
   }
-  useReviewReload({root:reviewRoot,study:studyId,loading:all===null,writeRevision,blocked:()=>!!(inFlight.current||pane||activeRequest.current||showOmniSearch||showShortcuts||
-    document.querySelector("dialog[open]") || reviewRoot.current?.querySelector("input:focus, textarea:focus,[contenteditable=true]:focus")),
+  const hasCardsLoaded = all !== null;
+  const alternative=opt.tab==="deckHome" || opt.tab==="statsHeatmap" || opt.tab==="cardBrowser";
+  const desiredLogsMode: "none" | "today" | "full" =
+    (opt.tab === "statsHeatmap" && scopedStats) || opt.rating !== 0 || (contextOpen && !alternative && perspective === "card") || (pane === "stats" && scopedStats)
+      ? "full"
+      : opt.tab === "deckHome"
+        ? "today"
+        : "none";
+  useEffect(() => {
+    const rank = { none: 0, today: 1, full: 2 } as const;
+    if (!hasCardsLoaded || rank[logsLoaded] >= rank[desiredLogsMode]) return;
+    let active = true;
+    const targetMode = desiredLogsMode;
+    const reqRev = writeRevision.current;
+    setLogsError("");
+    const sinceMs = targetMode === "today" ? (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })() : null;
+    void invoke<ReviewLog[]>("list_review_logs", { studySetId: studyId, sinceMs }).then(rows => {
+      if (!active) return;
+      if (writeRevision.current !== reqRev) {
+        setLogsRetry(v => v + 1);
+        return;
+      }
+      const available = new Set(studySets.filter(s => !s.isTrashed).map(s => s.id));
+      setLogs(studyId ? rows : rows.filter(r => available.has(r.studySetID)));
+      setLogsLoaded(targetMode);
+      setLogsError("");
+    }).catch(error => {
+      if (active) {
+        setLogsError(String(error));
+      }
+    });
+    return () => { active = false; };
+  }, [hasCardsLoaded, desiredLogsMode, logsLoaded, studyId, studySets, stamp, logsRetry]);
+  const logsLoading = desiredLogsMode === "full" && logsLoaded !== "full" && !logsError;
+  const todayLogsReady = logsLoaded === "today" || logsLoaded === "full";
+  useReviewReload({root:reviewRoot,study:studyId,loading:all===null,writeRevision,logsMode:()=>desiredLogsMode,blocked:()=>!!(inFlight.current||confirmingClose.current||confirmingAction.current||pane||activeRequest.current||showOmniSearch||showShortcuts||addingNote||formDirty.current||
+    document.querySelector("dialog[open]") || reviewRoot.current?.querySelector(".rv-panel input:focus, .rv-panel textarea:focus, .rv-add-note input:focus, .rv-scratch textarea:focus")),
     apply:applyRead,error:message=>{if(!hasSnapshot.current)setLoadError(message);else setProblem(message);}},epoch);
   const currentTab=opt.tab==="incorrect"?"cramAllStage":opt.tab;
   const selectedIDs=useMemo(()=>{
@@ -613,8 +808,7 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
   useLayoutEffect(()=>{
     if (opt.tab==="cardBrowser" && selectedIDs.length!==opt.selectedCardIDs.length) patch({selectedCardIDs:selectedIDs});
   },[opt.tab,selectedIDs,opt.selectedCardIDs.length]);
-  const alternative=opt.tab==="deckHome" || opt.tab==="statsHeatmap" || opt.tab==="cardBrowser";
-  const actualReview={tab:currentTab,cardID:card?.id??null,deckName:opt.deckName,isBackRevealed:flipped,
+  const actualReview={tab:currentTab,cardID:card?.id??null,deckName:deckNameFromFilter(opt.deckName),isBackRevealed:flipped,
     rightDrawer:!alternative&&contextOpen?drawerNames[perspective]:"closed",leftSidebar:!alternative&&queueOpen,dueOnly:opt.dueOnly,rating:opt.rating,
     documentID:opt.documentID,tag,colorIndex:opt.colorIndex,starredOnly:stars,sort:sortNames[sort],search,
     compact:opt.compact,multiSelect:opt.multiSelect,selectedCardIDs:selectedIDs};
@@ -624,19 +818,23 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       const result=await operation();
       if(!alive.current) return;
       showToast(t("已更新卡片数 ","Cards updated: ")+result.count);
+      setFormDirty(false);
       setPane(null);
       if(studyId && studyId!==result.studyID) {
         setRoute({kind:"review",studySetId:result.studyID});
       } else {
         setBranch(null);setCramDone([]);setReviewed(0);setUndo([]);setReveal(null);setFocus(result.cardID??"");setMode("");
-        setOptions({...initialOptions,deckName:result.deck,tab:result.cardID?"cramAllStage":"deckHome"});
+        setOptions({...initialOptions,deckName:result.deck ? result.deck : "",tab:result.cardID?"cramAllStage":"deckHome"});
         setEpoch(v=>v+1);
       }
     } catch(reason){showError(reason);} finally {unlock();}
   }
 
   const [deckDialogTarget, setDeckDialogTarget] = useState<DeckTarget | null>(null);
-  useEffect(() => { if (!pane) setDeckDialogTarget(null); }, [pane]);
+  useEffect(() => {
+    if (!pane) setDeckDialogTarget(null);
+    else setProblem("");
+  }, [pane]);
   async function activateDeck(target: DeckTarget, tab: ReviewTab) {
     if (!lock()) return;
     try {
@@ -644,7 +842,7 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
         setRoute({ kind: "review", studySetId: target.studySetID, initialTab: tab, initialDeckName: target.deckName });
       } else {
         setOptions({ ...initialOptions, tab, deckName: target.deckName });
-        setBranch(null);setMode(""); setCramDone([]); setReviewed(0); setAsOf(Date.now()); setReveal(null); setFocus(""); setContextOpen(false); setQueueOpen(false);
+        setBranch(null);setMode(""); setCramDone([]); setReviewed(0); setUndo([]); setIncorrect(new Set()); setAsOf(Date.now()); setReveal(null); setFocus(""); setContextOpen(false); setQueueOpen(false);
       }
     } catch (error) { showError(error); } finally { unlock(); }
   }
@@ -656,15 +854,35 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       setPane(action);
       return;
     }
-    if (!target?.studySetID || !lock()) return;
+    if (!target?.studySetID) return;
+    const deckCards = (all ?? []).filter(c => c.studySetID === target.studySetID && c.deckName === target.deckName);
+    if (action === "delete") {
+      const manualCount = deckCards.filter(c => !c.sourceExcerptID && !c.sourceNodeID).length;
+      const deckLabel = target.deckName || t("未命名卡片组", "Untitled deck");
+      const msg = t(`确定永久删除复习卡片组「${deckLabel}」（共 ${deckCards.length} 张卡片）？`, `Permanently delete review deck "${deckLabel}" (${deckCards.length} cards)?`)
+        + (manualCount
+          ? "\n\n" + t(`包含 ${manualCount} 张手动创建的卡片，删除后无法恢复；源笔记与学习集摘录将会保留。`, `${manualCount} manually authored cards will be permanently lost; source notes and excerpts will be preserved.`)
+          : "\n\n" + t("源笔记与学习集摘录将会保留。", "Source notes and excerpts will be preserved."));
+      if (confirmingAction.current) return;
+      confirmingAction.current = true;
+      let ok = false;
+      try {
+        ok = await confirmPrompt(t("删除复习卡片组", "Delete review deck"), msg, t("删除", "Delete"));
+      } finally { confirmingAction.current = false; }
+      if (!ok || !alive.current) return;
+    }
+    if (!lock()) return;
     try {
       if (action === "reset") {
-        await invoke<number>("reset_review_deck", { studySetId: target.studySetID, deckName: target.deckName });
-        showToast(t("已重置「" + target.deckName + "」复习进度", "Reset review progress for " + target.deckName));
+        await api.scheduleReviewDeckDueToday(target.studySetID, target.deckName);
+        showToast(t("已将「" + (target.deckName || t("未命名卡片组", "Untitled deck")) + "」全部卡片设为今日到期（记忆进度已保留）",
+          "Scheduled all cards in " + (target.deckName || "Untitled deck") + " due today (learning progress preserved)"));
       } else if (action === "delete") {
-        const expectedIds = (all ?? []).filter(c => c.studySetID === target.studySetID && c.deckName === target.deckName).map(c => c.id);
+        const expectedIds = deckCards.map(c => c.id);
         await invoke<number>("delete_review_deck", { studySetId: target.studySetID, deckName: target.deckName, expectedIds });
-        showToast(t("已移除复习卡片组「" + target.deckName + "」，原笔记保留", "Removed " + target.deckName + "; source notes were retained"));
+        const deletedLabel = deckDisplayLabel(target.deckName, t);
+        if (opt.deckName && deckFilterMatches(opt.deckName, target.deckName)) patch({ deckName: "" });
+        showToast(t("已移除复习卡片组「" + deletedLabel + "」，原笔记保留", "Removed " + deletedLabel + "; source notes were retained"));
       } else {
         await api.syncStudyFlashcards(target.studySetID);
         showToast(t("已从学习集添加复习卡片", "Added review cards from the study set"));
@@ -711,8 +929,8 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       ...(available.document ? [{ kind: "item" as const, id: "open-doc", label: t("查看原文", "Open Source Document"), enabled: true }] : []),
       ...(available.map ? [{ kind: "item" as const, id: "open-map", label: t("在脑图中定位", "Locate in Mind Map"), enabled: true }] : []),
       { kind: "separator" },
-      { kind: "item", id: "postpone", label: t("推迟至明日", "Postpone to Tomorrow"), enabled: true },
-      ...( !cram && undo.length > 0 ? [{ kind: "separator" as const }, { kind: "item" as const, id: "undo", label: t("撤销上次评分", "Undo last rating"), accelerator: "⌘Z", enabled: true }] : []),
+      { kind: "item", id: "postpone", label: cram ? t("本轮跳过（不改计划）", "Skip in this session") : t("推迟至明日", "Postpone to Tomorrow"), enabled: true },
+      ...( !cram && undo.length > 0 ? [{ kind: "separator" as const }, { kind: "item" as const, id: "undo", label: t("撤销上次评分", "Undo last rating"), accelerator: platform === "macos" ? "⌘Z" : "Ctrl+Z", enabled: true }] : []),
     ]).then(result => {
       if (!result.handled || !result.selectedId || !owner.isConnected || owner.inert) return;
       if (result.selectedId === "flip") flipCard();
@@ -733,19 +951,27 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       else if (result.selectedId === "undo") void undoRating();
     });
   }
+  const selectDeck = useCallback((nextDeckFilter: string, nextTab?: ReviewTab) => {
+    if (nextDeckFilter !== opt.deckName) {
+      setBranch(null); setUndo([]); setIncorrect(new Set()); setCramDone([]); setReviewed(0); setReveal(null); setFocus("");
+    }
+    patch(nextTab ? { deckName: nextDeckFilter, tab: nextTab } : { deckName: nextDeckFilter });
+  }, [opt.deckName]);
+  const hasCardsOrCompleted = filtered.length > 0 || completedDueSession;
   const completionTitle = emptyFilter ? t("没有符合筛选的卡片","No matching cards")
-    : !filtered.length ? t("复习卡片组是空的","This deck is empty")
+    : !hasCardsOrCompleted ? t("复习卡片组是空的","This deck is empty")
+    : cram && reviewed === 0 && activeCramDoneCount > 0 ? t("本轮演练已跳过全部卡片","All cards skipped")
     : opt.tab==="incorrect" ? t("错题演练已完成","Mistakes practice complete")
     : cram ? t("本轮演练已完成","Practice complete") : t("今日待复习卡片已完成","All due cards reviewed");
-  const title = opt.deckName || set?.title || card?.deckName || t("复习","Review");
-  const deckRows = useMemo(()=>pane==="deck" ? reviewDeckTotals(all ?? [], Date.now()).filter(([name])=>name.trim()) : [], [all,pane]);
+  const title = opt.deckName ? deckDisplayLabel(opt.deckName, t) : (set?.title || card?.deckName || t("复习","Review"));
+  const deckRows = useMemo(()=>pane==="deck" ? reviewDeckTotals(all ?? [], asOf) : [], [all,pane,asOf]);
   return <main ref={reviewRoot} className="rv-workspace" onClickCapture={event=>{
     // After pointer activation the stage owns Space again. Keyboard users retain normal button focus.
     if (speechStage && event.detail && event.target instanceof Element && event.target.closest(".rv-tools button,.rv-queue button,.rv-paper button,.rv-scratch-bar button,.rv-primary-reveal,.rv-ratings button"))
       stage.current?.focus({preventScroll:true});
-  }} data-headless={useAexusStore.getState().headlessHost ? "true" : undefined} data-can-undo-rating={!cram && undo.length > 0 && !working && !pane && !scratchOpen && !addingNote} data-review-deck-id={studyId??""} data-review-read={stamp} data-review-state={JSON.stringify(actualReview)}>
-    <header className="rv-chrome" tabIndex={-1}><div className="rv-titlebar" data-tauri-drag-region>{alternative?t("复习工作区","Review workspace"):completed?t("已完成 ","Completed ")+completedCount+" / "+completedCount:t("复习","Review")+" · "+currentIndex+" / "+(reviewed+left.length)}</div>
-      <div className="rv-tools" data-tauri-drag-region><div><button className="rv-back" title={t("返回复习主库","Back to review library")} onClick={() => setRoute({kind:"library",section:"review"})}><ReviewToolbarGlyph kind="back"/>{t("复习","Review")}</button>
+  }} data-review-unsaved={hasUnsavedForm ? "true" : undefined} data-headless={useAexusStore.getState().headlessHost ? "true" : undefined} data-can-undo-rating={!alternative && !cram && undo.length > 0 && !working && !pane && !scratchOpen && !addingNote} data-review-deck-id={studyId??""} data-review-read={stamp} data-review-state={JSON.stringify(actualReview)}>
+    <header className="rv-chrome" tabIndex={-1}><div className="rv-titlebar" data-tauri-drag-region>{alternative?t("复习工作区","Review workspace"):opt.rating!==0&&logsLoading?t("正在读取复习日志…","Loading review history…"):emptyFilter?t("没有符合筛选的卡片","No matching cards"):completed?completedTitleCount:t("复习","Review")+" · "+currentIndex+" / "+sessionTotal}</div>
+      <div className="rv-tools" data-tauri-drag-region><div><button className="rv-back" title={t("返回复习主库","Back to review library")} onClick={leaveToLibrary}><ReviewToolbarGlyph kind="back"/>{t("复习","Review")}</button>
       {alternative?<button onClick={()=>patch({tab:"dueStage"})}>{t("继续复习","Continue review")}</button>:<button className="rv-queue-trigger" title={t("复习队列","Review queue")} aria-pressed={queueOpen} onClick={() => { if (!queueOpen) setContextOpen(false); setQueueOpen(!queueOpen); }}><ReviewToolbarGlyph kind="queue"/></button>}
       {branch && <button type="button" className="rv-branch" title={branch.title} disabled={working}
         aria-label={t("取消分支筛选","Clear branch filter")} onClick={()=>changeBranch(null)}>
@@ -754,7 +980,7 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       </div>
       <button className="rv-deck" disabled={working} aria-haspopup="dialog" aria-expanded={pane==="deck"} onClick={() => setPane("deck")}><MiddleEllipsis text={title}/><StudyCardGlyph kind="chevronDown" size={9} lineWidth={1.45}/></button>
       <div className="rv-actions">
-        {!cram && undo.length > 0 && <button disabled={working} title={t("撤销评分","Undo rating") + (platform === "macos" ? " (⌘Z)" : " (Ctrl+Z)")} onClick={undoRating}><ReviewToolbarGlyph kind="undo"/></button>}
+        {!alternative && !cram && undo.length > 0 && <button disabled={working} title={t("撤销评分","Undo rating") + (platform === "macos" ? " (⌘Z)" : " (Ctrl+Z)")} onClick={undoRating}><ReviewToolbarGlyph kind="undo"/></button>}
         {!alternative && <>
         {speech.supported && <span className="rv-speech" role="group" aria-label={names.speech}>
           <button id="review.speech" disabled={!card || !speechStage} data-review-speech={speech.phase} aria-label={speech.phase==="off"?t("朗读卡片","Read card aloud"):t("停止朗读","Stop reading")} title={speech.phase==="off"?t("朗读卡片","Read card aloud"):t("停止朗读","Stop reading")} aria-pressed={speech.phase!=="off"} onClick={speech.toggle}><ReviewToolbarGlyph kind="speech"/></button>
@@ -777,7 +1003,7 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       </div></div>
       {alternative && <div className="rv-view-switcher" role="tablist" aria-label={t("复习视图","Review views")}>
         {(["deckHome","dueStage","cardBrowser","statsHeatmap"] as ReviewTab[]).map(tab => (
-          <button key={tab} type="button" role="tab" aria-selected={opt.tab===tab} aria-pressed={opt.tab===tab} onClick={() => { patch({ tab }); setPane(null); }}>{tabLabel(tab, t)}</button>
+          <button key={tab} type="button" role="tab" aria-selected={opt.tab===tab} onClick={() => { patch({ tab }); setPane(null); }}>{tabLabel(tab, t)}</button>
         ))}
       </div>}</header>
     {problem && <div className="rv-error" role="alert">{problem}<button onClick={() => setProblem("")}>×</button></div>}
@@ -786,7 +1012,7 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       {!alternative && queueOpen && <ReviewQueue scope={scoped} cards={left} current={card} opt={opt} patch={patch} mode={mode}
         setMode={setMode} select={setFocus} busy={working} t={t}/>}
       <div ref={stage} tabIndex={-1} className={"rv-stage"+(opt.tab==="statsHeatmap"?" rv-analytics-stage":opt.tab==="deckHome"?" rv-deck-home-stage":"")} data-review-page={alternative?undefined:currentTab}>{alternative&&all?
-        <ReviewWorkbench scopedStats={scopedStats} opt={opt} patch={patch} cards={filtered} all={all} card={card} studyId={studyId} select={setFocus} image={image} back={flipped} t={t} revision={resourceRevision} logs={logs} deckControls={{activate:activateDeck,action:deckHomeAction,busy:working}}
+        <ReviewWorkbench scopedStats={scopedStats} activeFilterCount={activeFilterCount} onClearFilters={resetFilters} opt={opt} patch={patch} onSelectDeck={selectDeck} cards={filtered} all={all} card={card} studyId={studyId} select={setFocus} image={image} back={flipped} t={t} revision={resourceRevision} logs={logs} logsLoading={logsLoading} todayLogsReady={todayLogsReady} logsError={logsError} onRetryLogs={()=>setLogsRetry(v=>v+1)} deckControls={{activate:activateDeck,action:deckHomeAction,busy:working}}
           onEdit={openEditor}
           onReviewNow={target=>{
             const now = Date.now();
@@ -803,18 +1029,18 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
             try {
               const now = Date.now();
               const updated = await api.setFlashcardDueDate(target.id, now);
+              if (!alive.current) return;
               setAll(old => old?.map(c => c.id === target.id ? updated : c) ?? []);
               setUndo(prev => prev.filter(item => item.id !== target.id));
               setCramDone(prev => prev.filter(id => id !== target.id));
               setAsOf(now);
               showToast(t("已设为今日到期", "Scheduled due today"));
-            } catch (e) { showError(e); } finally { unlock(); }
+            } catch (e) { if (alive.current) showError(e); } finally { unlock(); }
           }}
           onOpenSource={target => {
             const host=reviewRoot.current;
             if(!host)return;
-            const owns=()=>reviewRoot.current===host && host.isConnected &&
-              !!host.querySelector('[data-review-page="cardBrowser"] [data-review-browser-card="'+CSS.escape(target.id)+'"]');
+            const owns=()=>reviewRoot.current===host && host.isConnected && useAexusStore.getState().route.kind==="review";
             void openReviewSource(target,owns,t);
           }}
           onLocateMap={target => {
@@ -828,24 +1054,25 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
           {(Object.keys(perspectives) as Perspective[]).map(k => <button type="button" key={k} disabled={!available[k]}
             aria-pressed={contextOpen ? perspective===k : k==="card"} onClick={()=>chooseContext(k)}>{perspectives[k]}</button>)}
         </div>
-      {loadError ? <div className="rv-empty" role="alert"><p>{loadError}</p><button onClick={restart}>{t("重试","Retry")}</button></div> : !all ? <div className="rv-empty" role="status">{t("正在载入卡片…","Loading cards…")}</div> : !card ?
+      {loadError ? <div className="rv-empty" role="alert"><p>{loadError}</p><button onClick={restart}>{t("重试","Retry")}</button></div> : !all ? <div className="rv-empty" role="status">{t("正在载入卡片…","Loading cards…")}</div> : opt.rating !== 0 && logsError ? <div className="rv-empty" role="alert"><p>{logsError}</p><button onClick={()=>setLogsRetry(v=>v+1)}>{t("重试","Retry")}</button></div> : opt.rating !== 0 && logsLoading ? <div className="rv-empty" role="status">{t("正在读取复习日志…","Loading review history…")}</div> : !card ?
         <div className="rv-empty rv-complete">
-          {filtered.length ? <ReaderGlyph kind="check" size={32}/> : <LibraryGlyph name="review" size={32}/>}
+          {hasCardsOrCompleted ? <ReaderGlyph kind="check" size={32}/> : <LibraryGlyph name="review" size={32}/>}
           <strong>{completionTitle}</strong>
           <p>{emptyFilter ? t("清除筛选，即可继续查看此卡片组。","Clear filters to see this deck.")
-            : filtered.length ? t("可以再次演练全部卡片，或复习本轮需要巩固的卡片。","Practice the whole deck again or review the cards you missed.")
+            : hasCardsOrCompleted ? t("可以再次演练全部卡片，或复习本轮需要巩固的卡片。","Practice the whole deck again or review the cards you missed.")
             : t("从学习集中的脑图或摘录添加卡片，即可开始复习。","Add cards from your mind map or excerpts to start reviewing.")}</p>
-          {reviewed>0 && <div className="rv-completion-stats">
+          {reviewed>0 && !emptyFilter && <div className="rv-completion-stats">
             <span>{t("本轮复习","Reviewed")} <b>{t(reviewed+" 张",String(reviewed))}</b></span>
             <span>{t("待巩固","Missed")} <b>{t(missed+" 张",String(missed))}</b></span>
             <span>{t("保留率","Retention")} <b>{Math.round(recall*100)}%</b></span>
           </div>}
           <div className="rv-empty-actions">
-            <button onClick={()=>setRoute({kind:"library",section:"review"})}>{t("返回卡片组","Back to decks")}</button>
-            {emptyFilter ? <button onClick={resetFilters}>{t("清除筛选","Clear filters")}</button> : filtered.length ? <>
-              {missed>0 && <button className="rv-danger-btn" onClick={()=>{setCramDone([]);patch({tab:"incorrect"});}}>{t("复习错题","Practice mistakes")} ({missed})</button>}
-              <button className="rv-primary" onClick={()=>{setCramDone([]);setCram(true);}}>{t("全卡演练","Practice all")} ({filtered.length})</button>
-            </> : <button className="rv-primary" onClick={()=>setPane("generate")}><ReaderGlyph kind="plus" size={12}/>{t("添加卡片到复习","Add review cards")}</button>}
+            <button onClick={leaveToLibrary}>{t("返回卡片组","Back to decks")}</button>
+            {missed>0 && <button className="rv-danger-btn" onClick={()=>{setReviewed(0);setCramDone([]);patch({tab:"incorrect",dueOnly:false});}}>{t("复习错题","Practice mistakes")} ({missed})</button>}
+            {emptyFilter ? <button onClick={resetFilters}>{t("清除筛选","Clear filters")}</button>
+              : filtered.length ? <button className="rv-primary" onClick={()=>{setReviewed(0);setCramDone([]);setCram(true);}}>{t("全卡演练","Practice all")} ({filtered.length})</button>
+              : reviewed > 0 && opt.dueOnly ? <button className="rv-primary" onClick={()=>{setReviewed(0);setCramDone([]);patch({tab:"cramAllStage",dueOnly:false});}}>{t("全卡演练","Practice all")}</button>
+              : <button className="rv-primary" onClick={()=>setPane("generate")}><ReaderGlyph kind="plus" size={12}/>{t("添加卡片到复习","Add review cards")}</button>}
           </div>
         </div> :
       <><ReviewPaper cardID={card.id} back={flipped} flip={!!revealed?.flip} scratch={scratchOpen &&
@@ -910,25 +1137,29 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       </article></ReviewPaper>{!flipped ? <button className="rv-primary-reveal" data-review-show-answer disabled={working} onClick={advance} aria-label={revealLabel} title={revealHelp}><span>{revealLabel}</span><kbd>Space</kbd></button> : <div className="rv-ratings">{words.map((word,i) => { const p=preview?.data?.find(p => p.rating===i+1); return <button key={i} disabled={working || (!cram && !p)} onClick={() => rate(i+1)} aria-label={word + (!cram && p ? " " + t(p.formattedInterval,p.compactEnglishInterval) : "")}><kbd>{i+1}</kbd> {word} {!cram && <span>{p ? t(p.formattedInterval,p.compactEnglishInterval) : "…"}</span>}</button>; })}</div>}
       {preview?.error && <div className="rv-error" role="alert">{preview.error}<button onClick={()=>bumpEditRevision(value=>value+1)}>{t("重试","Retry")}</button></div>}</>}</>}</div>
       {!alternative && card && contextOpen && <ReviewSource key={JSON.stringify([dbPath,card.id])} resources={resources} revision={resourceRevision} card={card} perspective={perspective}
-        logs={logs} back={flipped} preview={()=>chooseContext("document")} onBranch={changeBranch} close={()=>setContextOpen(false)} t={t}/>}
+        logs={logs} logsLoading={logsLoading} logsError={logsError} onRetryLogs={()=>setLogsRetry(v=>v+1)} back={flipped} preview={()=>chooseContext("document")} onBranch={changeBranch} close={()=>setContextOpen(false)} t={t}/>}
       {!alternative && !card && contextOpen && all && <aside className="rv-source"><header><strong>{perspectives[perspective]}</strong><button aria-label={t("关闭对照","Close context")} onClick={()=>setContextOpen(false)}>×</button></header><p>{t("选择卡片以查看来源","Select a card to view its source")}</p></aside>}
     </div>
-    {pane && <Panel key={pane} surface={pane} anchor={panelAnchor} fallbackFocus={()=>reviewRoot.current?.querySelector<HTMLElement>(".rv-chrome")??null} title={pane==="filter"?t("筛选","Filters"):pane==="export"?t("导出脑图、大纲与复习卡片","Export mind maps, outlines and review cards"):names[pane]} t={t} close={() => { if (!inFlight.current) setPane(null); }}>
+    {pane && <Panel key={pane} surface={pane} anchor={panelAnchor} fallbackFocus={()=>reviewRoot.current?.querySelector<HTMLElement>(".rv-chrome")??null} title={pane==="filter"?t("筛选","Filters"):pane==="export"?t("导出脑图、大纲与复习卡片","Export mind maps, outlines and review cards"):names[pane]} t={t} close={closePane}>
       {problem && <p role="alert">{problem}</p>}
-      {pane==="deck" && <><button className="rv-row" aria-pressed={!opt.deckName} onClick={()=>{patch({deckName:""});setPane(null);}}>
+      {pane==="deck" && <><button className="rv-row" aria-pressed={!opt.deckName} onClick={()=>{selectDeck("");setPane(null);}}>
         {t("全部复习卡片","All review cards")} ({all?.length ?? 0}){!opt.deckName && <Check/>}</button>
-        {!!deckRows.length && <hr/>}{deckRows.map(([name,totals])=><button className="rv-row" key={name} aria-pressed={opt.deckName===name}
-          onClick={()=>{patch({deckName:name});setPane(null);}}>{name} ({totals.due} {t("待复习","due")} / {totals.count}){opt.deckName===name && <Check/>}</button>)}</>}
+        {!!deckRows.length && <hr/>}{deckRows.map(([name,totals])=>{
+          const filterVal = deckFilterFromName(name);
+          const label = deckDisplayLabel(name, t);
+          return <button className="rv-row" key={filterVal} aria-pressed={opt.deckName===filterVal}
+            onClick={()=>{selectDeck(filterVal);setPane(null);}}>{label} ({totals.due} {t("待复习","due")} / {totals.count}){opt.deckName===filterVal && <Check/>}</button>;
+        })}</>}
       {pane==="sort" && sortRows}
-      {pane==="filter" && <ReviewQueueFilters cards={all??[]} documents={documents} opt={opt} patch={patch} t={t}
+      {pane==="filter" && <ReviewQueueFilters cards={all??[]} documents={documents} opt={opt} patch={patch} onSelectDeck={selectDeck} t={t}
         mode={mode} setMode={setMode} count={filtered.length} activeFilterCount={activeFilterCount} clear={resetFilters}/>}
-      {(pane==="generate"||pane==="newCard"||pane==="rename") && <ReviewDeckActions action={pane} initial={deckDialogTarget?.studySetID??studyId??card?.studySetID??null} initialDeck={deckDialogTarget?.deckName??opt.deckName} cards={all??[]} pending={working} t={t} onCancel={()=>{if(!inFlight.current)setPane(null);}} run={changeDeck}/>}
+      {(pane==="generate"||pane==="newCard"||pane==="rename") && <ReviewDeckActions action={pane} initial={deckDialogTarget?.studySetID??studyId??card?.studySetID??null} initialDeck={deckDialogTarget ? deckFilterFromName(deckDialogTarget.deckName) : opt.deckName} cards={all??[]} pending={working} t={t} onDirtyChange={setFormDirty} onCancel={closePane} run={changeDeck}/>}
       {pane==="settings" && <><h4>{t("挖空遮挡揭晓方式","Cloze reveal mode")}</h4>
         {([["step","全遮单显 (渐进揭示)","Reveal one at a time"],["all","全遮全显","Reveal all at once"],["group","单遮单显","Hide one group"]] as const).map(([id,zh,en])=>settingRow("cloze."+id,t(zh,en),()=>{setReveal(null);void changeSetting("review.cloze-mode",id);setPane(null);},revealMode===id))}
         <hr/><h4>{t("队列排序方式","Queue order")}</h4>{sortRows}
         <hr/><h4>{t("记忆调度算法","Scheduling algorithm")}</h4>{(["fsrs","sm2"] as const).map(id=>settingRow("algorithm."+id,id==="fsrs"?t("FSRS v5 现代算法","FSRS v5"):t("经典 SM-2 算法","Classic SM-2"),()=>void changeSetting("review.algorithm",id),algo===id))}
         <div className="rv-retention"><span>{t("保留率","Retention")}</span><ReviewRetentionSelect variant="buttons" value={retention} disabled={working} onChange={value=>void changeSetting("review.desired-retention",value)}/></div>
-        <hr/>{settingRow("cram",cram?t("切回正常到期队列","Return to due cards"):t("进入全卡强化演练","Practice all cards"),()=>{setCramDone([]);setCram(!cram);setPane(null);},cram)}
+        <hr/>{settingRow("cram",cram?t("切回正常到期队列","Return to due cards"):t("进入全卡强化演练","Practice all cards"),()=>{setReviewed(0);setCramDone([]);setCram(!cram);setPane(null);},cram)}
         {settingRow("refresh",t("更新卡片问题","Update review questions"),()=>void refreshQuestions(),undefined,!filtered.length)}
         {settingRow("new",t("手动新建复习卡片…","New review card…"),()=>setPane("newCard"))}
         {settingRow("anki",t("导出 Anki 卡包 (.apkg)…","Export Anki deck (.apkg)…"),()=>{setExportDefault("apkg");setPane("export");})}
@@ -944,9 +1175,9 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
         {pane==="speech" && (speech.phase==="paused"||speech.phase==="speaking") && <button className="rv-row" onClick={speech.pause}>{speech.phase==="paused"?t("继续朗读","Resume reading"):t("暂停朗读","Pause reading")}</button>}
         {pane==="speech" && speech.phase!=="off" && <button className="rv-row" onClick={speech.stop}>{t("停止朗读","Stop reading")}</button>}
       </>}
-      {pane==="stats" && <Stats studyId={studyId} scopedCards={scopedStats ? filtered : undefined} scopedLogs={logs} scopeLabel={branch?.title || opt.deckName || undefined} t={t} onExpand={()=>{patch({tab:"statsHeatmap"});setPane(null);}}/>}
-      {pane==="export" && <ReviewExportConfiguration initialFormat={exportDefault} initial={deckDialogTarget?.studySetID ?? studyId ?? card?.studySetID ?? null} initialDeck={deckDialogTarget?.deckName} t={t} busyChanged={value=>{inFlight.current=value;setWorking(value);}} onClose={()=>{if(!inFlight.current)setPane(null);}}/>}
-      {pane==="edit" && (editCard ? <Editor key={editCard.id} card={editCard} t={t} onCancel={()=>{if(!inFlight.current)setPane(null);}} onDelete={deleteCard} onSave={(original,draft)=>saveFields(original,draft,true)}/> : <p>{t("没有选中的卡片","No card selected")}</p>)}
+      {pane==="stats" && <Stats studyId={studyId} scopedCards={scopedStats ? filtered : undefined} scopedLogs={logs} logsLoading={logsLoading} logsError={logsError} onRetryLogs={()=>setLogsRetry(v=>v+1)} scopeLabel={branch?.title || (opt.deckName ? deckDisplayLabel(opt.deckName, t) : undefined)} t={t} onExpand={()=>{patch({tab:"statsHeatmap"});setPane(null);}}/>}
+      {pane==="export" && <ReviewExportConfiguration initialFormat={exportDefault} initial={deckDialogTarget?.studySetID ?? studyId ?? card?.studySetID ?? null} initialDeck={deckDialogTarget ? deckFilterFromName(deckDialogTarget.deckName) : undefined} t={t} busyChanged={value=>{inFlight.current=value;setWorking(value);}} onClose={()=>{if(!inFlight.current)setPane(null);}}/>}
+      {pane==="edit" && (editCard ? <Editor key={editCard.id} card={editCard} t={t} onDirtyChange={setFormDirty} onCancel={closePane} onDelete={deleteCard} onSave={(original,draft)=>saveFields(original,draft,true)}/> : <p>{t("没有选中的卡片","No card selected")}</p>)}
     </Panel>}
   </main>;
 }

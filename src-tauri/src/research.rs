@@ -44,6 +44,14 @@ struct Page { view:WebView, state:Rc<RefCell<WebState>>, revision:Arc<AtomicU64>
 impl Drop for Page {fn drop(&mut self){self.revision.fetch_add(1,Ordering::SeqCst);}}
 thread_local! { static PAGES: RefCell<HashMap<String,Page>> = RefCell::new(HashMap::new()); }
 
+pub(crate) fn close_all<R: Runtime>(app: &tauri::AppHandle<R>) {
+    let _ = app.run_on_main_thread(|| {
+        PAGES.with(|pages| {
+            pages.borrow_mut().clear();
+        });
+    });
+}
+
 fn external(raw:&str)->bool {
     let Ok(url)=tauri::Url::parse(raw) else {return false};
     if !matches!(url.scheme(),"http"|"https") || !url.username().is_empty() || url.password().is_some() {return false;}

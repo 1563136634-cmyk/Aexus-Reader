@@ -8,7 +8,7 @@
 .al-document-selection-scroll>button.al-document-choice:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .al-document-selection-scroll>button.al-document-choice:disabled{cursor:default}
 .al-library-selection-circle{color:var(--muted-text)}
-.al-library-selection-circle[data-selected=true]{color:#458ff4}
+.al-library-selection-circle[data-selected=true]{color:var(--accent)}
 .al-document-choice-icon{display:flex;align-items:center;flex:none;color:var(--secondary-text)}
 .al-document-choice-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--primary-text);font-size:12.5px;line-height:16px;font-weight:500}
 .al-document-choice>small{flex:none;margin-left:auto;color:var(--muted-text);font-size:11px;line-height:14px;font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}

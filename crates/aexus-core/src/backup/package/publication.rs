@@ -15,6 +15,21 @@ use walkdir::WalkDir;
 
 #[derive(Clone,PartialEq,Serialize,Deserialize)]
 struct Tree {identity:[u64;2],contents:String}
+impl Tree {
+    /// Compare two snapshots of a directory tree across renames. On NTFS/APFS/ext4
+    /// the root file identity stays invariant; on FAT32/exFAT/SMB renaming a directory
+    /// can reassign its root entry index while child entries and content hashes remain identical.
+    fn matches_moved(&self, other: &Tree) -> bool {
+        self.contents == other.contents
+    }
+}
+fn opt_matches_moved(actual: Option<&Tree>, expected: Option<&Tree>) -> bool {
+    match (actual, expected) {
+        (None, None) => true,
+        (Some(a), Some(e)) => a.matches_moved(e),
+        _ => false,
+    }
+}
 fn exists(path:&Path)->Result<bool>{
     match fs::symlink_metadata(path){Ok(_)=>Ok(true),Err(e)if e.kind()==ErrorKind::NotFound=>Ok(false),Err(e)=>Err(e.into())}
 }
@@ -31,8 +46,13 @@ fn inspect_tree(root:&Path)->Result<Option<Tree>>{
         h.update((rel.len()as u64).to_le_bytes());h.update(rel);
         h.update([u8::from(meta.is_dir())]);
         let (file_id, changed) = system::stamp(&p,&meta)?;
-        for part in file_id {h.update(part.to_le_bytes());}
-        if p != root {h.update(changed.to_le_bytes());}
+        // Root file_id is recorded in `Tree.identity`. Omitting it from `contents`
+        // keeps content hashes stable across FAT32/exFAT/SMB directory renames where
+        // the moved directory's own entry index can shift while children stay intact.
+        if p != root {
+            for part in file_id {h.update(part.to_le_bytes());}
+            h.update(changed.to_le_bytes());
+        }
         if meta.is_file(){h.update(meta.len().to_le_bytes());}
         // Directory renames change ctime. mtime and child identities survive a same-volume move.
         let time=meta.modified()?.duration_since(UNIX_EPOCH);
@@ -58,7 +78,7 @@ struct Locations {target:PathBuf,parent:PathBuf,lock:PathBuf,journal:PathBuf}
 impl Locations{
     fn new(target:&Path)->Result<Self>{
         let name=leaf(target)?;ensure!(local_name(name),"无效发布目录名");
-        let parent=target.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or(Path::new(".")).canonicalize()?;
+        let parent=crate::portable_path::canonicalize_portable(target.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or(Path::new(".")))?;
         let stem=format!(".aexus-publish-{}",name_hash(name));
         Ok(Self{target:parent.join(name),lock:parent.join(".aexus-backup-publish.lock"),journal:parent.join(format!("{stem}.json")),parent})
     }
@@ -106,25 +126,26 @@ impl Journal{
         let d=inspect_tree(&p.target)?;let s=inspect_tree(&stage)?;let r=inspect_tree(&retained)?;
         // A caller may already have opened the published library after a crash.
         // If the root is still the incoming object, preserve all later edits.
-        let complete=d.as_ref().is_some_and(|actual| actual.identity==self.incoming.identity)
-            && (s.is_none() || self.previous.is_some() && s==self.previous);
-        if complete || d.as_ref()==Some(&self.incoming){
+        let complete=d.as_ref().is_some_and(|actual| actual.identity==self.incoming.identity || actual.matches_moved(&self.incoming))
+            && (s.is_none() || self.previous.as_ref().is_some_and(|prev| s.as_ref().is_some_and(|cur| cur.matches_moved(prev))));
+        if complete || d.as_ref().is_some_and(|cur| cur.matches_moved(&self.incoming)){
             if let Some(previous)=self.previous.as_ref(){
-                if s.as_ref()==Some(previous)&&r.is_none(){
+                if s.as_ref().is_some_and(|cur| cur.matches_moved(previous)) && r.is_none(){
                     system::move_new(&stage,&retained)?;system::directory_sync(&p.parent)?;
                 }else{
                     #[cfg(any(target_os="macos",target_os="linux"))]
-                    if s.is_some() && r.is_none() && inspect_tree(&p.target)?.as_ref()==Some(&self.incoming) {
+                    if s.is_some() && r.is_none() && inspect_tree(&p.target)?.as_ref().is_some_and(|cur| cur.matches_moved(&self.incoming)) {
                         // The system may stop after the exchange but before the
                         // displaced object's identity was checked. Put it back.
-                        system::exchange(&stage,&p.target)?;
-                        system::directory_sync(&p.parent)?;
-                        self.clear(p)?;
-                        bail!("交换期间目标发生变化；原对象已放回，暂存目录保留于 {}",stage.display());
+                        if system::try_exchange(&stage,&p.target)? {
+                            system::directory_sync(&p.parent)?;
+                            self.clear(p)?;
+                            bail!("交换期间目标发生变化；原对象已放回，暂存目录保留于 {}",stage.display());
+                        }
                     }
-                    ensure!(s.is_none()&&(r.as_ref()==Some(previous)||self.previous_empty&&r.is_none()),"旧目录身份变化；所有对象已保留于 {}",p.parent.display());
+                    ensure!(s.is_none()&&(r.as_ref().is_some_and(|cur| cur.matches_moved(previous))||self.previous_empty&&r.is_none()),"旧目录身份变化；所有对象已保留于 {}",p.parent.display());
                 }
-                if self.previous_empty&&inspect_tree(&retained)?.as_ref()==Some(previous){fs::remove_dir(&retained)?;}
+                if self.previous_empty&&inspect_tree(&retained)?.as_ref().is_some_and(|cur| cur.matches_moved(previous)){fs::remove_dir(&retained)?;}
             }else{ensure!(s.is_none()&&r.is_none(),"新目录发布后的身份不一致");}
             return self.clear(p);
         }
@@ -134,16 +155,22 @@ impl Journal{
             if self.previous.is_none(){
                 system::move_new(&stage,&p.target)?;
             }else{
-                #[cfg(any(target_os="macos",target_os="linux"))] {
-                    system::exchange(&stage,&p.target)?;
-                    if inspect_tree(&stage)?!=self.previous{
-                        if inspect_tree(&p.target)?.as_ref()==Some(&self.incoming){system::exchange(&stage,&p.target)?;self.clear(p)?;}
+                #[cfg(any(target_os="macos",target_os="linux"))]
+                let swapped = system::try_exchange(&stage,&p.target)?;
+                #[cfg(not(any(target_os="macos",target_os="linux")))]
+                let swapped = false;
+                if swapped {
+                    if !opt_matches_moved(inspect_tree(&stage)?.as_ref(), self.previous.as_ref()){
+                        #[cfg(any(target_os="macos",target_os="linux"))]
+                        if inspect_tree(&p.target)?.as_ref().is_some_and(|cur| cur.matches_moved(&self.incoming)){
+                            let _ = system::try_exchange(&stage,&p.target);
+                            self.clear(p)?;
+                        }
                         bail!("交换期间目标发生变化；目录已保留于 {}",p.parent.display());
                     }
-                }
-                #[cfg(windows)]{
+                } else {
                     system::move_new(&p.target,&retained)?;system::directory_sync(&p.parent)?;
-                    if inspect_tree(&retained)?!=self.previous {
+                    if !opt_matches_moved(inspect_tree(&retained)?.as_ref(), self.previous.as_ref()) {
                         if !exists(&p.target)?{system::move_new(&retained,&p.target)?;self.clear(p)?;}
                         bail!("发布时目标已改变；目录已保留于 {}",p.parent.display());
                     }
@@ -153,10 +180,10 @@ impl Journal{
             system::directory_sync(&p.parent)?;
             return self.finish(p);
         }
-        // A Windows directory cannot be atomically exchanged. Both sibling renames
-        // are write-through and the journal records the exact before and after objects.
-        if d.is_none()&&self.previous.is_some()&&r==self.previous {
-            if s.as_ref()==Some(&self.incoming){system::move_new(&stage,&p.target)?;}
+        // Windows and non-atomic Unix filesystems (exFAT/FAT32/SMB) publish via two
+        // write-through sibling moves; the journal records the exact before and after trees.
+        if d.is_none()&&self.previous.is_some()&&opt_matches_moved(r.as_ref(), self.previous.as_ref()) {
+            if s.as_ref().is_some_and(|cur| cur.matches_moved(&self.incoming)){system::move_new(&stage,&p.target)?;}
             else{system::move_new(&retained,&p.target)?;system::directory_sync(&p.parent)?;
                 return self.clear(p);}
             system::directory_sync(&p.parent)?;return self.finish(p);

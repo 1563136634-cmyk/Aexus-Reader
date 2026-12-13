@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { api } from "../api/tauri";
+import { invalidateEpubAssetCache } from "../api/epubAssetCache";
 import { DEFAULT_THEME_PRESET, requireThemePreset } from "../types/themePresets";
 import type {
   AexusDocument,
@@ -73,18 +74,25 @@ interface AexusStore {
   showOmniSearch: boolean;
   showShortcuts: boolean;
   toastMessage: string | null;
+  toastId: number;
+  backupNeedsReload: boolean;
+  backupScheduleUnsaved: boolean;
+  reviewUnsaved: boolean;
 
   bootstrap: () => Promise<void>;
   reloadWorkspace: (signal?: AbortSignal) => Promise<void>;
   refreshLibrary: () => Promise<void>;
-  setTheme: (preset: ThemePreset) => Promise<void>;
+  setTheme: (preset: ThemePreset) => Promise<boolean>;
   setRoute: (route: AppRoute) => void;
   setActiveFolderId: (id: string | null) => void;
   setActiveTag: (tag: string | null) => void;
   setShowOmniSearch: (v: boolean) => void;
   setShowShortcuts: (v: boolean) => void;
+  setBackupNeedsReload: (v: boolean) => void;
+  setBackupScheduleUnsaved: (v: boolean) => void;
+  setReviewUnsaved: (v: boolean) => void;
   showToast: (msg: string) => void;
-  setSetting: (key: string, value: string) => Promise<void>;
+  setSetting: (key: string, value: string) => Promise<boolean>;
 }
 
 // Deleting a folder moves its children to its parent, including the open shelf.
@@ -195,6 +203,9 @@ export const useAexusStore = create<AexusStore>((set, get) => ({
   ready: false,
   standaloneFile: null,
   bootstrapError: null,
+  backupNeedsReload: false,
+  backupScheduleUnsaved: false,
+  reviewUnsaved: false,
   appVersion: "",
   platform: "",
   headlessHost: false,
@@ -214,6 +225,7 @@ export const useAexusStore = create<AexusStore>((set, get) => ({
   showOmniSearch: false,
   showShortcuts: false,
   toastMessage: null,
+  toastId: 0,
 
   bootstrap: () => {
     if (bootstrapTask) return bootstrapTask;
@@ -259,8 +271,9 @@ export const useAexusStore = create<AexusStore>((set, get) => ({
         const settings = reviewSettings(snapshot.settings);
         const theme = snapshot.theme;
         document.documentElement.dataset.theme = theme;
+        invalidateEpubAssetCache();
         set(state => ({
-          ...snapshot, settings, theme,
+          ...snapshot, settings, theme, backupNeedsReload: false,
           activeFolderId: retainedFolder(state, snapshot.folders),
           studySets: snapshot.dbPath === state.dbPath
             ? read.merge(snapshot.studySets, state.studySets) : snapshot.studySets,
@@ -298,6 +311,29 @@ export const useAexusStore = create<AexusStore>((set, get) => ({
 
   setRoute: (route) => {
     const current = get().route;
+    if (get().backupNeedsReload && !(route.kind === "library" && route.section === "backup")) {
+      const msg = englishUI(get().settings)
+        ? "Reload the library after backup restoration before navigating away."
+        : "恢复备份后请先重新载入资料库，再切换到其他页面。";
+      get().showToast(msg);
+      return;
+    }
+    if (current.kind === "library" && current.section === "backup" && get().backupScheduleUnsaved &&
+        !(route.kind === "library" && route.section === "backup")) {
+      const msg = englishUI(get().settings)
+        ? "Save or discard your backup schedule changes first."
+        : "请先保存或放弃当前本机备份计划的修改。";
+      get().showToast(msg);
+      return;
+    }
+    if (current.kind === "review" && get().reviewUnsaved &&
+        (route.kind !== "review" || route.studySetId !== current.studySetId)) {
+      const msg = englishUI(get().settings)
+        ? "Save or close the current review form first."
+        : "请先保存或关闭当前复习表单编辑。";
+      get().showToast(msg);
+      return;
+    }
     if (current.kind === "workbook" && (route.kind !== "workbook" || route.path !== current.path)) {
       const request = new CustomEvent<AppRoute>("aexus-leave-workbook", { detail: route, cancelable: true });
       if (!window.dispatchEvent(request)) return;
@@ -310,10 +346,13 @@ export const useAexusStore = create<AexusStore>((set, get) => ({
   setActiveTag: (tag) => set({ activeTag: tag, activeFolderId: null }),
   setShowOmniSearch: (value) => set({ showOmniSearch: value, ...(value && { showShortcuts: false }) }),
   setShowShortcuts: (value) => set({ showShortcuts: value, ...(value && { showOmniSearch: false }) }),
+  setBackupNeedsReload: (value) => set({ backupNeedsReload: value }),
+  setBackupScheduleUnsaved: (value) => set({ backupScheduleUnsaved: value }),
+  setReviewUnsaved: (value) => set({ reviewUnsaved: value }),
 
   showToast: (message) => {
     window.clearTimeout(toastTimer);
-    set({ toastMessage: message });
+    set(state => ({ toastMessage: message, toastId: state.toastId + 1 }));
     toastTimer = window.setTimeout(() => set({ toastMessage: null }), 3200);
   },
 
@@ -337,9 +376,11 @@ export const useAexusStore = create<AexusStore>((set, get) => ({
         },
         ...(theme && { theme }),
       }));
+      return true;
     } catch (error) {
       const label = englishUI(get().settings) ? "Could not save the setting" : "设置保存失败";
       get().showToast(`${label} · ${reason(error)}`);
+      return false;
     }
   },
 }));

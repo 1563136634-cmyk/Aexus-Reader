@@ -512,9 +512,9 @@ impl Graph {
             let mut tmp = tempfile::NamedTempFile::new_in(&path)?;
             tmp.write_all(bytes)?;
             tmp.as_file().sync_all()?;
-            if let Err(e) = tmp.persist_noclobber(&out) {
-                if e.error.kind() != std::io::ErrorKind::AlreadyExists {
-                    return Err(e.error.into());
+            if let Err(e) = crate::portable_path::persist_noclobber_portable(tmp, &out) {
+                if e.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Err(e.into());
                 }
             }
         }

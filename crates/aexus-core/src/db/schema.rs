@@ -118,6 +118,9 @@ impl AexusDatabase {
                     is_origin INTEGER NOT NULL,
                     linked_node_id TEXT NOT NULL DEFAULT ''
                 );
+                CREATE INDEX IF NOT EXISTS idx_virtual_excerpt_members_study ON virtual_excerpt_members(study_set_id);
+                CREATE INDEX IF NOT EXISTS idx_virtual_excerpt_members_group ON virtual_excerpt_members(group_id);
+                CREATE INDEX IF NOT EXISTS idx_virtual_excerpt_members_doc ON virtual_excerpt_members(document_id);
 
                 CREATE TABLE IF NOT EXISTS page_annotations (
                     id TEXT PRIMARY KEY,
@@ -158,6 +161,7 @@ impl AexusDatabase {
                     study_set_id TEXT NOT NULL,
                     payload_json TEXT NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS idx_mindmap_frames_studyset ON mindmap_frames(study_set_id);
 
                 CREATE TABLE IF NOT EXISTS cross_links (
                     id TEXT PRIMARY KEY,
@@ -166,6 +170,7 @@ impl AexusDatabase {
                     target_node_id TEXT NOT NULL,
                     payload_json TEXT NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS idx_cross_links_studyset ON cross_links(study_set_id);
 
                 CREATE TABLE IF NOT EXISTS flashcards (
                     id TEXT PRIMARY KEY,
@@ -176,6 +181,7 @@ impl AexusDatabase {
                     payload_json TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_flashcards_due ON flashcards(study_set_id, due_at);
+                CREATE INDEX IF NOT EXISTS idx_flashcards_study_deck ON flashcards(study_set_id, deck_name);
 
                 CREATE TABLE IF NOT EXISTS native_geometry (
                     table_name TEXT NOT NULL, row_id TEXT NOT NULL, PRIMARY KEY(table_name,row_id)
@@ -184,6 +190,7 @@ impl AexusDatabase {
                 CREATE TABLE IF NOT EXISTS card_link_origins (
                     card_id TEXT PRIMARY KEY, study_set_id TEXT NOT NULL, original_node_id TEXT NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS idx_card_link_origins_study ON card_link_origins(study_set_id);
 
                 CREATE TABLE IF NOT EXISTS review_undo (
                     log_id TEXT PRIMARY KEY,
@@ -232,12 +239,16 @@ impl AexusDatabase {
                     extension TEXT NOT NULL DEFAULT '',
                     PRIMARY KEY(version_id, role, name)
                 );
+                CREATE INDEX IF NOT EXISTS idx_notebook_version_refs_hash
+                    ON notebook_version_refs(hash);
 
                 CREATE TABLE IF NOT EXISTS notebook_version_file_cache (
                     path TEXT PRIMARY KEY,
                     stamp TEXT NOT NULL,
                     hash TEXT NOT NULL REFERENCES notebook_version_objects(hash) ON DELETE CASCADE
                 );
+                CREATE INDEX IF NOT EXISTS idx_notebook_version_file_cache_hash
+                    ON notebook_version_file_cache(hash);
 
                 CREATE VIRTUAL TABLE IF NOT EXISTS aexus_fts USING fts5(
                     entity_kind,

@@ -6,7 +6,8 @@ import { useText } from "../../store/i18n";
 import type { AexusDocument, ParsedEpub } from "../../types/aexus";
 import { ReaderGlyph } from "../common/ReaderGlyph";
 import { pdfPageSource } from "./pdfSelectionLines";
-import { domText, literalMatches, matchRange } from "./readerFindText";
+import { countLiteralMatches, domText, foldedText, literalMatchesFromFolded, matchRange, type FoldedText, type TextMatch } from "./readerFindText";
+import { markdownVisibleText } from "./ReaderArticle";
 import "./ReaderFindBar.css";
 
 interface FindHit { page:number; occurrence:number; ocr:boolean }
@@ -23,19 +24,21 @@ export function ReaderFindBar({doc,epub,source,generation,port,onLocate,onClose}
   const [query,setQueryState]=useState(() => sessionQueries.get(doc.id) ?? ""),[result,setResult]=useState<Result>(empty),[selected,setSelected]=useState(0);
   const [composing,setComposing] = useState(false);
   const autoJump = useRef(false);
-  const setQuery = (next: string) => { autoJump.current = true; sessionQueries.set(doc.id, next); setQueryState(next); };
-  useEffect(() => { autoJump.current = false; setQueryState(sessionQueries.get(doc.id) ?? ""); }, [doc.id]);
+  const userNavigated = useRef(false);
+  const consumedNavigation = useRef(0);
+  const setQuery = (next: string) => { autoJump.current = true; userNavigated.current = false; sessionQueries.set(doc.id, next); setQueryState(next); };
+  useEffect(() => { autoJump.current = false; userNavigated.current = false; setQueryState(sessionQueries.get(doc.id) ?? ""); }, [doc.id]);
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[navigation,setNavigation]=useState(0);
   const locate=useRef(onLocate);locate.current=onLocate;
-  const cache=useRef(new Map<string,Promise<string>>()),worker=useRef(Promise.resolve());
+  const cache=useRef(new Map<string,string>()),cacheChars=useRef(0),worker=useRef(Promise.resolve());
   const identity=useMemo(()=>JSON.stringify([doc.id,doc.filePath,doc.fileSize,doc.virtualPDF,generation]),
     [doc.id,doc.filePath,doc.fileSize,doc.virtualPDF,generation]);
   useLayoutEffect(()=>{input.current?.focus();},[]);
-  useEffect(()=>{cache.current.clear();},[identity]);
+  useEffect(()=>{cache.current.clear();cacheChars.current=0;},[identity]);
   useEffect(()=>{
     const pending=new AbortController(),term=query.trim();
     if(composing || !term){setBusy(false);setError("");setResult(empty);return()=>pending.abort();}
-    setBusy(true);setError("");setResult(empty);setSelected(0);
+    setBusy(true);setError("");setResult(empty);setSelected(0);userNavigated.current=false;
     const timer=window.setTimeout(()=>{
       // Only one page extraction is in flight. A replacement query waits for that
       // page, then an aborted search exits before reading another one.
@@ -49,49 +52,123 @@ export function ReaderFindBar({doc,epub,source,generation,port,onLocate,onClose}
           if(pending.signal.aborted)return;
           if(doc.format==="pdf") {
             const count=doc.virtualPDF?.pages.length??doc.pageCount;
-            for(let page=0;page<count;page++) {
+            const BATCH=32,MAX_CACHE_PAGES=4096,MAX_CACHE_CHARS=12_000_000;
+            const lruGet=(key:string):string|undefined=>{
+              const val=cache.current.get(key);
+              if(val!==undefined){cache.current.delete(key);cache.current.set(key,val);}
+              return val;
+            };
+            const lruSet=(key:string,val:string)=>{
+              const prev=cache.current.get(key);
+              if(prev!==undefined){cacheChars.current-=prev.length;cache.current.delete(key);}
+              cache.current.set(key,val);cacheChars.current+=val.length;
+              while(cache.current.size>MAX_CACHE_PAGES || (cache.current.size>1 && cacheChars.current>MAX_CACHE_CHARS)){
+                const oldest=cache.current.keys().next().value;
+                if(oldest===undefined)break;
+                cacheChars.current-=(cache.current.get(oldest)?.length??0);
+                cache.current.delete(oldest);
+              }
+            };
+            const publishProgress=()=>{
               if(pending.signal.aborted)return;
-              const {sourceId,sourcePage}=pdfPageSource(doc,page),key=sourceId+"|"+sourcePage;
-              let pendingText=cache.current.get(key);
-              if(!pendingText){
-                const request=api.getPdfPageText(sourceId,sourcePage);
-                pendingText=request;
-                cache.current.set(key,request);
-                void request.catch(()=>{if(cache.current.get(key)===request)cache.current.delete(key);});
-                if(cache.current.size>256)cache.current.delete(cache.current.keys().next().value!);
+              setResult({query:term,hits:[...hits],limited});
+              if(hits.length && autoJump.current){
+                autoJump.current=false;
+                setNavigation(value=>value+1);
+                locate.current(hits[0].page);
               }
-              const text=await pendingText;if(pending.signal.aborted)return;
-              const matches=literalMatches(text,term,10_001-hits.length);
-              if(matches.length) {
-                for(let occurrence=0;occurrence<matches.length;occurrence++)if(!add({page,occurrence,ocr:false},10_000))break;
-              } else {
-                if(!ocrByPage){
-                  const rows=await indexed();
-                  if(pending.signal.aborted)return;
-                  ocrByPage=new Map(rows.map(row=>[row.pageIndex,row.ocrText] as const));
+            };
+            let lastYield=performance.now();
+            for(let batchStart=0;batchStart<count;batchStart+=BATCH) {
+              if(pending.signal.aborted)return;
+              const batchEnd=Math.min(count,batchStart+BATCH);
+              const missingBySource=new Map<string,number[]>();
+              for(let page=batchStart;page<batchEnd;page++) {
+                const {sourceId,sourcePage}=pdfPageSource(doc,page),key=sourceId+"|"+sourcePage;
+                if(!cache.current.has(key)){
+                  const list=missingBySource.get(sourceId)??[];
+                  if(!list.includes(sourcePage))list.push(sourcePage);
+                  missingBySource.set(sourceId,list);
                 }
-                const ocr=ocrByPage.get(page);
-                if(ocr&&literalMatches(ocr,term,1).length)add({page,occurrence:0,ocr:true},10_000);
               }
+              const batchTexts=new Map<string,string>();
+              for(const [sourceId,sourcePages] of missingBySource) {
+                if(pending.signal.aborted)return;
+                const batchRows=await api.getPdfPagesTextBatch(sourceId,sourcePages);
+                if(pending.signal.aborted)return;
+                for(const [sourcePage,text] of batchRows) {
+                  const key=sourceId+"|"+sourcePage;
+                  batchTexts.set(key,text);
+                  lruSet(key,text);
+                }
+                lastYield=performance.now();
+              }
+              const hitsBefore=hits.length;
+              for(let page=batchStart;page<batchEnd;page++) {
+                if(pending.signal.aborted)return;
+                if(performance.now()-lastYield>12){
+                  await new Promise<void>(resolve=>window.setTimeout(resolve,0));
+                  if(pending.signal.aborted)return;
+                  lastYield=performance.now();
+                }
+                const {sourceId,sourcePage}=pdfPageSource(doc,page),key=sourceId+"|"+sourcePage;
+                const cachedText=batchTexts.get(key)??lruGet(key);
+                const text=cachedText!==undefined?cachedText:await api.getPdfPageText(sourceId,sourcePage);
+                if(pending.signal.aborted)return;
+                if(cachedText===undefined)lruSet(key,text);
+                const matchCount=countLiteralMatches(text,term,10_001-hits.length);
+                if(matchCount) {
+                  for(let occurrence=0;occurrence<matchCount;occurrence++)if(!add({page,occurrence,ocr:false},10_000))break;
+                } else {
+                  if(!ocrByPage){
+                    const rows=await indexed();
+                    if(pending.signal.aborted)return;
+                    ocrByPage=new Map(rows.map(row=>[row.pageIndex,row.ocrText] as const));
+                  }
+                  const ocr=ocrByPage.get(page);
+                  if(ocr&&countLiteralMatches(ocr,term,1)>0)add({page,occurrence:0,ocr:true},10_000);
+                }
+                if(limited)break;
+              }
+              if(hits.length>hitsBefore && batchEnd<count)publishProgress();
               if(limited)break;
             }
           } else if(doc.format==="epub") {
+            let lastYield = performance.now();
             for(const chapter of epub?.chapters??[]) {
               if(pending.signal.aborted)return;
-              if(literalMatches(chapter.plainText,term,1).length||literalMatches(chapter.title,term,1).length) {
+              if(performance.now()-lastYield>12){
+                await new Promise<void>(resolve=>window.setTimeout(resolve,0));
+                if(pending.signal.aborted)return;
+                lastYield=performance.now();
+              }
+              const matchCount=countLiteralMatches(chapter.plainText,term,2_001-hits.length);
+              if(matchCount) {
+                for(let occurrence=0;occurrence<matchCount;occurrence++)if(!add({page:chapter.index,occurrence,ocr:false},2_000))break;
+              } else if(countLiteralMatches(chapter.title,term,1)>0) {
                 if(!add({page:chapter.index,occurrence:0,ocr:false},2_000))break;
               }
+              if(limited)break;
             }
-          } else if(doc.format==="markdown"&&literalMatches(source,term,1).length) {
-            add({page:0,occurrence:0,ocr:false},2_000);
+          } else if(doc.format==="markdown") {
+            const plainText=/\.txt$/i.test(doc.filePath);
+            const mountedArticle=port.current?.querySelector<HTMLElement>(".ar-reader-article");
+            const visible=mountedArticle?domText(mountedArticle,"").text:markdownVisibleText(source,plainText);
+            const matchCount=countLiteralMatches(visible,term,2_001-hits.length);
+            for(let occurrence=0;occurrence<matchCount;occurrence++)if(!add({page:0,occurrence,ocr:false},2_000))break;
           }
-          if(!hits.length&&doc.format!=="pdf") {
-            for(const row of await indexed())if(literalMatches(row.rawText+"\n"+row.ocrText,term,1).length) {
+          if(!hits.length&&doc.format!=="pdf"&&doc.format!=="markdown") {
+            const rows=await indexed();
+            if(pending.signal.aborted)return;
+            for(const row of rows)if(countLiteralMatches(row.rawText+"\n"+row.ocrText,term,1)>0) {
               if(!add({page:row.pageIndex,occurrence:0,ocr:doc.format==="image"},2_000))break;
             }
           }
           if(pending.signal.aborted)return;
-          setResult({query:term,hits,limited});setSelected(0);setBusy(false);
+          setResult({query:term,hits,limited});
+          if(!userNavigated.current) setSelected(0);
+          else setSelected(prev=>hits.length?Math.min(prev,hits.length-1):0);
+          setBusy(false);
           if(hits.length && autoJump.current) {
             autoJump.current = false;
             setNavigation(value=>value+1);
@@ -104,61 +181,101 @@ export function ReaderFindBar({doc,epub,source,generation,port,onLocate,onClose}
   },[query,composing,identity,doc.format,doc.pageCount,epub,source]);
 
   const hit=result.hits[selected];
+  const paintStateRef=useRef({query:result.query,hit,navigation});
+  paintStateRef.current={query:result.query,hit,navigation};
+  const repaintRef=useRef<()=>void>(()=>{});
   function step(delta:number) {
     if(!result.hits.length)return;
+    userNavigated.current=true;
     const index=(selected+delta+result.hits.length)%result.hits.length;
     setSelected(index);setNavigation(value=>value+1);locate.current(result.hits[index].page);
   }
+  const textCacheRef=useRef(new WeakMap<HTMLElement,{dom:ReturnType<typeof domText>;folded:FoldedText;query:string;limit:number;matches:TextMatch[]}>());
   useLayoutEffect(()=>{
-    const viewport=port.current;if(!viewport||!result.query)return;
-    let frame=0,consumed=false;
+    const viewport=port.current;if(!viewport)return;
+    let frame=0;
     const overlays:HTMLElement[]=[];
     function clear(){for(const overlay of overlays)overlay.remove();overlays.length=0;}
     function paint(){
       frame=0;clear();
+      const {query:activeQuery,hit:activeHit,navigation:activeNav}=paintStateRef.current;
+      if(!activeQuery)return;
+      const textCache=textCacheRef.current;
       for(const paper of viewport!.querySelectorAll<HTMLElement>(".ar-reader-page")) {
         resize.observe(paper);
         const page=Number(paper.dataset.pageIndex),textRoot=paper.querySelector<HTMLElement>(".ar-pdf-text,.ar-reader-article");
         if(!textRoot)continue;
-        const text=domText(textRoot,doc.format==="pdf"?"\n":"");
-        const matches=literalMatches(text.text,result.query,Math.max(129,hit?.page===page?hit.occurrence+1:0));
+        const neededLimit=Math.max(129,activeHit?.page===page?activeHit.occurrence+1:0);
+        let cached=textCache.get(textRoot);
+        if(!cached) {
+          const dom=domText(textRoot,doc.format==="pdf"?"\n":"");
+          const folded=foldedText(dom.text);
+          const matches=literalMatchesFromFolded(folded,activeQuery,neededLimit);
+          cached={dom,folded,query:activeQuery,limit:neededLimit,matches};
+          textCache.set(textRoot,cached);
+        } else if(cached.query!==activeQuery || cached.limit<neededLimit) {
+          cached.query=activeQuery;
+          cached.limit=neededLimit;
+          cached.matches=literalMatchesFromFolded(cached.folded,activeQuery,neededLimit);
+        }
+        const {dom:text,matches}=cached;
         const overlay=document.createElement("span");overlay.className="ar-find-highlights";overlay.setAttribute("aria-hidden","true");
         const box=paper.getBoundingClientRect();
+        const slice=paper.closest<HTMLElement>(".ar-page-slice");
+        const clip=slice?.getBoundingClientRect();
         let active:DOMRect|undefined;
         for(const [index,match] of matches.entries()) {
-          if(index>=128&&!(hit?.page===page&&hit.occurrence===index))continue;
+          if(index>=128&&!(activeHit?.page===page&&activeHit.occurrence===index))continue;
           const range=matchRange(text.nodes,match);if(!range)continue;
-          const current=hit?.page===page&&!hit.ocr&&(doc.format!=="pdf"||index===hit.occurrence);
+          const current=activeHit?.page===page&&!activeHit.ocr&&index===activeHit.occurrence;
           for(const rect of range.getClientRects()) {
             if(rect.width<=0||rect.height<=0)continue;
+            if(clip && (rect.bottom<=clip.top+0.5 || rect.top>=clip.bottom-0.5))continue;
             const mark=document.createElement("i");mark.dataset.current=String(current);
             Object.assign(mark.style,{left:rect.left-box.left+"px",top:rect.top-box.top+"px",width:rect.width+"px",height:rect.height+"px"});
             overlay.append(mark);if(current&&!active)active=rect;
           }
         }
         if(overlay.childElementCount){paper.append(overlay);overlays.push(overlay);}
-        if(active&&!consumed&&navigation>0) {
+        if(active&&activeNav>0&&consumedNavigation.current!==activeNav) {
           const rect=viewport!.getBoundingClientRect();
           if(doc.format==="epub"&&paper.classList.contains("ar-epub-flow")) {
             const stride=Number(paper.dataset.epubStride)||rect.width;
             const left=viewport!.scrollLeft+active.left-rect.left;
             viewport!.scrollTo({left:Math.max(0,Math.floor(left/stride)*stride),behavior:"instant"});
           } else {
-            viewport!.scrollBy({top:active.top-rect.top-rect.height/2,left:Math.max(0,active.left-rect.right),behavior:"instant"});
+            const leftDelta=active.left<rect.left?active.left-rect.left-24:active.right>rect.right?active.right-rect.right+24:0;
+            viewport!.scrollBy({top:active.top-rect.top-rect.height/2,left:leftDelta,behavior:"instant"});
           }
-          consumed=true;
+          consumedNavigation.current=activeNav;
         }
       }
     }
-    const schedule=()=>{if(!frame)frame=requestAnimationFrame(paint);};
+    const schedule=()=>{if(!frame&&paintStateRef.current.query)frame=requestAnimationFrame(paint);};
+    repaintRef.current=paint;
     const changes=new MutationObserver(records=>{
-      if(records.some(record=>record.type==="characterData"||!Array.from([...record.addedNodes,...record.removedNodes]).every(node=>node instanceof Element&&node.classList.contains("ar-find-highlights"))))schedule();
+      let dirty=false;
+      for(const record of records) {
+        if(record.type!=="characterData" && Array.from([...record.addedNodes,...record.removedNodes]).every(node=>node instanceof Element&&node.classList.contains("ar-find-highlights"))) continue;
+        dirty=true;
+        const host=record.target instanceof Element ? record.target : record.target.parentElement;
+        const root=host?.closest<HTMLElement>(".ar-pdf-text,.ar-reader-article");
+        if(root) {
+          textCacheRef.current.delete(root);
+        } else {
+          for(const child of host?.querySelectorAll<HTMLElement>(".ar-pdf-text,.ar-reader-article")??[]) textCacheRef.current.delete(child);
+        }
+      }
+      if(dirty) schedule();
     });
     changes.observe(viewport,{childList:true,subtree:true,characterData:true});
     const resize=new ResizeObserver(schedule);resize.observe(viewport);
     viewport.addEventListener("load",schedule,true);paint();
-    return()=>{changes.disconnect();resize.disconnect();viewport.removeEventListener("load",schedule,true);cancelAnimationFrame(frame);clear();};
-  },[result,selected,navigation,doc.format,port]);
+    return()=>{repaintRef.current=()=>{};changes.disconnect();resize.disconnect();viewport.removeEventListener("load",schedule,true);cancelAnimationFrame(frame);clear();};
+  },[doc.format,port]);
+  useLayoutEffect(()=>{
+    repaintRef.current();
+  },[result,selected,navigation]);
 
   const status=busy?t("搜索中…","Searching…"):error?t("搜索不可用","Search unavailable"):result.hits.length?
     (selected+1)+" / "+result.hits.length+(result.limited?"+":"")+(hit?.ocr?t(" · OCR 页级"," · OCR page"):""):t("无匹配","No matches");

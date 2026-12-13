@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useContext, useEffect, useRef } from "react";
+import { StandaloneOwnerContext } from "../../store/standaloneOwner";
 import { useText } from "../../store/i18n";
 import { Braces, Calendar, CircleDot, FileText, Frame, GitMerge, ImagePlus, Link2, MessageSquare, Network, Sigma, Sticker, Tags, X } from "lucide-react";
 
@@ -13,11 +14,20 @@ interface Props {
 }
 export function MapInsertPanel({hasTopic,onClose,detail,annotation,callout,float}:Props){
   const t=useText();
+  const scopedOwner = useContext(StandaloneOwnerContext);
+  const panelRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    const onKey = (e: KeyboardEvent) => {
+      if (scopedOwner?.active() === false || !panelRef.current?.getClientRects().length) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (document.querySelector('dialog[open],[aria-modal="true"],[role="menu"]:not([hidden])')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose, scopedOwner]);
   const choices=[
     [t("超链接","Hyperlink"),Link2,()=>detail("links"),false],
     [t("主题链接","Topic link"),Network,()=>detail("links"),false],
@@ -33,7 +43,7 @@ export function MapInsertPanel({hasTopic,onClose,detail,annotation,callout,float
     [t("标签","Label"),Tags,()=>detail("details"),false],
     [t("图标与贴纸","Icons and stickers"),Sticker,()=>detail("marker"),true]
   ] as const;
-  return <section className="mm-insert" data-map-detail="insert" role="dialog" aria-label={t("插入","Insert")}>
+  return <section ref={panelRef} className="mm-insert" data-map-detail="insert" role="dialog" aria-label={t("插入","Insert")}>
     <header><strong>{t("插入","Insert")}</strong><button aria-label={t("关闭","Close")} onClick={onClose}><X size={14}/></button></header>
     {choices.map(([name,Icon,act,alwaysEnabled],i)=><button className={i===5||i===10?"mm-insert-divider":undefined} key={name} disabled={!hasTopic&&!alwaysEnabled} onClick={act}><Icon size={14}/>{name}</button>)}
   </section>;

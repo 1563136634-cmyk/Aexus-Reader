@@ -71,7 +71,7 @@ function BookSource({ doc, page, zoom, excerpt, card, navigate, t, revision }: {
   const chapter = epub?.data?.chapters[page];
   const source = chapter?.html || chapter?.plainText || text?.data;
   if (error || source === undefined) return <p>{error ?? (epub?.data ? t("章节不存在","Chapter unavailable") : t("正在载入原文…","Loading source…"))}</p>;
-  return <div className="rv-source-text" ref={article}><ReaderArticle source={source} markdown={doc.format === "markdown"} plainText={doc.format==="markdown"&&/\.txt$/i.test(doc.filePath)} fontSize={12 * zoom} lineHeight={1.55} chapters={epub?.data?.chapters} index={page}
+  return <div className="rv-source-text" ref={article}><ReaderArticle documentId={doc.id} source={source} markdown={doc.format === "markdown"} plainText={doc.format==="markdown"&&/\.txt$/i.test(doc.filePath)} fontSize={12 * zoom} lineHeight={1.55} chapters={epub?.data?.chapters} index={page}
     onNavigate={(index,id) => { if(index === page){if(id)jump(id);return;} anchor.current = id; navigate(index); }} /></div>;
 }
 
@@ -84,11 +84,14 @@ interface SourceProps {
   t: Translate;
   back: boolean;
   logs: ReviewLog[];
+  logsLoading?: boolean;
+  logsError?: string;
+  onRetryLogs?: () => void;
   preview: () => void;
   onBranch: (branch: ReviewBranch) => void;
 }
 
-export function ReviewSource({resources,card,perspective,close,t,revision,back,logs,preview,onBranch}: SourceProps) {
+export function ReviewSource({resources,card,perspective,close,t,revision,back,logs,logsLoading,logsError,onRetryLogs,preview,onBranch}: SourceProps) {
   const documents = useAexusStore(s => s.documents);
   const db = useAexusStore(s => s.dbPath);
   const [opening, setOpening] = useState(false), openingRequest = useRef(false);
@@ -153,9 +156,9 @@ export function ReviewSource({resources,card,perspective,close,t,revision,back,l
         onClick={()=>jumpToMap?jump(card,true):openBook()}><ExternalLink size={14.5} strokeWidth={1.48}/></button>
       <button type="button" aria-label={t("收起右侧对照抽屉","Close context")} onClick={close}><X size={12.5} strokeWidth={1.48}/></button>
     </header>
-    {perspective === "card" && (context ? <ReviewSourceCard {...{card,context,back,logs,documents,opening,openMap,openBook,preview:previewExcerpt,t}}/> : status)}
+    {perspective === "card" && (context ? <ReviewSourceCard {...{card,context,back,logs,logsLoading,logsError,onRetryLogs,documents,opening,openMap,openBook,preview:previewExcerpt,t}}/> : status)}
     {book && <div className="rv-source-book">
-    {doc && <nav><BookOpen size={13}/><span title={doc.title}>{doc.title}</span><button disabled={page <= 0} onClick={() => setOffset(page - 1 - anchor)}><ChevronLeft size={13}/></button><button type="button" className={"rv-page-anchor" + (page === anchor ? " is-anchor" : "")} title={t("返回卡片锚点页","Jump back to card anchor page")} onClick={() => setOffset(0)}>p.{page + 1}/{Math.max(1,doc.pageCount)}</button><button disabled={page + 1 >= doc.pageCount} onClick={() => setOffset(page + 1 - anchor)}><ChevronRight size={13}/></button>
+    {doc && <nav><BookOpen size={13}/><span title={doc.title}>{doc.title}</span><button type="button" aria-label={t("上一页","Previous page")} title={t("上一页","Previous page")} disabled={page <= 0} onClick={() => setOffset(page - 1 - anchor)}><ChevronLeft size={13}/></button><button type="button" className={"rv-page-anchor" + (page === anchor ? " is-anchor" : "")} title={t("返回卡片锚点页","Jump back to card anchor page")} onClick={() => setOffset(0)}>p.{page + 1}/{Math.max(1,doc.pageCount)}</button><button type="button" aria-label={t("下一页","Next page")} title={t("下一页","Next page")} disabled={page + 1 >= doc.pageCount} onClick={() => setOffset(page + 1 - anchor)}><ChevronRight size={13}/></button>
       {doc.format !== "media" && <><button title={t("缩小","Zoom out")} disabled={zoom <= .7} onClick={() => setZoom(Math.max(.7,zoom - .25))}><Minus size={12}/></button><button onClick={() => setZoom(1)}>{t("适宽","Fit")}</button><button title={t("放大","Zoom in")} disabled={zoom >= 2.5} onClick={() => setZoom(Math.min(2.5,zoom + .25))}><Plus size={12}/></button></>}</nav>}
     <div className="rv-source-scroll"><div className="rv-source-page">{doc ? <BookSource key={doc.id} revision={revision} card={sourceCard(chosen)} doc={doc} page={page} zoom={zoom} excerpt={excerpt} navigate={p=>setOffset(p-anchor)} t={t} /> : !context ? status : <p>{t("此卡片没有可打开的原文文档","No source document is linked to this card")}</p>}</div></div>
     </div>}

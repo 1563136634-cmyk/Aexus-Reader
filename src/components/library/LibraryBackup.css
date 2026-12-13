@@ -24,9 +24,13 @@
   display:flex; align-items:center; gap:6px; position:relative; padding:0 6px 2px; height:38px;
   background:transparent; font-weight:500; font-size:13px; color:var(--secondary-text); white-space:nowrap;
 }
-.al-backup > nav button[aria-pressed=true] { color:var(--accent); font-weight:600; }
+.al-backup > nav button[aria-pressed=true] { color:var(--primary-text); font-weight:600; }
+.al-backup > nav button[aria-pressed=true] svg { color:var(--accent); }
 .al-backup > nav button[aria-pressed=true]::after {
-  content:""; position:absolute; inset:auto 0 0; height:2px; border-radius:2px; background:currentColor;
+  content:""; position:absolute; inset:auto 0 0; height:2px; border-radius:2px; background:var(--accent);
+}
+.al-backup > nav button .ab-dirty-dot {
+  width:6px; height:6px; border-radius:50%; background:var(--status-warning); flex:none;
 }
 .ab-scroll { flex:1; overflow:auto; }
 .al-backup fieldset,.al-backup section { display:flex; flex-direction:column; align-items:stretch; gap:12px; min-width:0; }
@@ -37,7 +41,7 @@
 }
 .al-backup section h3 { margin:0; font-size:14px; line-height:18px; font-weight:600; }
 .al-backup fieldset p { margin:0; }
-.al-backup fieldset :is([role=alert],.ab-warning) { white-space:normal; overflow-wrap:anywhere; color:var(--status-danger); user-select:text; }
+.al-backup fieldset :is([role=alert],.ab-warning) { white-space:normal; overflow-wrap:anywhere; color:var(--danger-text); user-select:text; }
 .al-backup section hr { border:none; height:.5px; width:100%; margin:0; background:var(--divider); }
 .al-backup section button {
   height:28px; padding:0 14px; border-radius:6px; box-shadow:inset 0 0 0 .5px var(--card-border);
@@ -57,7 +61,7 @@
 .ab-mode>span { display:flex; align-items:center; gap:8px; font-size:13px; height:20px; font-weight:600; }
 .ab-mode>span svg { width:20px; color:var(--secondary-text); }
 .ab-mode i { margin-left:auto; display:grid; place-items:center; width:14px; height:14px; flex:none; color:var(--muted-text); box-shadow:inset 0 0 0 1.1px currentColor; border-radius:50%; }
-.ab-mode i svg { width:11px; color:white; }
+.ab-mode i svg { width:11px; color:var(--on-accent); }
 .al-backup .ab-ranges .ab-mode[aria-pressed=true] {
   background:var(--selection-fill); box-shadow:inset 0 0 0 1.25px var(--accent);
 }

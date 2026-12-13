@@ -133,7 +133,21 @@ export function useReaderZoom({ document: doc, studySetID, scopeKey, primary: re
       report: error => useAexusStore.getState().showToast(error instanceof Error ? error.message : String(error)),
     });
     controller.current = owned;
-    const resize = new ResizeObserver(schedule), changes = new MutationObserver(schedule);
+    const ignoredOverlay = ".ar-ink, .ar-ink-textboxes, .ar-find-highlights, .ar-excerpt-fills, .ar-jump-marker";
+    const resize = new ResizeObserver(schedule), changes = new MutationObserver(records => {
+      const relevant = records.some(record => {
+        const el = record.target instanceof Element ? record.target : record.target.parentElement;
+        if (el?.closest(ignoredOverlay)) return false;
+        if (record.type === "childList") {
+          const allIgnored = [...record.addedNodes, ...record.removedNodes].every(
+            node => node instanceof Element && (node.matches(ignoredOverlay) || Boolean(node.closest(ignoredOverlay)))
+          );
+          if (allIgnored) return false;
+        }
+        return true;
+      });
+      if (relevant) schedule();
+    });
     resize.observe(host);
     changes.observe(host, { subtree: true, childList: true, attributes: true,
       attributeFilter: ["style", "class", "data-paper-width", "data-reader-source-crop", "data-reader-source-width-pt"] });

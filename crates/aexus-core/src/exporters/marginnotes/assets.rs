@@ -117,7 +117,9 @@ impl Assets {
                     .collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
                 target.execute("DELETE FROM document_pages WHERE document_id=?", [id])?;
                 target.execute(
-                    "DELETE FROM aexus_fts WHERE entity_kind='documentPage' AND document_id=?",
+                    "DELETE FROM aexus_fts WHERE document_id=?1
+                     AND (entity_kind='documentPage'
+                       OR (entity_kind='ocrText' AND coalesce(study_set_id,'')='' AND entity_id=(document_id||'#ocr'||page_index)))",
                     [id],
                 )?;
                 for (i, text) in prepared.texts.iter().enumerate() {
@@ -485,7 +487,11 @@ fn prepare_document(
                 ".marginnotes 的配套 PDF 分页不完整"
             );
             doc.file_path = out.to_str().context("不可表示的 PDF 路径")?.into();
-            doc.original_file_path = Some(input.canonicalize()?.to_string_lossy().into_owned());
+            doc.original_file_path = Some(
+                crate::portable_path::canonicalize_portable(input)?
+                    .to_string_lossy()
+                    .into_owned(),
+            );
             doc.file_size = i64::try_from(bytes)?;
             doc.page_count = count;
             doc.current_page = doc.current_page.clamp(0, count - 1);

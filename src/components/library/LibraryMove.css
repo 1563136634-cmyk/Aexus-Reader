@@ -5,18 +5,18 @@
 .al-move-search { gap: 6px; }
 .al-move-search > svg { flex: none; color: var(--muted-text); }
 .al-move-search:focus-within > svg { color: var(--accent); }
-.al-dialog .al-move-list { height: 196px; overflow-y: auto; flex: none; scrollbar-width: thin; }
+.al-dialog .al-move-list { height: 196px; overflow-y: auto; flex: none; }
 .al-library .al-dialog .al-move-choice {
   display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px;
   border: 0; border-radius: 0; background: transparent; color: var(--primary-text);
   box-shadow: inset 0 -.5px color-mix(in srgb,var(--divider) 50%,transparent);
   font-size: 12px; line-height: 1.3; font-weight: 400; text-align: left;
 }
-.al-library .al-dialog .al-move-choice[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 600; }
+.al-library .al-dialog .al-move-choice[aria-pressed="true"] { background: var(--primary-btn-bg); color: var(--primary-btn-fg); font-size: 13px; font-weight: 600; }
 .al-library .al-dialog .al-move-choice:disabled { opacity: 1; cursor: default; }
 .al-move-choice > svg,.al-move-indent { flex: none; }
 .al-move-choice > svg { color: var(--secondary-text); }
-.al-move-choice[aria-pressed="true"] > svg { color: var(--on-accent); }
+.al-move-choice[aria-pressed="true"] > svg { color: var(--primary-btn-fg); }
 .al-move-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .al-move-choice > small { flex: none; color: var(--muted-text); font-size: 11px; font-weight: 400; }
 .al-dialog .al-move-summary { color: var(--secondary-text); font-size: 11px; line-height: 14px; overflow: hidden; white-space: nowrap; }

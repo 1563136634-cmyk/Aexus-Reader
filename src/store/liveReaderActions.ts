@@ -22,11 +22,21 @@ function active(request: LiveRequest, route: AppRoute) {
 
 export function guardLiveDeparture(request: LiveRequest, route: AppRoute) {
   active(request, route);
+  const store = useAexusStore.getState();
+  if (store.backupNeedsReload) {
+    throw new Error("Reload the library after backup restoration before switching workspaces.");
+  }
+  if (route.kind === "library" && route.section === "backup" && store.backupScheduleUnsaved) {
+    throw new Error("Save or discard the unsaved backup schedule before switching workspaces.");
+  }
+  if (route.kind === "review" && store.reviewUnsaved) {
+    throw new Error("Save or close the current review form before switching workspaces.");
+  }
   const composingEditor = document.activeElement?.closest('[data-livecode-editor=true][data-composing=true]');
   if (composingEditor || document.querySelector('dialog[open],[aria-modal=true],[data-reader-pending-edit=true],[data-workbook-editing=true],.gs-editor,.mm-tree-text input,.mm-sheetbar input,.mm-outline-notes,.mm-task-pop')) {
     throw new Error("Finish the current dialog or edit before switching readers.");
   }
-  if (route.kind === "workbook" && useAexusStore.getState().standaloneFile?.isDirty) {
+  if (route.kind === "workbook" && store.standaloneFile?.isDirty) {
     throw new Error("Save the standalone workbook before switching workspaces.");
   }
   if (route.kind !== "study") return;

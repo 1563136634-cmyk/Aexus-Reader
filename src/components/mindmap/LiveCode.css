@@ -110,7 +110,12 @@
 }
 /* Native dark gutter roles multiply chrome by .86/.86/.88 and add .12/.12/.14 to its separator. */
 [data-theme="darkBlack"] .lc-pane { --lc-gutter-bg:#1c1c1d; --lc-gutter-divider:#55555a; }
-[data-theme="softGray"] .lc-pane { --lc-gutter-bg:#3a3a3e; --lc-gutter-divider:#85848d; }
+[data-theme="softGray"] .lc-pane {
+  --lc-gutter-bg:#3a3a3e; --lc-gutter-divider:#85848d;
+  --lc-fence:#ccd2e2; --lc-quote:#d4dbe8; --lc-unchecked:#cad0df; --lc-comment:#b4dde3; --lc-gutter-ink:#ccd2e2;
+  --lc-heading:#a6cfff; --lc-bullet:#a8cbff; --lc-tags:#d5c4ff; --lc-value:#c8d2ff;
+  --lc-root:#ffb4ab; --lc-hash:#ffafa5; --lc-key:#88e5f0; --lc-priority:#ffb3c1; --lc-math:#e0c0fe; --lc-callout:#fde047; --lc-checked:#78ecb8; --lc-assignee:#6eead9;
+}
 .lc-toolbar {
   box-sizing: border-box;
   flex: 0 0 calc(36px + var(--lc-hairline));
@@ -181,11 +186,14 @@
 .lc-status[aria-disabled="true"] { cursor: default; }
 .lc-status i { height: 6.5px; width: 6.5px; border-radius: 50%; background: var(--status-warning); }
 .lc-status.lc-ok i { background: #22c55e; }
-.lc-toolbar .lc-status.lc-alert { color: #d97805; font-weight: 600; background: rgb(245 158 11 / 14%); }
+.lc-toolbar .lc-status.lc-alert { color: #9a3412; font-weight: 600; background: color-mix(in srgb, var(--status-warning) 16%, transparent); }
+:is([data-theme="darkBlack"], [data-theme="softGray"]) .lc-toolbar .lc-status.lc-alert { color: #fbbf24; }
+[data-theme="softGray"] .lc-toolbar .lc-status.lc-alert { color: #fef08a; background: color-mix(in srgb, #000 28%, transparent); }
 .lc-footer button { height: 26px; gap: 4px; padding-inline: 9px; }
 .lc-footer > .lc-png + .lc-menu-anchor > button { gap: 3px; padding-inline: var(--lc-copy-padding); }
-.lc-footer .lc-png { font-weight: 600; color: var(--accent); background: var(--selection-fill); --lc-button-border: color-mix(in srgb, var(--accent) 28%, transparent); }
-:is([data-theme="darkBlack"], [data-theme="softGray"]) .lc-footer .lc-png { color: #8fc9ff; background: color-mix(in srgb, var(--accent) 24%, transparent); --lc-button-border: color-mix(in srgb, var(--accent) 50%, transparent); }
+.lc-footer .lc-png { font-weight: 600; color: #1652a8; background: var(--selection-fill); --lc-button-border: color-mix(in srgb, var(--accent) 34%, transparent); }
+:is([data-theme="darkBlack"], [data-theme="softGray"]) .lc-footer .lc-png { color: #9cd0ff; background: color-mix(in srgb, var(--accent) 26%, transparent); --lc-button-border: color-mix(in srgb, var(--accent) 52%, transparent); }
+[data-theme="softGray"] .lc-footer .lc-png { color: #ffffff; background: color-mix(in srgb, #1d4ed8 55%, transparent); --lc-button-border: color-mix(in srgb, #93c5fd 55%, transparent); }
 .lc-code-icon { display: block; flex: none; }
 .lc-menu-anchor { position: relative; min-width: 0; }
 .lc-menu {
@@ -207,14 +215,17 @@
 }
 .lc-menu.lc-right { left: auto; right: 0; }
 .lc-menu.lc-up { top: auto; bottom: calc(100% + 4px); }
-.lc-footer .lc-copied { color: #16A34A; }
+.lc-footer .lc-copied { color: #047857; }
+:is([data-theme="darkBlack"], [data-theme="softGray"]) .lc-footer .lc-copied { color: #6ee7b7; }
 .lc-menu hr { border: 0; border-top: .5px solid var(--divider); margin: 4px 6px; }
 .lc-menu button { width: 100%; display: flex; justify-content: flex-start; padding: 5px 8px; min-height: 26px; height: auto; border: 0; box-shadow: none; text-align: start; font-weight: 450; background: transparent; }
 .lc-menu span, .lc-diagnostics { font-size: 11.5px; overflow-wrap: anywhere; }
 .lc-diagnostics { width: min(290px, 88cqw); padding: 10px; }
 .lc-diagnostics p { line-height: 1.5; margin: 6px 0; }
 .lc-diag-row { display: flex; align-items: flex-start; gap: 6px; }
-.lc-diag-line { flex: none; padding: 1px 5px; border-radius: 4px; background: rgb(245 158 11 / 16%); color: #d97805; font: 600 10.5px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.lc-diag-line { flex: none; padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, var(--status-warning) 18%, transparent); color: #9a3412; font: 600 10.5px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; }
+:is([data-theme="darkBlack"], [data-theme="softGray"]) .lc-diag-line { color: #fde047; }
+[data-theme="softGray"] .lc-diag-line { color: #fef08a; background: color-mix(in srgb, #000 28%, transparent); }
 .lc-divider { position: absolute; z-index: 3; top: 0; right: -3px; width: 6px; bottom: 0; cursor: col-resize; touch-action: none; }
 .lc-divider::before { content: ""; position: absolute; inset-block: 0; left: 50%; width: var(--mm-rule-height, var(--hairline, 1px)); background: var(--divider); pointer-events: none; transition: width 110ms ease, background-color 110ms ease, transform 110ms ease; }
 .lc-divider:hover::before, .lc-divider:active::before { width: 2px; transform: translateX(-0.5px); background: var(--accent); }
@@ -314,6 +325,7 @@
 .lc-callout, .lc-bracket { color: var(--lc-callout); }
 .lc-due { color: #b45309; }
 :is([data-theme="darkBlack"], [data-theme="softGray"]) .lc-due { color: #f59e0b; }
+[data-theme="softGray"] .lc-due { color: #fef08a; }
 .lc-assignee { color: var(--lc-assignee); }
 .lc-link { text-decoration: underline; }
 .lc-math, .lc-math-fence { color: var(--lc-math); }
@@ -347,8 +359,8 @@
 }
 
 .mm-workspace .lc-toolbar .lc-status:disabled { opacity: 1; cursor: default; }
-.lc-export-menu { min-width: 228px; }
+.lc-export-menu { min-width: min(228px, 92cqw); }
 .lc-menu-heading { display: block; padding: 4px 10px 2px; font-size: 10.5px; font-weight: 600; color: var(--secondary-text); }
 .lc-menu-row { display: flex; gap: 4px; padding: 3px 8px 6px; flex-wrap: wrap; }
 .lc-menu-row button { flex: 1 0 auto; justify-content: center; height: 24px; padding: 0 7px; border-radius: 5px; font-size: 11px; background: var(--subtle-surface); color: var(--secondary-text); }
-.lc-menu-row button[aria-pressed="true"] { background: var(--selection-fill); color: var(--accent); font-weight: 600; }
+.lc-menu-row button[aria-pressed="true"] { background: var(--selection-fill); color: var(--primary-text); font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent); }

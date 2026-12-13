@@ -1,8 +1,11 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { ChevronRight, FileText, LocateFixed, MoreHorizontal, Plus, Search } from "lucide-react";
 import { HIGHLIGHT_PALETTE, type Sheet, type Topic, type TaskInfo } from "../../types/aexus";
 import { useNativeClipboardActions, type NativeClipboardCommand, type NativeClipboardOwner } from "./useNativeClipboardActions";
 import { useAexusStore } from "../../store/useAexusStore";
+import { hasPrimaryModifier } from "../common/ShortcutCatalog";
 import { rawDetail, detailKey } from "../study/StudyCardModel";
 import { OutlinePanelButton, OutlineStudyPanels, useOutlineStudy, type OutlineEntry } from "./OutlineStudyPanels";
 import { StandaloneOwnerContext } from "../../store/standaloneOwner";
@@ -63,9 +66,11 @@ function treeAction(sheet:Sheet,id:string,action:OutlineAction,title:string):str
 
 export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwner,deleteRef,onSelect,onRename,onAddChild,onToggleCollapse,onEdit,onShowMap,onJumpSource,studySetId,allSheets,focusId,onEditAll,onSelectMany,onNavigateSheet,displaySheet,onHiddenEdit}:OutlineProps) {
   const scope=useContext(StandaloneOwnerContext);
+  const platform=useAexusStore(s=>s.platform);
   const t=useText(), rows=useMemo(()=>entries(sheet),[sheet]);
   const [query,setQuery]=useState(""), [editing,setEditing]=useState(""), [initialTitle,setInitialTitle]=useState("");
   const [details,setDetails]=useState<string|null>(null), [notes,setNotes]=useState(""), [labels,setLabels]=useState("");
+  const detailsBaseline=useRef({notes:"",labels:""});
   const [menu,setMenu]=useState<{id:string;x:number;y:number}|null>(null);
   const [drop,setDrop]=useState<{id:string;place:"before"|"after"|"into"}|null>(null);
   const panel=useRef<HTMLDivElement>(null), search=useRef<HTMLInputElement>(null), cancelled=useRef(false), typedEntry=useRef(false);
@@ -245,9 +250,14 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
       clipboardOwner.select(ids,target);
     }
   });
-  function transfer(command:NativeClipboardCommand,selection=localSelection){
+  function transfer(command:NativeClipboardCommand,selection=localSelection,fromMenu=false){
     setMenu(null);
-    if(!clipboardOwner||!treeFocused()||command==="cut"&&!canRemove(selection))return;
+    if(!clipboardOwner||command==="cut"&&!canRemove(selection))return;
+    if(!treeFocused()){
+      if(!fromMenu)return;
+      const focusTarget=selection[0]?.topic.id??selectedTopicId;
+      if(focusTarget)focused.current.get(focusTarget)?.focus({preventScroll:true});
+    }
     void clipboard.run(command);
   }
   function systemClipboard(e:React.ClipboardEvent,command:NativeClipboardCommand){
@@ -272,20 +282,22 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
         if (enabled) handlers.set(id, fn);
         specs.push({ kind: "item", id, label, enabled, accelerator });
       };
-      push("copy",t("复制","Copy"),()=>transfer("copy"),true,"⌘C");
-      push("cut",t("剪切","Cut"),()=>transfer("cut",selection),!!onEdit&&canRemove(selection),"⌘X");
-      push("paste",t("粘贴","Paste"),()=>transfer("paste"),!!onEdit,"⌘V");
+      const isMac = useAexusStore.getState().platform === "macos";
+      const cmd = (k: string) => isMac ? "⌘" + k : "Ctrl+" + k;
+      push("copy",t("复制","Copy"),()=>transfer("copy",selection,true),true,cmd("C"));
+      push("cut",t("剪切","Cut"),()=>transfer("cut",selection,true),!!onEdit&&canRemove(selection),cmd("X"));
+      push("paste",t("粘贴","Paste"),()=>transfer("paste",selection,true),!!onEdit,cmd("V"));
       specs.push({kind:"separator"});
       push("rename", t("重命名", "Rename"), () => begin(topic));
       if (onShowMap) push("show-map", t("在导图中显示", "Focus in Mind Map"), () => onShowMap(topic.id));
       if (onJumpSource) push("show-source", t("查看原文", "Show Source"), () => onJumpSource(topic.id), sourcesFor(topic).length > 0);
       if (onEdit) {
         specs.push({ kind: "separator" });
-        push("child", t("添加子主题", "Add Subtopic"), () => onAddChild(topic.id), true, "⇥");
+        push("child", t("添加子主题", "Add Subtopic"), () => onAddChild(topic.id), true, isMac ? "⇥" : "Tab");
         const { siblings, i } = family(sheet, row);
         const root = topic.id === sheet.root.id;
-        push("after", t("添加同级", "Add Sibling"), () => run(topic.id, "after"), true, "↩");
-        push("parent", t("插入父主题", "Insert Parent"), () => run(topic.id, "parent"), !root, "⌘↩");
+        push("after", t("添加同级", "Add Sibling"), () => run(topic.id, "after"), true, isMac ? "↩" : "Enter");
+        push("parent", t("插入父主题", "Insert Parent"), () => run(topic.id, "parent"), !root, isMac ? "⌘↩" : "Ctrl+Enter");
         specs.push({ kind: "separator" });
         push("details", t("编辑备注和标签…", "Edit Notes & Labels…"), () => openDetails(topic));
         specs.push({ kind: "separator" });
@@ -307,7 +319,23 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
     }
     setMenu({id:topic.id,x:Math.max(4,Math.min(x-box.left,box.width-180)),y:Math.max(4,Math.min(y-box.top,box.height-310))});
   };
-  const openDetails=(topic:Topic)=>{setMenu(null);setDetails(topic.id);setNotes(topic.notes);setLabels(topic.labels.join(", "));};
+  const openDetails=(topic:Topic)=>{
+    setMenu(null);
+    if(details===topic.id)return;
+    const dirty=Boolean(details && (notes!==detailsBaseline.current.notes || labels!==detailsBaseline.current.labels));
+    const apply=()=>{
+      const nextNotes=topic.notes, nextLabels=topic.labels.join(", ");
+      detailsBaseline.current={notes:nextNotes,labels:nextLabels};
+      setDetails(topic.id);setNotes(nextNotes);setLabels(nextLabels);
+    };
+    if(dirty){
+      const msg=t("当前主题备注有未保存的编辑，切换将会放弃修改。确定继续？","The current topic notes have unsaved edits. Switching will discard them. Continue?");
+      if(isTauri()) void confirmDialog(msg,{title:t("放弃未保存的备注","Discard unsaved notes"),kind:"warning",okLabel:t("放弃","Discard"),cancelLabel:t("取消","Cancel")}).then(ok=>{if(ok)apply();});
+      else if(window.confirm(msg)) apply();
+      return;
+    }
+    apply();
+  };
   useEffect(()=>{
     if (!menu) return;
     const dismiss=(e:PointerEvent)=>{
@@ -318,7 +346,7 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
   },[menu,scope]);
   const keyRow=(e:React.KeyboardEvent<HTMLDivElement>,row:Entry,index:number)=>{
     if (scope?.active()===false || e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode===229 || e.target!==e.currentTarget) return;
-    const {topic,parent}=row, modifier=e.metaKey||e.ctrlKey;
+    const {topic,parent}=row, modifier=hasPrimaryModifier(e, useAexusStore.getState().platform);
     const navigate=(i:number)=>{
       const next=filtered[Math.max(0,Math.min(filtered.length-1,i))];
       if(e.shiftKey)extendTo(next);else showRow(next.topic.id);
@@ -332,7 +360,7 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
     else if(e.key==="Enter"&&onEdit)run(topic.id,modifier?"parent":e.altKey||e.shiftKey?"before":"after");
     else if(modifier)return;
     else if(e.key==="Escape"&&term){setQuery("");showRow(topic.id);}
-    else if(e.key==="Escape"&&onShowMap)onShowMap(topic.id);
+    else if(e.key==="Escape"&&onShowMap&&!panel.current?.closest(".mm-zen"))onShowMap(topic.id);
     else if(e.altKey && (e.key==="ArrowDown"||e.key==="ArrowUp")){if(selectedRows.length<2)run(topic.id,e.key==="ArrowUp"?"up":"down");}
     else if(e.key==="ArrowUp"||e.key==="ArrowDown")navigate(index+(e.key==="ArrowUp"?-1:1));
     else if(e.key==="Home"||e.key==="End")navigate(e.key==="Home"?0:filtered.length-1);
@@ -353,7 +381,7 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
   return <div ref={panel} className="mm-detail mm-outline-detail" onKeyDown={e=>{
     if(e.nativeEvent.isComposing || e.keyCode===229) return;
     if(e.key==="Escape"&&(menu||details)){e.preventDefault();e.stopPropagation();setMenu(null);setDetails(null);}
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="f"){e.preventDefault();e.stopPropagation();search.current?.focus();}
+    if(hasPrimaryModifier(e, useAexusStore.getState().platform)&&e.key.toLowerCase()==="f"){e.preventDefault();e.stopPropagation();search.current?.focus();}
   }}>
     <header className="mm-tools"><strong title={sheet.title}>{sheet.title||t("大纲","Outline")}</strong>
       {onEdit&&<div className="mm-levels">{t("层级","Level")}
@@ -462,11 +490,13 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
         onClick={e=>pickRow(e,row)}>{showText(row.topic.title)}<small>{allSheets?.find(s=>s.id===row.sheetId)?.title}</small></button>)}
       {!projected.length&&<p className="mm-empty">{t("未找到匹配的主题","No matching topics")}</p>}
     </div><footer className="mm-foot">{term&&<span>{projected.filter(r=>!r.ancestorOnly).length} {t("项匹配","matches")}</span>}
-      <span>{t("↩ 同级  ⇥ 缩进  ⇧⇥ 取消缩进  ⌥↑↓ 排序  ⌘/ 折叠  拖拽移动","↩ Sibling  ⇥ Indent  ⇧⇥ Outdent  ⌥↑↓ Reorder  ⌘/ Fold  Drag to Move")}</span></footer>
+      <span>{platform==="macos"
+        ? t("↩ 同级  ⇥ 缩进  ⇧⇥ 取消缩进  ⌥↑↓ 排序  ⌘/ 折叠  拖拽移动","↩ Sibling  ⇥ Indent  ⇧⇥ Outdent  ⌥↑↓ Reorder  ⌘/ Fold  Drag to Move")
+        : t("Enter 同级  Tab 缩进  Shift+Tab 取消缩进  Alt+↑↓ 排序  Ctrl+/ 折叠  拖拽移动","Enter Sibling  Tab Indent  Shift+Tab Outdent  Alt+↑↓ Reorder  Ctrl+/ Fold  Drag to Move")}</span></footer>
     {menu&&menuRow&&<div role="menu" className="mm-outline-menu" style={{left:menu.x,top:menu.y}} onMouseDown={e=>e.preventDefault()}>
-      <button role="menuitem" onClick={()=>transfer("copy")}>{t("复制","Copy")}</button>
-      <button role="menuitem" disabled={!onEdit||!canRemove(localSelection)} onClick={()=>transfer("cut")}>{t("剪切","Cut")}</button>
-      <button role="menuitem" disabled={!onEdit} onClick={()=>transfer("paste")}>{t("粘贴","Paste")}</button>
+      <button role="menuitem" onClick={()=>transfer("copy",localSelection,true)}>{t("复制","Copy")}</button>
+      <button role="menuitem" disabled={!onEdit||!canRemove(localSelection)} onClick={()=>transfer("cut",localSelection,true)}>{t("剪切","Cut")}</button>
+      <button role="menuitem" disabled={!onEdit} onClick={()=>transfer("paste",localSelection,true)}>{t("粘贴","Paste")}</button>
       <button role="menuitem" onClick={()=>begin(menuRow.topic)}>{t("重命名","Rename")}</button>
       {onEdit&&<><button role="menuitem" onClick={()=>openDetails(menuRow.topic)}>{t("编辑备注和标签","Edit notes and labels")}</button>
         {([["after","添加同级","Add sibling"],["parent","插入父主题","Insert parent"],["up","上移","Move up"],["down","下移","Move down"],["indent","缩进","Indent"],["outdent","取消缩进","Outdent"]] as const).map(([action,zh,en])=>{
@@ -505,7 +535,7 @@ function taskProgress(sheet:Sheet) {
   const {summaries}=topicTaskProgressState([sheet.root,...sheet.floating]);
   return new Map<string,number>([...summaries].map(([id,total])=>[id,total.count?Math.floor(total.total/total.count):0]));
 }
-function editTask(sheet:Sheet,id:string,patch:TaskEditorPatch|null) {
+export function editTask(sheet:Sheet,id:string,patch:TaskEditorPatch|null) {
   const rows=entries(sheet), owner=rows.find(row=>row.topic.id===id)?.topic;
   if(!owner)return;
   const request=patch?.progress===undefined?undefined:{id,progress:taskProgressPercent(Math.trunc(patch.progress))};
@@ -528,11 +558,12 @@ export function TaskBoardView({sheet,onToggleTask,onEdit,onShowMap,selectedTopic
     return result;
   },[rows]);
   const [query,setQuery]=useState(""),[filter,setFilter]=useState("all"),[scale,setScale]=useState(14);
-  const [sort,setSort]=useState(false),[editId,setEditId]=useState(""),[includeToday,setToday]=useState(false);
+  const [sort,setSort]=useState(false),[editId,setEditId]=useState(""),[includeToday,setToday]=useState(false),[dateError,setDateError]=useState("");
   const [draft,setDraft]=useState<TaskEditorDraft>(blankTask), baseline=useRef<TaskEditorDraft>(blankTask());
   const progressEdited=useRef(false);
   const [drag,setDrag]=useState<DragRange|null>(null);
   const scroll=useRef<HTMLDivElement>(null);
+  const taskFormRef=useRef<HTMLFormElement>(null);
   const tasks=rows.map(r=>r.topic).filter(n=>n.task);
   const filtered=tasks.filter(n=>{
     const p=progress.get(n.id)??0;
@@ -546,18 +577,36 @@ export function TaskBoardView({sheet,onToggleTask,onEdit,onShowMap,selectedTopic
   const start=dates.reduce((a,b)=>Math.min(a,b))-7,end=dates.reduce((a,b)=>Math.max(a,b))+14,days=Math.max(28,end-start+1);
   const width=Math.min(180000,Math.max(560,days*scale)),unit=width/Math.max(days,Math.ceil(560/scale));
   const stride=Math.max(1,Math.ceil(72/unit));
+  const isTaskDirty=()=>Boolean(editId) && (draft.assignee!==baseline.current.assignee||draft.start!==baseline.current.start||draft.due!==baseline.current.due||(progressEdited.current&&draft.progress!==baseline.current.progress));
   const open=(node:Topic)=>{
-    const current={...blankTask(),...node.task,progress:progress.get(node.id)??0};
-    baseline.current=current;progressEdited.current=false;setDraft({...current});setEditId(node.id);
+    if(editId===node.id)return;
+    const applyOpen=()=>{
+      const current={...blankTask(),...node.task,progress:progress.get(node.id)??0};
+      baseline.current=current;progressEdited.current=false;setDateError("");setDraft({...current});setEditId(node.id);
+    };
+    if(isTaskDirty()){
+      const msg=t("当前任务有未保存的编辑，切换将会放弃修改。确定继续？","The current task has unsaved edits. Switching will discard them. Continue?");
+      if(isTauri()) void confirmDialog(msg,{title:t("放弃未保存的任务编辑","Discard unsaved task edit"),kind:"warning",okLabel:t("放弃","Discard"),cancelLabel:t("取消","Cancel")}).then(ok=>{if(ok)applyOpen();});
+      else if(window.confirm(msg)) applyOpen();
+      return;
+    }
+    applyOpen();
   };
   const apply=(id:string,patch:TaskEditorPatch|null)=>{
     if(onEdit)onEdit(s=>editTask(s,id,patch));
     else if(patch?.progress!=null)onToggleTask(id,taskProgressPercent(Math.trunc(patch.progress)));
   };
-  const save=()=>{
+  const save=():boolean=>{
+    const startDay=day(draft.start), dueDay=day(draft.due);
+    if(startDay!==null && dueDay!==null && startDay>dueDay){
+      setDateError(t("开始日期不能晚于截止日期","Start date cannot be after due date"));
+      return false;
+    }
+    setDateError("");
+    if(taskFormRef.current && !taskFormRef.current.reportValidity())return false;
     const original=rows.find(row=>row.topic.id===editId)?.topic, patch:TaskEditorPatch={};
     if(draft.assignee!==baseline.current.assignee)patch.assignee=draft.assignee;
-    if(progressEdited.current&&original){
+    if(progressEdited.current&&draft.progress!==baseline.current.progress&&original){
       const {updates}=topicTaskProgressState([original],{id:original.id,progress:draft.progress});
       if(!original.task||updates.size)patch.progress=draft.progress;
     }
@@ -565,6 +614,7 @@ export function TaskBoardView({sheet,onToggleTask,onEdit,onShowMap,selectedTopic
     if(draft.due!==baseline.current.due)patch.due=draft.due;
     if(original&&(!original.task || Object.keys(patch).length))apply(editId,patch);
     setEditId("");
+    return true;
   };
   const tracked=rows.find(r=>r.topic.id===selectedTopicId)?.topic??sheet.root;
   const range=(state:DragRange,delta:number)=>{
@@ -614,17 +664,24 @@ export function TaskBoardView({sheet,onToggleTask,onEdit,onShowMap,selectedTopic
       })}
       {!filtered.length&&<p className="mm-empty">{t("没有符合条件的任务","No matching tasks")}</p>}</div></div>
       :<div className="mm-empty">{t("当前画布暂无任务","No tasks in this sheet")}</div>}
-    {editId&&<form role="dialog" aria-label={t("编辑任务","Edit task")} className="mm-pop mm-task-pop" onSubmit={e=>{e.preventDefault();save();}}
-      onKeyDown={e=>{if(!e.nativeEvent.isComposing&&e.key==="Escape"){e.stopPropagation();e.preventDefault();setEditId("");}}}>
+    {editId&&(()=>{
+      const taskDirty=draft.assignee!==baseline.current.assignee||draft.start!==baseline.current.start||draft.due!==baseline.current.due||(progressEdited.current&&draft.progress!==baseline.current.progress);
+      return <form ref={taskFormRef} noValidate role="dialog" aria-label={t("编辑任务","Edit task")} className="mm-pop mm-task-pop" data-task-dirty={taskDirty?"true":undefined} onSubmit={e=>{e.preventDefault();save();}}
+      onKeyDown={e=>{if(!e.nativeEvent.isComposing&&e.keyCode!==229&&e.key==="Escape"){e.stopPropagation();e.preventDefault();setDateError("");setEditId("");}}}>
       <strong>{rows.find(r=>r.topic.id===editId)?.topic.title}</strong>
       {onEdit&&<><label>{t("负责人","Assignee")}<input autoFocus value={draft.assignee} onChange={e=>setDraft({...draft,assignee:e.target.value})}/></label>
         {(["start","due"] as const).map(key=><label key={key}>{key==="start"?t("开始日期","Start date"):t("截止日期","Due date")}
           <input type="date" value={draft[key]?.slice(0,10)??""} min={key==="due"?draft.start?.slice(0,10):undefined} max={key==="start"?draft.due?.slice(0,10):undefined}
-            onChange={e=>setDraft({...draft,[key]:e.target.value||null})}/></label>)}</>}
+            onChange={e=>{setDateError("");setDraft({...draft,[key]:e.target.value||null});}}/></label>)}</>}
+      {dateError&&<p role="alert" style={{margin:0,fontSize:11,color:"var(--danger-text)"}}>{dateError}</p>}
       <label>{t("进度","Progress")} {draft.progress}%<input type="range" min="0" max="100" step="5" value={draft.progress} onChange={e=>{progressEdited.current=true;setDraft({...draft,progress:taskProgressPercent(Math.trunc(Number(e.currentTarget.value)))});}}/></label>
-      <div>{onShowMap&&<button type="button" onClick={()=>onShowMap(editId)}>{t("在图中显示","Show on map")}</button>}
-        {onEdit&&rows.some(r=>r.topic.id===editId&&r.topic.task)&&<button type="button" onClick={()=>{apply(editId,null);setEditId("");}}>{t("移除任务","Remove task")}</button>}
-        <button type="button" onClick={()=>setEditId("")}>{t("取消","Cancel")}</button><button type="submit">{t("保存","Save")}</button></div>
-    </form>}
+      <div>{onShowMap&&<button type="button" onClick={()=>{
+        const targetId=editId;
+        if(taskDirty){ if(!save())return; } else setEditId("");
+        requestAnimationFrame(()=>onShowMap(targetId));
+      }}>{t("在图中显示","Show on map")}</button>}
+        {onEdit&&rows.some(r=>r.topic.id===editId&&r.topic.task)&&<button type="button" onClick={()=>{setDateError("");apply(editId,null);setEditId("");}}>{t("移除任务","Remove task")}</button>}
+        <button type="button" onClick={()=>{setDateError("");setEditId("");}}>{t("取消","Cancel")}</button><button type="submit">{t("保存","Save")}</button></div>
+    </form>;})()}
   </div>;
 }

@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
 import type { ClipboardEvent, DragEvent, KeyboardEvent } from "react";
 import { useText } from "../../store/i18n";
+import { useAexusStore } from "../../store/useAexusStore";
+import { hasPrimaryModifier } from "../common/ShortcutCatalog";
 import {
   indexCodeDocument, readCodeSelection, replaceCodeSelection, restoreRenderedSelection,
 } from "./LiveCodeDocument";
@@ -177,9 +179,12 @@ export function LiveCodeEditor(props: Props) {
     if (composed.current) return;
     if (event.key === "Escape") { event.stopPropagation();event.currentTarget.blur();return; }
     const key = event.key.toLowerCase();
-    if ((event.metaKey || event.ctrlKey) && !event.altKey && (key === "z" || (event.ctrlKey && key === "y"))) {
+    const platform = useAexusStore.getState().platform;
+    const isPrimary = hasPrimaryModifier(event, platform);
+    const isRedoY = platform !== "macos" && isPrimary && key === "y" && !event.shiftKey;
+    if (isPrimary && !event.altKey && (key === "z" || isRedoY)) {
       // The focused editor retains workbook history while its sheet is loading.
-      event.preventDefault();event.stopPropagation();current.current.onHistory(key === "y" || event.shiftKey);return;
+      event.preventDefault();event.stopPropagation();current.current.onHistory(isRedoY || event.shiftKey);return;
     }
     if (current.current.disabled || event.ctrlKey || event.metaKey || event.altKey || (event.key !== "Enter" && event.key !== "Tab")) return;
     event.preventDefault();event.stopPropagation();
@@ -194,7 +199,7 @@ export function LiveCodeEditor(props: Props) {
     const source = value.text.slice(Math.min(anchor,focus),Math.max(anchor,focus));
     try {
       event.clipboardData.setData("text/plain",source);
-      if (cut && !current.current.disabled && event.clipboardData.getData("text/plain") === source) replaceSelection("");
+      if (cut && !current.current.disabled) replaceSelection("");
     } catch {
       // Sandboxed or read-only clipboards must never turn Cut into Delete.
     }

@@ -216,10 +216,7 @@ pub(super) fn retire(c: &Connection, doc: &str, positions: &[usize]) -> Result<(
             [&id],
         )?;
         c.execute("DELETE FROM excerpts WHERE id=?", [&id])?;
-        c.execute(
-            "DELETE FROM aexus_fts WHERE entity_kind='excerpt' AND entity_id=?",
-            [&id],
-        )?;
+        crate::db::clear_excerpt(c, &id)?;
         c.execute(
             "DELETE FROM native_geometry WHERE table_name='excerpts' AND row_id=?",
             [&id],

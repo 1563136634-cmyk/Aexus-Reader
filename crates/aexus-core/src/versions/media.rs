@@ -117,9 +117,9 @@ pub(super) fn restore_media(
         }
         let folder = root.join("Media").join("VersionAssets");
         std::fs::create_dir_all(&folder)?;
-        let physical = std::fs::canonicalize(&folder)?;
+        let physical = crate::portable_path::canonicalize_portable(&folder)?;
         anyhow::ensure!(
-            physical.starts_with(std::fs::canonicalize(root)?),
+            physical.starts_with(crate::portable_path::canonicalize_portable(root)?),
             "版本媒体位置必须位于资料库内"
         );
         let mut target = folder.join(&asset.hash);
@@ -130,9 +130,9 @@ pub(super) fn restore_media(
             let mut temp = tempfile::NamedTempFile::new_in(&folder)?;
             temp.write_all(&bytes)?;
             temp.as_file().sync_all()?;
-            if let Err(err) = temp.persist_noclobber(&target) {
-                if err.error.kind() != std::io::ErrorKind::AlreadyExists {
-                    return Err(err.error.into());
+            if let Err(err) = crate::portable_path::persist_noclobber_portable(temp, &target) {
+                if err.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Err(err.into());
                 }
             }
         }

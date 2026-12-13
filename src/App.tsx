@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
 import { useAexusStore, type AppRoute } from "./store/useAexusStore";
@@ -148,7 +149,19 @@ export function App() {
 
 function Toast() {
   const message = useAexusStore(s => s.toastMessage);
-  return message ? <div className="aexus-toast" role="status">{message}</div> : null;
+  const toastId = useAexusStore(s => s.toastId);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current as (HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
+    if (!message || !el || typeof el.showPopover !== "function") return;
+    try { el.hidePopover?.(); } catch { /* not currently open */ }
+    try { el.showPopover(); } catch { /* popover already open or unsupported */ }
+  }, [toastId, message]);
+  if (!message) return null;
+  return createPortal(
+    <div ref={ref} popover="manual" className="aexus-toast" role="status">{message}</div>,
+    document.body
+  );
 }
 
 function ReaderApp() {
@@ -158,6 +171,23 @@ function ReaderApp() {
   const route = useAexusStore(s => s.route);
   const t = useText();
   useEffect(() => { document.documentElement.lang = t("zh-CN", "en"); }, [t]);
+  useEffect(() => {
+    const blockFileNavigation = (event: DragEvent) => {
+      if (event.defaultPrevented) return;
+      const types = event.dataTransfer?.types ? Array.from(event.dataTransfer.types) : [];
+      const inEditable = event.target instanceof Element && Boolean(event.target.closest('input,textarea,[contenteditable]:not([contenteditable="false"])'));
+      if (types.includes("Files") || (types.includes("text/uri-list") && !inEditable)) {
+        event.preventDefault();
+        if (event.type === "dragover" && event.dataTransfer) event.dataTransfer.dropEffect = "none";
+      }
+    };
+    window.addEventListener("dragover", blockFileNavigation);
+    window.addEventListener("drop", blockFileNavigation);
+    return () => {
+      window.removeEventListener("dragover", blockFileNavigation);
+      window.removeEventListener("drop", blockFileNavigation);
+    };
+  }, []);
   const workspace = useWorkspaceModule(route.kind, ready);
   const { document: DocumentWorkspace, study: StudyWorkspace, review: ReviewWorkspace, workbook: StandaloneWorkbook } = workspace.loaded;
   const desktop = useDesktopEvents(workspace.mounted, route, workspace.error);

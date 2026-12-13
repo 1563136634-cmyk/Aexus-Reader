@@ -6,7 +6,7 @@ import "./LibraryDialogChrome.css";
 export { ActionMenu } from "../common/ActionMenu";
 export type { ActionItem as LibraryAction } from "../common/ActionMenu";
 
-type Job = () => Promise<void>;
+type Job = () => Promise<unknown>;
 
 export function useLibraryJob() {
   const [busy, setBusy] = useState(false);
@@ -26,18 +26,30 @@ export function LibraryDialog({ title, children, close, locked = false, classNam
 }) {
   const t = useText();
   const dialog = useRef<HTMLDialogElement>(null);
+  const pointerOutside = useRef(false);
   useEffect(() => {
     const node = dialog.current;
+    const opener = document.activeElement;
     node?.showModal();
-    return () => node?.close();
+    return () => {
+      node?.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
   }, []);
+  const isOutside = (clientX: number, clientY: number) => {
+    const rect = dialog.current?.getBoundingClientRect();
+    return !!rect && (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom);
+  };
   return <dialog className={`al-dialog ${className}`} ref={dialog}
     aria-labelledby={showHeader ? "al-dialog-title" : undefined} aria-label={showHeader ? undefined : title}
+    onKeyDown={event => { event.stopPropagation(); }}
     onCancel={event => { event.preventDefault(); if (!locked) close(); }}
-    onClick={event => { if (event.target === dialog.current && !locked) {
-      const rect = dialog.current.getBoundingClientRect();
-      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) close();
-    } }}>
+    onPointerDown={event => { pointerOutside.current = event.target === dialog.current && isOutside(event.clientX, event.clientY); }}
+    onClick={event => {
+      const outside = pointerOutside.current;
+      pointerOutside.current = false;
+      if (outside && event.target === dialog.current && !locked && isOutside(event.clientX, event.clientY)) close();
+    }}>
     {showHeader && <header><h2 id="al-dialog-title">{title}</h2><button className="al-icon" aria-label={t("关闭","Close")} disabled={locked} onClick={close}><X size={16}/></button></header>}
     {children}
   </dialog>;

@@ -107,19 +107,44 @@ export const questionModes = {
 
 const titleOrder = new Intl.Collator(undefined,{numeric:true});
 
+export const UNTITLED_DECK_SENTINEL = "\u0000__aexus_untitled_deck__";
+
+export function deckNameFromFilter(deckFilter: string): string {
+  return deckFilter === UNTITLED_DECK_SENTINEL ? "" : deckFilter;
+}
+
+export function deckFilterFromName(deckName: string): string {
+  return deckName === "" ? UNTITLED_DECK_SENTINEL : deckName;
+}
+
+export function deckDisplayLabel(deckFilterOrName: string, t: (zh: string, en: string) => string): string {
+  return !deckFilterOrName || deckFilterOrName === UNTITLED_DECK_SENTINEL
+    ? t("未命名卡片组", "Untitled deck")
+    : deckFilterOrName;
+}
+
+export function deckFilterMatches(deckFilter: string, cardDeckName: string) {
+  if (!deckFilter) return true;
+  if (deckFilter === UNTITLED_DECK_SENTINEL) return cardDeckName === "";
+  return cardDeckName === deckFilter;
+}
+
 export function filterReviewCards(cards:Flashcard[], opt:ReviewOptions, mode:string, now:number, seed:number,
   ratings:ReadonlyMap<string,ReviewLog>, documentTitles:ReadonlyMap<string,string>) {
   const q=opt.search.trim().toLocaleLowerCase();
+  const tagNeedle=q.startsWith("#")?q.slice(1):q;
   function hash(id:string){let h=seed*0xffffffff|0;for(const char of id)h=Math.imul(h^char.charCodeAt(0),16777619);return h>>>0;}
   const result=cards.filter(c=>{
-    if((opt.deckName && c.deckName!==opt.deckName) || (opt.documentID && c.documentID!==opt.documentID) ||
+    if(!deckFilterMatches(opt.deckName,c.deckName) || (opt.documentID && c.documentID!==opt.documentID) ||
        (opt.dueOnly && c.dueAt>now) || (opt.colorIndex>=0 && c.colorIndex!==opt.colorIndex) ||
        (opt.starredOnly && !c.isStarred) || (opt.tag && !c.tags.includes(opt.tag)) ||
        (opt.rating && ratings.get(c.id)?.rating!==opt.rating))return false;
     if (mode === "qa") {
       if(c.questionMode==="cloze" || cardClozes(c).some(part=>part.group!==undefined)) return false;
     } else if (mode && c.questionMode!==mode) return false;
-    return !q || [c.frontTitle,c.frontPrompt,c.backContent,c.deckName,...c.tags].join(" ").toLocaleLowerCase().includes(q);
+    if (!q) return true;
+    if ([c.frontTitle,c.frontPrompt,c.backContent,c.deckName,...c.tags].join(" ").toLocaleLowerCase().includes(q)) return true;
+    return !!tagNeedle && c.tags.some(tag => tag.replace(/^#/, "").toLocaleLowerCase().includes(tagNeedle));
   });
   return result.sort((a,b)=>{
     let cmp=0;

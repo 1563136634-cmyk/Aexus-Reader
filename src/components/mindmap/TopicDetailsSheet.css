@@ -16,7 +16,7 @@
   background: var(--window-bg);
   color: var(--primary-text);
   box-shadow: 0 0 0 var(--tds-hairline) var(--tds-border),var(--shadow-popover);
-  font: 12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font: 12px/1.4 var(--font-sans);
 }
 .tds-sheet[open] { display: flex; flex-direction: column; }
 .tds-sheet:not([open]) { display: none; }
@@ -38,7 +38,7 @@
   color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--accent) 70%,transparent);
 }
 .tds-sheet button.tds-primary,.tds-sheet button.tds-primary:hover:not(:disabled) {
-  background: var(--accent); color: var(--on-accent-foreground,#fff); box-shadow: none;
+  background: var(--primary-btn-bg); color: var(--primary-btn-fg); box-shadow: none;
 }
 .tds-sheet :is(input:not([type=checkbox]):not([type=range]):not([type=file]),select,textarea) {
   width: 100%; min-width: 0; min-height: 32px; box-sizing: border-box;
@@ -62,7 +62,7 @@
 .tds-tabs { display: flex; flex-shrink: 0; gap: 4px; margin: 8px 20px; padding: 4px; border-radius: 9px; background: var(--tds-fill); }
 .tds-tabs button { flex: 1; min-width: 0; height: 32px; min-height: 32px; gap: 6px; padding: 0 4px; font-size: 11px; font-weight: 600; background: transparent; box-shadow: none; color: var(--secondary-text); }
 .tds-tabs button svg { flex-shrink: 0; }
-.tds-tabs button[aria-selected=true],.tds-tabs button[aria-selected=true]:hover:not(:disabled) { background: var(--accent); color: white; }
+.tds-tabs button[aria-selected=true],.tds-tabs button[aria-selected=true]:hover:not(:disabled) { background: var(--primary-btn-bg); color: var(--primary-btn-fg); }
 .tds-body { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; margin: 0; padding: 0 20px 16px; border: 0; overflow: auto; }
 .tds-body > * { flex-shrink: 0; }
 .tds-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -122,7 +122,7 @@
 .tds-boundary-lines { display: flex; gap: 8px; }
 .tds-boundary-lines button { flex: 1; }
 .tds-warning { color: var(--status-warning) !important; }
-.tds-issue { padding: 0 20px 8px; font-size: 11px; color: var(--status-danger); flex-shrink: 0; max-height: 48px; overflow: auto; }
+.tds-issue { padding: 0 20px 8px; font-size: 11px; color: var(--danger-text); flex-shrink: 0; max-height: 48px; overflow: auto; }
 .tds-footer { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 12px 20px; border-top: var(--tds-hairline) solid var(--tds-separator); background: var(--card-bg); }
 .tds-footer small { flex: 1; min-width: 0; }
 .tds-footer > svg { flex-shrink: 0; }

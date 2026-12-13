@@ -38,7 +38,7 @@ impl SourceStamp {
             modified: metadata.modified().ok()?,
             created: metadata.created().ok(),
             #[cfg(windows)]
-            identity: windows_identity(&file)?,
+            identity: windows_identity(&file),
             #[cfg(unix)]
             identity: {
                 use std::os::unix::fs::MetadataExt;
@@ -49,7 +49,7 @@ impl SourceStamp {
 }
 
 #[cfg(windows)]
-fn windows_identity(file: &std::fs::File) -> Option<(u64, [u8; 16], i64)> {
+fn windows_identity(file: &std::fs::File) -> (u64, [u8; 16], i64) {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::{
         FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx, FILE_BASIC_INFO, FILE_ID_INFO,
@@ -57,14 +57,37 @@ fn windows_identity(file: &std::fs::File) -> Option<(u64, [u8; 16], i64)> {
     let handle = HANDLE(file.as_raw_handle());
     let mut id = FILE_ID_INFO::default();
     let mut basic = FILE_BASIC_INFO::default();
-    // Both output buffers live for the calls and have the exact Win32 type for their class.
-    unsafe {
-        GetFileInformationByHandleEx(handle, FileIdInfo, std::ptr::from_mut(&mut id).cast(),
-            std::mem::size_of::<FILE_ID_INFO>() as u32).ok()?;
-        GetFileInformationByHandleEx(handle, FileBasicInfo, std::ptr::from_mut(&mut basic).cast(),
-            std::mem::size_of::<FILE_BASIC_INFO>() as u32).ok()?;
-    }
-    Some((id.VolumeSerialNumber, id.FileId.Identifier, basic.ChangeTime))
+    // Query FileIdInfo and FileBasicInfo independently so non-NTFS volumes (exFAT, FAT32, SMB)
+    // that omit 128-bit file IDs still retain caching via length + timestamps.
+    let (vol, file_id) = unsafe {
+        if GetFileInformationByHandleEx(
+            handle,
+            FileIdInfo,
+            std::ptr::from_mut(&mut id).cast(),
+            std::mem::size_of::<FILE_ID_INFO>() as u32,
+        )
+        .is_ok()
+        {
+            (id.VolumeSerialNumber, id.FileId.Identifier)
+        } else {
+            (0, [0u8; 16])
+        }
+    };
+    let change_time = unsafe {
+        if GetFileInformationByHandleEx(
+            handle,
+            FileBasicInfo,
+            std::ptr::from_mut(&mut basic).cast(),
+            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+        )
+        .is_ok()
+        {
+            basic.ChangeTime
+        } else {
+            0
+        }
+    };
+    (vol, file_id, change_time)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -127,14 +150,30 @@ impl RenderCache {
         }
     }
 
-    fn insert(&mut self, entry: Entry) {
+    fn insert(&mut self, entry: Entry) -> bool {
         let bytes = entry.bytes();
         if bytes > MAX_BYTES {
-            return;
+            return false;
         }
-        // Only the PDFium owner inserts. A lagging reader with an old stamp cannot
-        // evict newer entries on a miss, even if the path was replaced meanwhile.
-        self.entries.retain(|old| old.source.path != entry.source.path || old.source == entry.source);
+        // Reject a stale off-thread insert if a newer stamp for the same path already landed.
+        if self.entries.iter().any(|old| {
+            old.source.path == entry.source.path
+                && old.source != entry.source
+                && old.source.modified > entry.source.modified
+        }) {
+            return false;
+        }
+        let was_empty = self.entries.is_empty();
+        // Drop obsolete stamps for the same path and deduplicate matching keys.
+        self.entries.retain(|old| {
+            if old.source.path == entry.source.path && old.source != entry.source {
+                return false;
+            }
+            !(old.source == entry.source
+                && old.tile.page_index == entry.tile.page_index
+                && old.target_width == entry.target_width
+                && old.style == entry.style)
+        });
         self.bytes = self.entries.iter().map(Entry::bytes).sum();
         while self.bytes.saturating_add(bytes) > MAX_BYTES || self.entries.len() >= MAX_ENTRIES {
             if self.entries.is_empty() { break; }
@@ -143,6 +182,7 @@ impl RenderCache {
         self.bytes += bytes;
         self.entries.push_back(entry);
         self.last_access = Some(Instant::now());
+        was_empty
     }
 
     // Match the native 30s / 60s idle tiers. Sleep indefinitely on an empty cache.
@@ -176,9 +216,12 @@ pub(super) fn get(source: &SourceStamp, page_index: i32, scale: f32, style: Styl
 }
 
 pub(super) fn insert(source: SourceStamp, target_width: i32, style: Style, tile: &Arc<PdfPngTile>, foreground: bool) {
-    CACHE.lock().unwrap_or_else(|e| e.into_inner()).insert(Entry {
+    let became_non_empty = CACHE.lock().unwrap_or_else(|e| e.into_inner()).insert(Entry {
         source, target_width, style, tile: Arc::clone(tile), speculative: !foreground,
     });
+    if became_non_empty {
+        super::worker::wake_idle();
+    }
 }
 
 pub(super) fn idle_wait() -> Option<Duration> {

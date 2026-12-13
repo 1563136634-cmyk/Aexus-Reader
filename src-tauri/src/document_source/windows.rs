@@ -25,7 +25,8 @@ fn reveal_on_thread<R: Runtime>(
 ) -> Result<(), String> {
     let _apartment = StaApartment::new()
         .map_err(|error| format!("无法初始化文件管理器连接：{error}"))?;
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let clean = aexus_core::portable_path::strip_windows_verbatim(path);
+    let wide: Vec<u16> = clean.as_os_str().encode_wide().chain(Some(0)).collect();
     let mut item = ItemIdList(std::ptr::null_mut());
     // SAFETY: the validated path has no interior NUL, and the buffer outlives parsing.
     unsafe {

@@ -16,9 +16,9 @@ export interface LibraryDocumentSelectionProps {
 export function LibrarySelectionCircle({ selected, size = 16 }: { selected: boolean; size?: number }) {
   return <svg className="al-library-selection-circle" data-selected={selected} width={size} height={size}
     style={{ width: size, height: size, flex: "none" }} viewBox="0 0 100 100" aria-hidden="true" focusable="false">
-    {selected ? <><circle cx="50" cy="50" r="44" fill="white" stroke="currentColor" strokeWidth={Math.max(.35, size * .012) * 100 / size}/>
+    {selected ? <><circle cx="50" cy="50" r="44" fill="var(--on-accent)" stroke="currentColor" strokeWidth={Math.max(.35, size * .012) * 100 / size}/>
       <circle cx="50" cy="50" r="39" fill="currentColor"/>
-      <path d="M20.5 52L25 47.5L40.5 63L75 28.5L79.5 33L40.5 72Z" fill="white"/></>
+      <path d="M20.5 52L25 47.5L40.5 63L75 28.5L79.5 33L40.5 72Z" fill="var(--on-accent)"/></>
       : <circle cx="50" cy="50" r="39" fill="none" stroke="currentColor" strokeWidth={Math.max(1.15, size * .085) * 100 / size}/>}
   </svg>;
 }

@@ -49,24 +49,26 @@ pub async fn reveal_document_source<R: Runtime>(
             .get_document(&document_id)
             .map_err(crate::commands::map_err)?
             .ok_or_else(|| "文档已不存在".to_owned())?;
-        let source_path = document.original_file_path.as_deref()
-            .filter(|path| !path.trim().is_empty())
-            .unwrap_or(&document.file_path);
-        if source_path.trim().is_empty() {
-            return Err("此文档没有可显示的本地源文件".into());
-        }
-        if source_path.contains('\0') {
-            return Err("文档源文件路径无效".into());
-        }
-        let path = PathBuf::from(source_path);
-        if !path.is_absolute() {
-            return Err("文档没有有效的本地源文件绝对路径".into());
-        }
-        let metadata = std::fs::metadata(&path)
-            .map_err(|error| format!("无法访问文档源文件：{error}"))?;
-        if !metadata.is_file() {
-            return Err("文档源文件不是普通文件".into());
-        }
+        let resolve_existing = |candidate: &str| -> Option<PathBuf> {
+            let trimmed = candidate.trim();
+            if trimmed.is_empty() || trimmed.contains('\0') {
+                return None;
+            }
+            let path = PathBuf::from(trimmed);
+            if !path.is_absolute() {
+                return None;
+            }
+            std::fs::metadata(&path)
+                .ok()
+                .filter(|meta| meta.is_file() || (cfg!(target_os = "macos") && meta.is_dir()))
+                .map(|_| path)
+        };
+        let path = document
+            .original_file_path
+            .as_deref()
+            .and_then(resolve_existing)
+            .or_else(|| resolve_existing(&document.file_path))
+            .ok_or_else(|| "无法访问文档源文件，文件可能已被移动或删除".to_owned())?;
         Ok(path)
     })
     .await?;

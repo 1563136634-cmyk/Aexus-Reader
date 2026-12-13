@@ -29,11 +29,13 @@ pub struct WorkbookEnvelope {
     pub workbook: Workbook,
 }
 
+#[cfg(test)]
 fn same_node_id(candidate: &str, query: &str) -> bool {
     candidate == query || (query.len() == 36 && candidate.eq_ignore_ascii_case(query)
         && uuid::Uuid::parse_str(query).is_ok())
 }
 
+#[cfg(test)]
 fn matches_topic(topic: &Topic, query: &str) -> bool {
     [
         Some(topic.id.as_str()),
@@ -53,26 +55,7 @@ pub async fn resolve_card_owner(
     node_id: String,
 ) -> CmdResult<Option<String>> {
     db_work(state, move |db| {
-        if candidates.is_empty() || node_id.is_empty() { return Ok(None); }
-        let scope = if candidates.len() == 1 { Some(candidates[0].as_str()) } else { None };
-        let owners: std::collections::HashSet<_> = db.list_flashcards(scope, None).map_err(map_err)?
-            .into_iter().filter(|card| {
-                (document_id.is_none() || card.document_id == document_id)
-                    && [Some(card.id.as_str()), card.source_node_id.as_deref(), card.source_excerpt_id.as_deref()]
-                        .into_iter().flatten().any(|id| same_node_id(id, &node_id))
-            }).map(|card| card.study_set_id).collect();
-        if let Some(id) = candidates.iter().find(|id| owners.contains(*id)) {
-            return Ok(Some(id.clone()));
-        }
-        for id in candidates {
-            // Avoid creating a blank workbook for a study with no graph.
-            if let Some((_, book)) = db.get_study_workbook(&id).map_err(map_err)? {
-                if book.topics().any(|(_, topic)| matches_topic(topic, &node_id)) {
-                    return Ok(Some(id));
-                }
-            }
-        }
-        Ok(None)
+        db.resolve_card_owner(&candidates, document_id.as_deref(), &node_id).map_err(map_err)
     }).await
 }
 

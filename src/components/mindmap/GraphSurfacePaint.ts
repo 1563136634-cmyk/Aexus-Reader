@@ -439,7 +439,7 @@ function drawTopic(ctx:Context,n:PresentedNode,t:Topic|undefined,defaultFont:str
         const reserve=(shown.length-i-1)*28,tw=Math.min(Math.max(1,area.x+area.width-tx-reserve),Math.max(24,Math.min(140,Math.ceil(ctx.measureText(tag).width)+12)));
         round(ctx,{x:tx,y:ty,width:tw,height:16},4.5);ctx.fillStyle=o.dark?"rgba(255,255,255,.12)":"rgba(0,0,0,.06)";ctx.fill();
         ctx.save();ctx.globalAlpha=opacity*.28;ctx.strokeStyle=n.effectiveBorder;ctx.lineWidth=Math.max(.7,.75/scale);ctx.stroke();ctx.restore();
-        ctx.fillStyle=o.ink;ctx.fillText(tag,tx+5,ty+8,Math.max(1,tw-10));tx+=tw+4;
+        ctx.fillStyle=ink;ctx.fillText(tag,tx+5,ty+8,Math.max(1,tw-10));tx+=tw+4;
       });
     }
   }
@@ -491,20 +491,26 @@ function drawTopic(ctx:Context,n:PresentedNode,t:Topic|undefined,defaultFont:str
   }
   ctx.restore();
 }
-export function paintScene(ctx:Context,sheet:Sheet,layout:SheetLayout|null,topics:Map<string,Topic>,o:PaintOptions,branchViewport=o.viewport) {
+export function paintScene(ctx:Context,sheet:Sheet,layout:SheetLayout|null,topics:Map<string,Topic>,o:PaintOptions,branchViewport=o.viewport,screenClip?:Box) {
   if(!o.transparentBackground){
     // Replace the previous frame even when the workbook specifies translucent paper.
-    ctx.save();ctx.globalCompositeOperation="copy";ctx.fillStyle=o.paper;ctx.fillRect(0,0,o.width,o.height);ctx.restore();
+    ctx.save();ctx.globalCompositeOperation="copy";ctx.fillStyle=o.paper;
+    if(screenClip)ctx.fillRect(screenClip.x,screenClip.y,screenClip.width,screenClip.height);
+    else ctx.fillRect(0,0,o.width,o.height);
+    ctx.restore();
   }
   const {x,y,scale}=o.camera;
   if(o.grid && scale>.35){
-    const step=24*scale;ctx.fillStyle=o.dark?"rgba(255,255,255,.1)":"rgba(0,0,0,.1)";
-    for(let dx=(x%step+step)%step;dx<o.width;dx+=step)for(let dy=(y%step+step)%step;dy<o.height;dy+=step)ctx.fillRect(dx,dy,1,1);
+    const step=24*scale;
+    paintDotGrid(ctx,o.width,o.height,x,y,step,o.dark,screenClip);
   }
   if(!layout)return;
   ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);ctx.lineCap="round";ctx.lineJoin="round";
+  const annPad=64/scale;
   for(const boundary of layout.boundaries){
-    const b=boundary,opacity=frameOpacity(b);if(!opacity)continue;ctx.save();ctx.globalAlpha=opacity;boundaryPath(ctx,b,b.shape);
+    const b=boundary,opacity=frameOpacity(b);if(!opacity)continue;
+    if(!intersects({x:b.x-annPad,y:b.y-annPad-28,width:b.width+2*annPad,height:b.height+2*annPad+28},o.viewport))continue;
+    ctx.save();ctx.globalAlpha=opacity;boundaryPath(ctx,b,b.shape);
     ctx.fillStyle=b.fillColor;
     ctx.save();if(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(b.fillColor))ctx.globalAlpha=opacity*(o.dark ? 0.14 : 0.08);ctx.fill();ctx.restore();
     ctx.save();ctx.strokeStyle=b.borderColor;ctx.globalAlpha=opacity*.88;ctx.lineWidth=Math.max(.85/scale,b.borderWidth);
@@ -517,15 +523,23 @@ export function paintScene(ctx:Context,sheet:Sheet,layout:SheetLayout|null,topic
   const geometry=paintGeometry(layout,sheet);
   branches(ctx,geometry,topics,o,branchViewport);
   for(const s of layout.summaries){
-    const opacity=frameOpacity(s);if(!opacity)continue;ctx.save();ctx.globalAlpha=opacity;
+    const opacity=frameOpacity(s);if(!opacity)continue;
+    const minX=Math.min(s.braceX,s.labelX)-annPad-220,maxX=Math.max(s.braceX,s.labelX)+annPad+220;
+    const minY=Math.min(s.braceY1,s.braceY2,s.labelY)-annPad-24,maxY=Math.max(s.braceY1,s.braceY2,s.labelY)+annPad+24;
+    if(!intersects({x:minX,y:minY,width:maxX-minX,height:maxY-minY},o.viewport))continue;
+    ctx.save();ctx.globalAlpha=opacity;
     ctx.strokeStyle=s.lineColor;ctx.lineWidth=Math.max(.85/scale,1.8);traceAnnotationSummary(ctx,s);ctx.stroke();
     const model=geometry.summaries.get(s.id);
     if(!(o.editingAnnotation?.kind==="summary"&&o.editingAnnotation.id===s.id))paintAnnotationSummaryLabel(ctx,s,model?.topicStyle?.fill??annotationSummaryFill(o.dark),model?.topicStyle?.textColor??o.ink,model?.topicStyle?.border??s.lineColor,scale);
     ctx.restore();
   }
   for(const r of layout.relationships){
+    const opacity=frameOpacity(r);if(!opacity)continue;
+    const minX=Math.min(r.p0.x,r.c1.x,r.c2.x,r.p3.x)-annPad-120,maxX=Math.max(r.p0.x,r.c1.x,r.c2.x,r.p3.x)+annPad+120;
+    const minY=Math.min(r.p0.y,r.c1.y,r.c2.y,r.p3.y)-annPad-40,maxY=Math.max(r.p0.y,r.c1.y,r.c2.y,r.p3.y)+annPad+40;
+    if(!intersects({x:minX,y:minY,width:maxX-minX,height:maxY-minY},o.viewport))continue;
     const shape=geometry.relationshipShapes.get(r.id)??undefined;
-    const opacity=frameOpacity(r);if(!opacity)continue;ctx.save();ctx.globalAlpha=opacity;relationship(ctx,r,o,shape);ctx.restore();
+    ctx.save();ctx.globalAlpha=opacity;relationship(ctx,r,o,shape);ctx.restore();
   }
   if(o.selectedAnnotation)paintAnnotationSelection(ctx,o.selectedAnnotation,layout,sheet,topics,scale,o.accent,{paper:o.paper,ink:o.ink,dark:o.dark,editing:o.editingAnnotation});
   const callouts=calloutGeometry(layout),calloutPadding=6/scale;
@@ -577,5 +591,33 @@ export function paintScene(ctx:Context,sheet:Sheet,layout:SheetLayout|null,topic
   }
   if(o.marquee){const b=o.marquee;ctx.fillStyle=o.accent;ctx.globalAlpha=.12;ctx.fillRect(b.x,b.y,b.width,b.height);
     ctx.globalAlpha=.8;ctx.lineWidth=1/scale;ctx.strokeStyle=o.accent;ctx.strokeRect(b.x,b.y,b.width,b.height);}
+  ctx.restore();
+}
+
+function paintDotGrid(ctx: Context, width: number, height: number, x: number, y: number, step: number, dark: boolean, clip?: Box) {
+  let gridStep = step;
+  if (!(gridStep > 0)) return;
+  while (gridStep < 16) gridStep *= 2;
+  const dpr = Math.max(1, ctx.getTransform().a || 1);
+  const dot = Math.max(1, Math.round(dpr)) / dpr;
+  const minX = clip ? Math.max(0, clip.x - dot) : 0;
+  const minY = clip ? Math.max(0, clip.y - dot) : 0;
+  const maxX = clip ? Math.min(width, clip.x + clip.width + dot) : width;
+  const maxY = clip ? Math.min(height, clip.y + clip.height + dot) : height;
+  if (minX > maxX || minY > maxY) return;
+  let startX = ((x % gridStep) + gridStep) % gridStep;
+  let startY = ((y % gridStep) + gridStep) % gridStep;
+  if (startX < minX) startX += Math.ceil((minX - startX) / gridStep) * gridStep;
+  if (startY < minY) startY += Math.ceil((minY - startY) / gridStep) * gridStep;
+  ctx.save();
+  ctx.fillStyle = dark ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.12)";
+  ctx.beginPath();
+  for (let gx = startX; gx <= maxX; gx += gridStep) {
+    const px = Math.round(gx * dpr) / dpr;
+    for (let gy = startY; gy <= maxY; gy += gridStep) {
+      ctx.rect(px, Math.round(gy * dpr) / dpr, dot, dot);
+    }
+  }
+  ctx.fill();
   ctx.restore();
 }

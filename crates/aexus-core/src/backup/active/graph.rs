@@ -79,6 +79,13 @@ impl Copies {
         if old.is_empty() {
             return String::new();
         }
+        if kind == "card" {
+            if let Some((base, ordinal)) = old.rsplit_once("#c") {
+                if !ordinal.is_empty() && ordinal.bytes().all(|b| b.is_ascii_digit()) {
+                    return format!("{}#c{ordinal}", self.id(kind, base));
+                }
+            }
+        }
         let seed = if matches!(kind, "node" | "frame" | "link") {
             Uuid::parse_str(old)
                 .unwrap_or_else(|_| {
@@ -554,5 +561,23 @@ impl Copies {
             )?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Copies;
+
+    #[test]
+    fn copies_id_preserves_split_cloze_suffix_for_cards() {
+        let copies = Copies::new();
+        let mapped = copies.id("card", "abc-123#c2");
+        assert!(mapped.ends_with("#c2"), "expected #c2 suffix, got {mapped}");
+        assert_ne!(mapped, "abc-123#c2");
+        // Deterministic mapping for the same source ID + suffix
+        assert_eq!(copies.id("card", "abc-123#c2"), mapped);
+        // Non-numeric suffix is not misidentified as split cloze
+        let plain = copies.id("card", "abc-123#notes");
+        assert!(!plain.ends_with("#notes"));
     }
 }

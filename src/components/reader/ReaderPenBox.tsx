@@ -48,15 +48,35 @@ export function ReaderPenBox({ tool, tools, color, onTool, onColor, close, layer
     panelTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPanel(previous => previous === next ? null : next);
   };
+  const clampOffsetToContainer = () => {
+    const boxEl = root.current, containerEl = boxEl?.closest(".ar-reader");
+    if (!boxEl || !containerEl) return;
+    const cRect = containerEl.getBoundingClientRect(), bRect = boxEl.getBoundingClientRect();
+    if (!cRect.width || !cRect.height || !bRect.width || !bRect.height) return;
+    let dx = 0, dy = 0;
+    if (bRect.left < cRect.left + 4) dx = cRect.left + 4 - bRect.left;
+    else if (bRect.right > cRect.right - 4) dx = cRect.right - 4 - bRect.right;
+    if (bRect.top < cRect.top + 4) dy = cRect.top + 4 - bRect.top;
+    else if (bRect.bottom > cRect.bottom - 4) dy = cRect.bottom - 4 - bRect.bottom;
+    if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1) {
+      setOffset(prev => ({ x: prev.x + dx, y: prev.y + dy }));
+    }
+  };
   useLayoutEffect(() => {
     const container = root.current?.closest(".ar-reader");
     if (!container) return;
-    const measure = () => setCompact(container.getBoundingClientRect().width < 552);
+    const measure = () => {
+      setCompact(container.getBoundingClientRect().width < 552);
+      clampOffsetToContainer();
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(container);
     return () => observer.disconnect();
   }, []);
+  useLayoutEffect(() => {
+    clampOffsetToContainer();
+  }, [compact, mini]);
   useEffect(() => { setOffset({ x: 0, y: 0 }); }, [dock]);
   useEffect(() => {
     if (!panel) return;
@@ -106,8 +126,11 @@ export function ReaderPenBox({ tool, tools, color, onTool, onColor, close, layer
     const state = drag.current;
     if (!state || state.pointer !== event.pointerId) return;
     drag.current = null;
-    suppressGripClick.current = state.moved;
-    if (!state.moved || event.type === "pointercancel") return;
+    if (!state.moved || event.type !== "pointerup") {
+      suppressGripClick.current = false;
+      return;
+    }
+    suppressGripClick.current = true;
     const x = state.box.x + state.box.width / 2 + event.clientX - state.startX - state.container.x;
     const y = state.box.y + state.box.height / 2 + event.clientY - state.startY - state.container.y;
     const edge = x <= 78 ? "leading" : x >= state.container.width - 78 ? "trailing"
@@ -147,8 +170,8 @@ export function ReaderPenBox({ tool, tools, color, onTool, onColor, close, layer
     <div className="ar-pen-capsule" role="toolbar" aria-label={t("摘录与手写工具", "Excerpt and ink tools")} aria-orientation={isSide ? "vertical" : "horizontal"}>
       {mini ? icon(t("展开笔盒", "Expand pen box"), <><ReaderGlyph kind={glyphs[tool] ?? "pen"} size={18}/>{swatch(color, false, 9.5)}</>, () => setMini(false), undefined, "expand") : <>
         <button type="button" data-pen-action="dock" aria-label={text("dock")} title={t("拖动或选择笔盒停靠位置", "Drag or choose the pen box dock")}
-          onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}
-          onClick={() => { if (!suppressGripClick.current) openPanel("dock"); }}>
+          onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}
+          onClick={() => { if (suppressGripClick.current) { suppressGripClick.current = false; return; } openPanel("dock"); }}>
           <Ellipsis size={15}/>
         </button>
         {separator}

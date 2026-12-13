@@ -6,7 +6,7 @@
 .ar-reader[data-reader-format="epub"] .ar-page-stack:not(.ar-epub-spread){background:var(--reader-paper-bg);box-shadow:var(--shadow-paper);border-inline:.5px solid var(--divider)}
 .ar-reader[data-reader-format="epub"] .ar-mode-continuous>.ar-reader-sheet + .ar-reader-sheet{margin-top:0}
 .ar-reader-article.ar-epub-article{max-width:none;width:100%;min-height:0;margin:0;padding:var(--ar-block-inset) var(--ar-inline-inset)}
-.ar-epub-article :is(h1,h2,h3,h4,h5,h6){font-family:"Times New Roman","Songti SC","Noto Serif CJK SC",serif;text-align:center;position:relative;line-height:1.66;white-space:normal;margin:0;padding-bottom:calc(var(--ar-text-size)*.42);font-weight:400}
+.ar-epub-article :is(h1,h2,h3,h4,h5,h6){font-family:"Times New Roman","Songti SC","Noto Serif CJK SC","STSong","SimSun",serif;text-align:center;position:relative;line-height:1.66;white-space:normal;margin:0;padding-bottom:calc(var(--ar-text-size)*.42);font-weight:400}
 .ar-epub-article h1{font-size:1.64em;font-weight:700;padding-bottom:calc(var(--ar-text-size)*.5)}
 .ar-epub-article h2{font-size:1.38em;font-weight:700}
 .ar-epub-article h3{font-size:1.2em}

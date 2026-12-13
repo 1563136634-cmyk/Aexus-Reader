@@ -81,7 +81,7 @@ pub fn save_workbook_file(path: &Path, workbook: &Workbook, expected_revision: &
     if hex::encode(Sha256::digest(&original)) != expected_revision {
         return Err(anyhow!("revision conflict: 其他窗口或应用已修改此文件"));
     }
-    staged.as_file().set_permissions(std::fs::metadata(&canonical)?.permissions())?;
+    crate::portable_path::copy_permissions_best_effort(&canonical, staged.as_file())?;
     staged.persist(&canonical)?;
     Ok(new_revision)
 }
@@ -113,7 +113,8 @@ pub fn export_study_svg(
             ..Default::default()
         },
     );
-    std::fs::write(out_path, svg)?;
+    let out_path = outline::checked_export_path(db, out_path, ExportTarget::External)?;
+    outline::write_export_bytes(&out_path, svg.as_bytes())?;
     Ok(())
 }
 

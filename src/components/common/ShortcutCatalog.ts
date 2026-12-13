@@ -136,6 +136,13 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   },
 ];
 
+export function hasPrimaryModifier(
+  e: Pick<KeyboardEvent, "metaKey" | "ctrlKey">,
+  platform: string,
+): boolean {
+  return platform === "macos" ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+}
+
 export function shortcutKeyLabel(keys: string, mac: boolean) {
   if (!mac) return keys.replace(/Mod/g, "Ctrl").replace(/Return/g, "Enter");
   return keys.replace(/(?:(?:Mod|Ctrl|Shift|Alt)\+)+/g, modifiers =>

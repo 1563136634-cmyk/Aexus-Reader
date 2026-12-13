@@ -40,12 +40,20 @@ pub(super) fn clear_page(conn: &Connection, doc: &str, page: i32, entity: &str) 
     Ok(())
 }
 
-pub(in crate::db) fn clear_excerpt(conn: &Connection, id: &str) -> Result<()> {
+pub(crate) fn clear_excerpt(conn: &Connection, id: &str) -> Result<()> {
     let (scope, query) = entity_scope(conn, &[id])?;
     conn.prepare_cached(&format!(
         "DELETE FROM aexus_fts WHERE {scope} AND entity_id=?2
          AND (entity_kind='excerpt' OR (entity_kind='ocrText' AND
               (coalesce(study_set_id,'')<>'' OR entity_id IS NOT (document_id||'#ocr'||page_index))))",
+    ))?.execute(params![query, id])?;
+    Ok(())
+}
+
+pub(in crate::db) fn clear_card(conn: &Connection, id: &str) -> Result<()> {
+    let (scope, query) = entity_scope(conn, &[id])?;
+    conn.prepare_cached(&format!(
+        "DELETE FROM aexus_fts WHERE {scope} AND entity_kind='flashcard' AND entity_id=?2",
     ))?.execute(params![query, id])?;
     Ok(())
 }

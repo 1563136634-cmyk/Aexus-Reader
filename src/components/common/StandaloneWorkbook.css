@@ -19,7 +19,7 @@
 .workbook-header[data-platform=macos] { padding-left: 77px; }
 .workbook-window[data-shell-page=documents]:has(.workbook-editor:not([hidden]) .mm-zen, .workbook-editor:not([hidden]) .mp-stage[open]) > .workbook-header { display: none; }
 .workbook-header > i { flex: 1; align-self: stretch; }
-.wb-tab-strip { display: flex; align-self: stretch; align-items: stretch; gap: 3px; min-width: 0; max-width: 70%; overflow-x: auto; scrollbar-width: thin; }
+.wb-tab-strip { display: flex; align-self: stretch; align-items: stretch; gap: 3px; min-width: 0; max-width: 70%; overflow-x: auto; }
 .wb-tab-group { display: flex; align-items: center; flex: 0 0 auto; max-width: min(230px, 35vw); gap: 2px; margin-top: 3px; padding: 0 5px; border-radius: 7px 7px 0 0; }
 .wb-tab-group[data-active=true] { background: var(--card-elevated); }
 .wb-tab-group button { display: inline-flex; align-items: center; gap: 5px; min-width: 0; border: 0; border-radius: 5px; background: transparent; color: var(--primary-text); font: inherit; padding: 5px; }
@@ -40,7 +40,7 @@
 .workbook-window button:disabled { opacity: .5; cursor: default; }
 .workbook-error {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
-  padding: 8px 14px; border-bottom: 1px solid var(--divider); color: var(--status-danger);
+  padding: 8px 14px; border-bottom: 1px solid var(--divider); color: var(--danger-text);
 }
 .workbook-error span { overflow-wrap: anywhere; }
 .workbook-loading { align-self: center; color: var(--secondary-text); }
@@ -69,5 +69,5 @@
 .workbook-leave-dialog p { overflow-wrap: anywhere; color: var(--secondary-text); }
 .workbook-leave-dialog footer { display: flex; justify-content: flex-end; gap: 8px; }
 .workbook-leave-dialog .workbook-primary, .workbook-leave-dialog .workbook-primary:hover {
-  color: white; background: var(--accent);
+  color: var(--primary-btn-fg); background: var(--primary-btn-bg);
 }

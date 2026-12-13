@@ -1,4 +1,4 @@
-import { leaveNotebookFor, useNotebookSession } from "../../store/useNotebookSession";
+import { canLeaveReader, leaveNotebookFor, useNotebookSession } from "../../store/useNotebookSession";
 import { flushReaderPositions } from "../reader/readerPersistence";
 import { pendingStudyCard } from "./StudyCardModel";
 import { StudyDocumentList } from "./StudyDocumentList";
@@ -6,6 +6,7 @@ import { StudyNavigatorSidebar } from "./StudyNavigatorSidebar";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { saveStudyAs } from "../../api/studyExport";
 import { ReaderGlyph } from "../common/ReaderGlyph";
+import { shortcutKeyLabel } from "../common/ShortcutCatalog";
 import { ReaderPopoverMenu, splitGlyphFor, StudyQuickManagePopover, StudySplitLayoutPopover, type PopoverMenuSection } from "./StudyPopoverPanels";
 import { DocumentTabPreview, StudyDocumentStrip } from "./StudyDocumentStrip";
 import { StudyPageJump } from "./StudyPageJump";
@@ -181,7 +182,11 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
     const finish = beginPending();
     try { return await work(); } finally { finish(); }
   }
-  const setImmersive = (on: boolean) => trackIntent(() => setSetting("reader.immersive", String(on)));
+  const setImmersive = (on: boolean) => {
+    if (on === immersive) return Promise.resolve(false);
+    if (!canLeaveReader()) return Promise.resolve(false);
+    return trackIntent(() => setSetting("reader.immersive", String(on)));
+  };
   useReaderResearchCommand({studySetID:study.id,documentID:doc?.id??null,
     getHost:()=>organizer.expanded?null:stage.current?.closest<HTMLElement>(".study-shell")??null,onEnabled:()=>showResearch(true)});
   const showTabs = organizer.expanded || (settings["reader.shows-tabs"] ?? settings["reader.shows_tabs"]) !== "false";
@@ -211,7 +216,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
   const [sideTab, setSideTab] = useState<"documents" | "excerpts">("documents");
   const horizontal = orientation.startsWith("left");
   const mapFirst = orientation === "leftMapRightDoc" || orientation === "topMapBottomDoc";
-  const hasMap = !organizer.expanded && view !== "docOnly";
+  const hasMap = !organizer.expanded && !immersive && view !== "docOnly";
 
   const report = (error: unknown) => showToast(String(error));
   const ownsStudy = (documentID?:string) => {
@@ -368,12 +373,15 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
     if (organizer.expanded || !ownsAction()) return false;
     closeMenu();
     if (mode === "reviewMode") return routeAway({kind:"review",studySetId:study.id});
+    if (immersive && mode !== "docOnly") {
+      if (!await setImmersive(false) || !ownsAction()) return false;
+    }
     if (!(await flush()) || !ownsAction()) return false;
     const outline = mode === "outlineOnly" || mode === "splitDocAndOutline";
     if (mode !== "docOnly") {
       const editor=mind.current;
       if(!editor)throw new Error(t("学习集脑图尚未就绪","The study workbook is not ready"));
-      await editor.setMode(outline ? "outline" : "map");
+      if(!await editor.setMode(outline ? "outline" : "map"))return false;
       if (!ownsAction()) return false;
     }
     setView(mode);
@@ -404,19 +412,19 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
   const toggleResearch = async () => {
     const next=immersive || !research;
     closeMenu();
-    if (immersive) await setImmersive(false);
+    if (immersive && !await setImmersive(false)) return;
     if (ownsStudy()) showResearch(next);
   };
   const toggleRecallMask = async () => {
     const enabled=useAexusStore.getState().settings["excerpt.recall-mask"]!=="true";
-    await setSetting("excerpt.recall-mask",String(enabled));
-    showToast(enabled ? t("已开启荧光笔遮挡回忆模式","Recall mask enabled") : t("已关闭荧光笔遮挡回忆模式","Recall mask disabled"));
+    const ok = await setSetting("excerpt.recall-mask",String(enabled));
+    if (ok) showToast(enabled ? t("已开启荧光笔遮挡回忆模式","Recall mask enabled") : t("已关闭荧光笔遮挡回忆模式","Recall mask disabled"));
   };
   const requestNavigator = async () => {
     if (!doc) return;
     const reader=stage.current?.querySelector<HTMLElement>('.study-doc .ar-reader[data-reader-role="primary"]');
     const isPresented=immersive || !hasDoc || reader?.dataset.navigatorEnabled!=="true";
-    if (immersive) await setImmersive(false);
+    if (immersive && !await setImmersive(false)) return;
     if ((view==="outlineOnly" || view==="mindMapOnly") &&
       !await setMode(view==="outlineOnly"?"splitDocAndOutline":"splitDocAndMindMap")) return;
     if (ownsStudy(doc.id)) setNavigatorRequest({documentID:doc.id,isPresented});
@@ -440,11 +448,9 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
   }, []);
   const setSplit = async (o: SplitOrientation) => {
     if (organizer.expanded) return;
-    noteIntent();
     const nextRatio = o === orientation ? ratio : orientations.find(item => item[0] === o)![3];
     const mode = view === "outlineOnly" || view === "splitDocAndOutline" ? "splitDocAndOutline" : "splitDocAndMindMap";
-    setView(mode); setOrientation(o); setRatio(nextRatio); closeMenu();
-    await persist({viewMode:mode, splitOrientation:o, splitRatio:nextRatio});
+    await setMode(mode, () => true, { splitOrientation: o, splitRatio: nextRatio });
   };
   const swap = () => void setSplit(orientation === "leftMapRightDoc" ? "leftDocRightMap" : orientation === "leftDocRightMap" ? "leftMapRightDoc" : orientation === "topMapBottomDoc" ? "topDocBottomMap" : "topMapBottomDoc").catch(report);
   const saveRatio = (value: number) => {
@@ -531,7 +537,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       .some(reader=>reader.dataset.readerDocumentId===documentID && reader.getClientRects().length>0);
     if (!ownsReader()) return;
     if (immersive) {
-      await setImmersive(false);
+      if (!await setImmersive(false)) return;
       if (!ownsReader()) return;
     }
     if (view==="docOnly" && !await setMode("splitDocAndMindMap",ownsReader)) return;
@@ -559,7 +565,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
   }
   async function revealExcerptMap(owns:()=>boolean) {
     if (!owns() || organizer.expanded) return false;
-    if (immersive) await setImmersive(false);
+    if (immersive && !await setImmersive(false)) return false;
     if (!owns() || view==="docOnly" && !await setMode("splitDocAndMindMap",owns)) return false;
     return owns();
   }
@@ -623,8 +629,11 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
     },
     setPanel:async (key,enabled)=>{
       if (organizer.expanded) throw new Error("Close the page organizer before changing reader panels");
-      if (key==="immersive") { await setImmersive(enabled);return; }
-      if (enabled && immersive) await setImmersive(false);
+      if (key==="immersive") {
+        if (enabled !== immersive && !await setImmersive(enabled)) throw new Error("Finish the current reader edit first");
+        return;
+      }
+      if (enabled && immersive && !await setImmersive(false)) throw new Error("Finish the current reader edit first");
       await setSetting(key==="library"?"reader.library-visible":"reader.inspector-visible",String(enabled));
       if(key==="library") { showNav(enabled); if(enabled)setSideTab("documents"); } else showResearch(enabled);
     },
@@ -633,10 +642,18 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
     setAuto:enabled=>persist({autoAddToMindMap:enabled}),
     setLink:value=>setSetting("study.link-mode",value),setTabs:enabled=>setSetting("reader.shows-tabs",String(enabled)),
     browser:req=>runResearchBrowser({...req,studySetID:study.id,documentID:req.documentID ?? doc?.id},async()=>{
-      if (immersive) await setImmersive(false);
+      if (immersive && !await setImmersive(false)) throw new Error("Finish the current reader edit first");
       showResearch(true);
     }),
-    reorder:moveTabs,openResearch:(id,text)=>{if(immersive) void setImmersive(false).catch(report);setResearchRequest({id,text});showResearch(true);},
+    reorder:moveTabs,openResearch:(id,text)=>{
+      if (immersive) {
+        void setImmersive(false).then(ok => {
+          if (ok && ownsStudy()) { setResearchRequest({id,text}); showResearch(true); }
+        }).catch(report);
+        return;
+      }
+      setResearchRequest({id,text});showResearch(true);
+    },
     readResearch:()=>{
       const drawer=stage.current?.parentElement?.querySelector<HTMLElement>(".study-research");
       const field=drawer?.querySelector<HTMLInputElement|HTMLTextAreaElement>(".study-research-query");
@@ -692,7 +709,18 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
         }
       } else if (!d.isPresented || hasMap || (d.surface !== "mindmap-style" && d.surface !== "mindmap-filter")) return;
       event.stopImmediatePropagation();
-      if (immersive) void setImmersive(false).catch(error => { if(d.id)respond(d.id,false,String(error));setDeferred(null); });
+      if (immersive) {
+        void setImmersive(false).then(ok => {
+          if (!ownsStudy()) return;
+          if (!ok) {
+            if (d.id) respond(d.id, false, "Finish the current reader edit before leaving immersive mode");
+            return;
+          }
+          noteIntent(); setView("splitDocAndMindMap");
+          setDeferred(d);
+        }).catch(error => { if(d.id)respond(d.id,false,String(error));setDeferred(null); });
+        return;
+      }
       noteIntent(); setView("splitDocAndMindMap");
       setDeferred(d);
     };
@@ -727,7 +755,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
           if (mind.current?.fit()) {consume();showToast(t("已缩放适应全图","Fit the mind map to the workspace"));}
           return;
         }
-        if (mapOwnsFocus || !doc || el?.closest('[data-reader-format="pdf"] .ar-reader-scroll')) return;
+        if (mapOwnsFocus || !doc) return;
         consume();action(requestNavigator);return;
       }
       if (!mapOwnsFocus && ((shiftOnly && (key==="s" || event.code==="KeyS")) ||
@@ -742,6 +770,11 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
         (mod && event.shiftKey && !event.altKey && (key==="m" || event.code==="KeyM")))) {
         consume();action(toggleRecallMask);return;
       }
+      if (doc && (key==="t" || event.code==="KeyT") && !event.shiftKey && (
+        platform==="macos" ? (event.ctrlKey && event.metaKey && !event.altKey) : (event.ctrlKey && event.altKey && !event.metaKey)
+      )) {
+        consume();action(()=>setImmersive(!immersive));return;
+      }
       if (mod && event.altKey && !event.shiftKey && (key==="s" || event.code==="KeyS")) {
         consume();action(toggleComparison);return;
       }
@@ -753,7 +786,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       if (organizer.expanded) return;
       const id = (event as CustomEvent<string>).detail;
       if (id === "view.toggle_sidebar") {
-        if (immersive) action(async () => { await setImmersive(false); if (ownsStudy()) showNav(true); });
+        if (immersive) action(async () => { if (await setImmersive(false) && ownsStudy()) showNav(true); });
         else showNav(v => !v);
       }
       else if (id === "study.cycle_split") swap();
@@ -780,11 +813,33 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
         feedbackRef.current=request;
         setFeedback(request);
       }
-      if (d.isPresented && immersive && ["study-navigator","card-editor","mindmap-style","mindmap-filter","reader-pen-box"].includes(d.surface)) void setImmersive(false).catch(report);
-      if (d.surface === "study-navigator") showNav(d.isPresented);
-      if (d.surface === "appearance") setThemeOpen(d.isPresented);
-      if (d.surface === "card-editor") { setCardRequest(d.isPresented ? d.id : undefined); setCardTarget(d.nodeID); showCards(d.isPresented); if (d.nodeID) focusFromDoc(d.nodeID); }
-      if (d.surface === "study-navigator" && d.documentID && d.isPresented) activate(d.documentID);
+      const needsExitImmersive = d.isPresented && immersive && ["study-navigator","card-editor","mindmap-style","mindmap-filter","reader-pen-box"].includes(d.surface);
+      const applyPresentation = () => {
+        if (d.surface === "study-navigator") showNav(d.isPresented);
+        if (d.surface === "appearance") setThemeOpen(d.isPresented);
+        if (d.surface === "card-editor") { setCardRequest(d.isPresented ? d.id : undefined); setCardTarget(d.nodeID); showCards(d.isPresented); if (d.nodeID) focusFromDoc(d.nodeID); }
+        if (d.surface === "study-navigator" && d.documentID && d.isPresented) activate(d.documentID);
+      };
+      if (needsExitImmersive) {
+        void setImmersive(false).then(ok => {
+          if (!ownsStudy()) return;
+          if (!ok) {
+            if (d.id) {
+              if (feedbackRef.current?.id === d.id) { feedbackRef.current = null; setFeedback(null); }
+              respond(d.id, false, "Finish the current reader edit before leaving immersive mode");
+            }
+            return;
+          }
+          applyPresentation();
+        }).catch(error => {
+          if (d.id) {
+            if (feedbackRef.current?.id === d.id) { feedbackRef.current = null; setFeedback(null); }
+            respond(d.id, false, String(error));
+          } else report(error);
+        });
+        return;
+      }
+      applyPresentation();
     };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("aexus-menu-action", onNative);
@@ -886,7 +941,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
   const docStyle: CSSProperties = {display:hasDoc ? undefined : "none", order:mapFirst?2:0};
   const minPane = "min(220px, calc((100% - "+dividerThickness+"px) / 2))";
   const mapMin = horizontal && minimumMapWidth
-    ? "max("+minPane+",var(--study-map-min,min(calc(100% - min(300px,45%) - "+dividerThickness+"px),"+minimumMapWidth+"px)))"
+    ? "max("+minPane+",min(calc(100% - "+minPane+" - "+dividerThickness+"px),var(--study-map-min,min(calc(100% - min(300px,45%) - "+dividerThickness+"px),"+Math.min(minimumMapWidth, 420)+"px))))"
     : minPane;
   const gridTrack = "minmax("+(mapFirst?mapMin:minPane)+", var(--study-first, "+ratio+"fr)) "+dividerThickness+"px minmax("+(mapFirst?minPane:mapMin)+", var(--study-second, "+(1-ratio)+"fr))";
   const exportMenuItems = ([
@@ -944,7 +999,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
         { id: "split", title: t("分屏布局与文档对照…", "Split layout & comparison…"), icon: splitGlyphFor(orientation), keepOpen: true, onClick: () => setMenu(m => m ? { ...m, kind: "layout" } : null) },
         { id: "outline", title: isOutlineActive ? t("切换到脑图", "Switch to Mind Map") : t("切换到大纲", "Switch to Outline"), icon: "outline", onClick: () => action(() => setMode(view === "outlineOnly" ? "mindMapOnly" : view === "splitDocAndOutline" ? "splitDocAndMindMap" : view === "mindMapOnly" ? "outlineOnly" : "splitDocAndOutline")) },
         { id: "theme", title: t("主题与阅读外观…", "Theme & Appearance…"), icon: "appearance", onClick: () => setThemeOpen(true) },
-        { id: "search", title: t("搜索学习集…", "Search workspace…"), icon: "search", shortcut: "⌘K", onClick: () => setShowOmniSearch(true) },
+        { id: "search", title: t("搜索学习集…", "Search workspace…"), icon: "search", shortcut: shortcutKeyLabel("Mod+K", platform === "macos"), onClick: () => setShowOmniSearch(true) },
       ],
     },
     {
@@ -953,7 +1008,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       items: [
         { id: "rename", title: t("重命名学习集…", "Rename study set…"), icon: "pen", keepOpen: true, onClick: () => { titleDraft.current = study.title; setMenu(m => m ? { ...m, kind: "study" } : null); } },
         { id: "attach", title: t("关联文档到学习集…", "Attach documents…"), icon: "plus", keepOpen: true, onClick: () => setMenu(m => m ? { ...m, kind: "attach" } : null) },
-        ...(doc ? [{ id: "compare", title: referenceID ? t("关闭双文对照", "Close comparison") : t("开启双文对照", "Compare documents"), icon: "compare" as const, shortcut: "⌥⌘S", selected: !!referenceID, onClick: () => action(toggleComparison) }] : []),
+        ...(doc ? [{ id: "compare", title: referenceID ? t("关闭双文对照", "Close comparison") : t("开启双文对照", "Compare documents"), icon: "compare" as const, shortcut: shortcutKeyLabel("Mod+Alt+S", platform === "macos"), selected: !!referenceID, onClick: () => action(toggleComparison) }] : []),
         { id: "excerpts", title: t("摘录列表…", "Excerpts…"), icon: "highlighter", keepOpen: true, onClick: () => { setMenu(m => m ? { ...m, kind: "excerpts" } : null); } },
       ],
     },
@@ -963,7 +1018,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       items: [
         { id: "pen-box", title: t("笔盒", "Pen toolbox"), icon: "pen", onClick: () => window.dispatchEvent(new CustomEvent("aexus-presentation", { detail: { surface: "reader-pen-box", isPresented: true, studySetID: study.id, documentID: doc?.id } })) },
         { id: "tool-submenu", title: t("摘录与手写工具栏","Excerpt and ink tools"), icon:"pen", children:[readerTools,...autoSections] },
-        { id: "recall-mask", title: recallMaskOn ? t("关闭回忆遮罩", "Disable recall mask") : t("开启回忆遮罩", "Enable recall mask"), icon: "recallMask", shortcut: "⇧⌘M", selected: recallMaskOn, toggle: true, onClick: () => action(toggleRecallMask) },
+        { id: "recall-mask", title: recallMaskOn ? t("关闭回忆遮罩", "Disable recall mask") : t("开启回忆遮罩", "Enable recall mask"), icon: "recallMask", shortcut: shortcutKeyLabel("Mod+Shift+M", platform === "macos"), selected: recallMaskOn, toggle: true, onClick: () => action(toggleRecallMask) },
         { id: "auto-map", title: autoAdd ? t("摘录自动加入脑图", "Auto-add excerpts to map") : t("摘录暂不加入脑图", "Manual add to map"), icon: "addChild", selected: autoAdd, toggle: true, onClick: () => action(() => persist(current => ({ autoAddToMindMap: !current.autoAddToMindMap }))) },
         { id: "export", title: t("导出学习集", "Export study set"), icon: "copy", children: [{ id: "export-formats", title: t("导出格式", "Export format"), items: exportMenuItems }] },
       ],
@@ -973,11 +1028,11 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       title: t("检视与导航", "Inspection & Navigation"),
       items: [
         { id: "nav-sidebar", title: nav ? t("收起学习集导航侧栏", "Hide study navigator") : t("显示学习集导航侧栏", "Show study navigator"), icon: "sidebar", onClick: () => showNav(!nav) },
-        { id: "page-finder", title: t("书页查找与目录", "Page finder & contents"), icon: "contents", shortcut: "⌘0", disabled: !doc, onClick: () => action(requestNavigator) },
-        { id: "research", title: t("研究与智能词典侧栏", "Research & dictionary"), icon: "pageFinder", shortcut: "⇧⌘D", selected: research, onClick: () => action(toggleResearch) },
-        ...(doc ? [{ id: "immersive", title: t("沉浸阅读", "Immersive reading"), icon: "immersive" as const, shortcut: "⌃⌘T", onClick: () => action(() => setImmersive(true)) }] : []),
-        ...(doc && doc.format !== "media" ? [{ id: "page-jump", title: doc.format === "epub" ? t("跳转到指定章节…", "Go to chapter…") : t("跳转到指定页码…", "Go to page number…"), icon: "jumpSource" as const, shortcut: "⌘G", onClick: () => setPageJump({ anchor: menu?.anchor ?? null, trigger: menu?.trigger ?? null }) }] : []),
-        { id: "shortcuts", title: t("快捷键指南", "Keyboard shortcuts"), icon: "gear", shortcut: "⌘/", onClick: () => setShowShortcuts(true) },
+        { id: "page-finder", title: t("书页查找与目录", "Page finder & contents"), icon: "contents", shortcut: shortcutKeyLabel("Mod+0", platform === "macos"), disabled: !doc, onClick: () => action(requestNavigator) },
+        { id: "research", title: t("研究与智能词典侧栏", "Research & dictionary"), icon: "pageFinder", shortcut: shortcutKeyLabel("Mod+Shift+D", platform === "macos"), selected: research, onClick: () => action(toggleResearch) },
+        ...(doc ? [{ id: "immersive", title: t("沉浸阅读", "Immersive reading"), icon: "immersive" as const, shortcut: shortcutKeyLabel(platform === "macos" ? "Ctrl+Mod+T" : "Mod+Alt+T", platform === "macos"), onClick: () => action(() => setImmersive(true)) }] : []),
+        ...(doc && doc.format !== "media" ? [{ id: "page-jump", title: doc.format === "epub" ? t("跳转到指定章节…", "Go to chapter…") : t("跳转到指定页码…", "Go to page number…"), icon: "jumpSource" as const, shortcut: shortcutKeyLabel("Mod+G", platform === "macos"), onClick: () => setPageJump({ anchor: menu?.anchor ?? null, trigger: menu?.trigger ?? null }) }] : []),
+        { id: "shortcuts", title: t("快捷键指南", "Keyboard shortcuts"), icon: "gear", shortcut: shortcutKeyLabel("Mod+/", platform === "macos"), onClick: () => setShowShortcuts(true) },
       ],
     },
   ];
@@ -1002,10 +1057,10 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
     {platform === "macos" && <div className="study-title-rail" data-tauri-drag-region/>}
     {immersive && <div className="study-immersive-pill" role="toolbar" aria-label={t("沉浸阅读悬浮栏","Immersive study controls")}>
       <button type="button" title={t("返回文库","Library")} onClick={() => action(() => routeAway({kind:"library",section:"studySets"}))}><ReaderGlyph kind="home" size={16}/></button>
-      <button type="button" title={t("学习集导航","Study navigator")} aria-pressed={nav} onClick={() => action(async () => { await setImmersive(false); showNav(true); })}><ReaderGlyph kind="sidebar" size={16}/></button>
+      <button type="button" title={t("学习集导航","Study navigator")} aria-pressed={nav} onClick={() => action(async () => { if (await setImmersive(false)) showNav(true); })}><ReaderGlyph kind="sidebar" size={16}/></button>
       {doc && <button type="button" title={t("书页查找与目录","Page finder")} onClick={() => action(requestNavigator)}><ReaderGlyph kind="contents" size={16}/></button>}
       <i aria-hidden="true"/>
-      <button type="button" title={isOutlineActive ? t("切换到脑图","Mind Map") : t("切换到大纲","Outline")} onClick={() => action(() => setMode(isOutlineActive ? "splitDocAndMindMap" : "splitDocAndOutline"))}><ReaderGlyph kind={isOutlineActive ? "mindMapTree" : "outline"} size={16}/></button>
+      <button type="button" title={isOutlineActive ? t("切换到脑图","Mind Map") : t("切换到大纲","Outline")} onClick={() => action(async () => { if (await setImmersive(false)) await setMode(isOutlineActive ? "splitDocAndMindMap" : "splitDocAndOutline"); })}><ReaderGlyph kind={isOutlineActive ? "mindMapTree" : "outline"} size={16}/></button>
       <button type="button" title={t("全局搜索","Search")} onClick={() => setShowOmniSearch(true)}><ReaderGlyph kind="search" size={16}/></button>
       <i aria-hidden="true"/>
       <button type="button" className="study-exit-immersive study-exit-immersive-btn" onClick={()=>action(()=>setImmersive(false))}>{t("退出沉浸","Exit immersive")}</button>
@@ -1017,7 +1072,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
         void showNativeContextMenu([
           { kind: "item", id: "nav", label: nav ? t("收起学习集导航", "Hide Study Navigator") : t("显示学习集导航", "Show Study Navigator") },
           { kind: "separator" },
-          { kind: "item", id: "finder", label: t("书页查找与目录 (⌘0)", "Page Finder & Contents (⌘0)") },
+          { kind: "item", id: "finder", label: t("书页查找与目录", "Page Finder & Contents") + " (" + shortcutKeyLabel("Mod+0", platform === "macos") + ")" },
         ], null).then(res => {
           if (!res.handled || !res.selectedId) return;
           if (res.selectedId === "nav") showNav(!nav);
@@ -1077,7 +1132,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       />}
       <div className="study-stage" ref={stage} data-study-mode={organizer.expanded?"docOnly":view} data-split-ratio={ratio} style={horizontal?{gridTemplateColumns:hasDoc && hasMap ? gridTrack : "minmax(0,1fr)",gridTemplateRows:"minmax(0,1fr)"}:{gridTemplateRows:hasDoc && hasMap ? gridTrack : "minmax(0,1fr)",gridTemplateColumns:"minmax(0,1fr)"}}>
         <div className="study-map" style={mapStyle}>
-          <MindMapWorkspace ref={mind} captureRecordedStudyHost={captureRecordedStudyHost} studyChangePending={studyChangePending} excerptFilter={excerptFilter} studySetId={study.id} onHistoryChanged={onHistoryChanged} onSidePanelRequiredWidthChanged={setMinimumMapWidth} onHasSelectedTopicChanged={setHasSelectedTopic} onPickExcerpt={() => openMenu("excerpts",document.activeElement instanceof HTMLElement ? document.activeElement : null)} onSwapPanes={hasDoc&&hasMap?swap:undefined} onJumpSource={onJump} onSelectionChange={onSelected}/>
+          <MindMapWorkspace ref={mind} initialMode={view === "outlineOnly" || view === "splitDocAndOutline" ? "outline" : "map"} captureRecordedStudyHost={captureRecordedStudyHost} studyChangePending={studyChangePending} excerptFilter={excerptFilter} studySetId={study.id} onHistoryChanged={onHistoryChanged} onSidePanelRequiredWidthChanged={setMinimumMapWidth} onHasSelectedTopicChanged={setHasSelectedTopic} onPickExcerpt={() => openMenu("excerpts",document.activeElement instanceof HTMLElement ? document.activeElement : null)} onSwapPanes={hasDoc&&hasMap?swap:undefined} onJumpSource={onJump} onSelectionChange={onSelected}/>
         </div>
         {hasDoc && hasMap && <StudySplitDivider key={orientation} horizontal={horizontal} drag={drag} ratio={ratio} begin={noteIntent} save={saveRatio}/>}
         <div className="study-doc" style={docStyle}>
@@ -1121,6 +1176,8 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
             }
           } else if (status === "duplicate") {
             showToast(t("这条释义已在卡片批注中", "This definition is already in the card notes"));
+          } else {
+            showToast(t("未能添加释义到卡片批注，请先完成脑图编辑后重试", "Could not add definition to card notes; finish any active map edit and retry"));
           }
         })();
       }} onClose={()=>{showResearch(false);setResearchRequest(null);}}/>}
@@ -1174,16 +1231,24 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
         referenceID={referenceID}
         onSelectOrientation={next => action(() => setSplit(next))}
         onSelectRatio={nextRatio => {
-          setRatio(nextRatio);
           const nextMode = view === "outlineOnly" ? "splitDocAndOutline" : (view === "docOnly" || view === "mindMapOnly" || view === "reviewMode") ? "splitDocAndMindMap" : view;
-          if (nextMode !== view) setView(nextMode);
-          void persist({ splitRatio: nextRatio, viewMode: nextMode }).catch(report);
+          action(async () => {
+            setMinimumMapWidth(0);
+            if (nextMode !== view) {
+              await setMode(nextMode, () => true, { splitOrientation: orientation, splitRatio: nextRatio });
+              return;
+            }
+            setRatio(nextRatio);
+            await persist({ splitRatio: nextRatio });
+          });
         }}
         onSelectLinkMode={next => setLink(next)}
         onSelectViewMode={next => action(() => setMode(next))}
         onSelectReference={refId => {
-          if (refId && !hasDoc) action(() => setMode(comparisonMode));
-          selectReference(refId);
+          action(async () => {
+            if (refId && !hasDoc && !(await setMode(comparisonMode))) return;
+            selectReference(refId);
+          });
         }}
         onClose={closeMenu}
       />}

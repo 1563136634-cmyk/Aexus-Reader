@@ -48,11 +48,16 @@ export function targetStudyID(state=useAexusStore.getState()):string|null {
 }
 
 export function editHistoryOwner(): HTMLElement | undefined {
-  const owners = Array.from(document.querySelectorAll<HTMLElement>(".mm-workspace[data-undo-title], .ar-reader[data-undo-title]"))
-    .filter(el => el.getClientRects().length && !el.closest('[inert],[hidden],[aria-hidden="true"]'));
+  const owners = Array.from(document.querySelectorAll<HTMLElement>(
+    ".mm-workspace[data-undo-title], .mm-workspace[data-redo-title], .ar-reader[data-undo-title], .ar-reader[data-redo-title]",
+  )).filter(visibleElement);
   const focused = owners.find(el => el.contains(document.activeElement));
   if (focused) return focused;
-  return owners.find(el => el.classList.contains("mm-workspace")) ?? owners.find(el => el.dataset.readerRole === "primary");
+  const active = (el: HTMLElement) => Boolean(el.dataset.undoTitle || el.dataset.redoTitle);
+  return owners.find(el => el.classList.contains("mm-workspace") && active(el))
+    ?? owners.find(el => el.dataset.readerRole === "primary" && active(el))
+    ?? owners.find(el => el.classList.contains("mm-workspace"))
+    ?? owners.find(el => el.dataset.readerRole === "primary");
 }
 
 export function editHistoryTitles() {

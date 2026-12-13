@@ -64,7 +64,7 @@
 .sp-menu-row:hover:not(:disabled) { background: var(--hover-fill); }
 .sp-menu-row:disabled { opacity: 0.45; cursor: default; }
 .sp-menu-row[data-selected="true"] { color: var(--accent); font-weight: 500; }
-.sp-menu-row[data-danger="true"] { color: var(--status-danger); }
+.sp-menu-row[data-danger="true"] { color: var(--danger-text); }
 .sp-menu-icon {
   display: inline-flex;
   align-items: center;
@@ -75,7 +75,7 @@
   color: var(--secondary-text);
 }
 .sp-menu-row[data-selected="true"] .sp-menu-icon { color: var(--accent); }
-.sp-menu-row[data-danger="true"] .sp-menu-icon { color: var(--status-danger); }
+.sp-menu-row[data-danger="true"] .sp-menu-icon { color: var(--danger-text); }
 .sp-menu-text {
   flex: 1;
   min-width: 0;
@@ -180,12 +180,16 @@
 .study-popup .sp-compare-row[aria-pressed="true"],
 .study-popup .sp-compare-row[aria-pressed="true"]:hover {
   background: var(--selection-fill);
-  color: var(--accent);
+  color: var(--primary-text);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--accent) 42%, transparent);
 }
 .study-popup .sp-quick-save,
 .study-popup .sp-quick-save:hover:not(:disabled) {
   background: var(--selection-fill);
-  color: var(--accent);
+  color: var(--primary-text);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--accent) 42%, transparent);
 }
 .sp-split-card > svg {
   flex: none;
@@ -513,13 +517,14 @@
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  background: #FFFFFF;
+  background: var(--segmented-thumb);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
   transition: transform 140ms ease;
 }
 .study-popup label.sp-quick-switch input:checked {
-  background: var(--accent) !important;
+  background: var(--primary-btn-bg) !important;
 }
 .study-popup label.sp-quick-switch input:checked::before {
+  background: var(--primary-btn-fg);
   transform: translateX(13px);
 }

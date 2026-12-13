@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../../api/tauri";
+import { invalidateEpubAssetCache } from "../../api/epubAssetCache";
 import { useAexusFields, useAexusStore } from "../../store/useAexusStore";
 import { useText } from "../../store/i18n";
 import type { StudyDocumentSelectionChange } from "../../types/studyActions";
@@ -109,6 +110,7 @@ function LibraryForm({ request, close, completed }: {
           // Match Swift AexusDatabase.swift:1642 & LibraryStoreExtensions.swift:653:
           // verify is_trashed inside the write transaction and continue past individual virtual-PDF reference failures.
           const res = await api.emptyTrash(trashSelection(request.entries));
+          for (const id of res.deletedDocumentIds) invalidateEpubAssetCache(id);
           await refreshLibrary();
           if (res.failedCount > 0) {
             const deletedCount = res.deletedDocumentIds.length + res.deletedStudySetIds.length;
@@ -123,7 +125,10 @@ function LibraryForm({ request, close, completed }: {
         } else {
           for (const e of request.entries) {
             if (e.kind === "folder") await api.deleteFolder(e.id);
-            else if (e.kind === "document") await api.deleteDocument(e.id, request.type === "purge");
+            else if (e.kind === "document") {
+              await api.deleteDocument(e.id, request.type === "purge");
+              if (request.type === "purge") invalidateEpubAssetCache(e.id);
+            }
             else await api.deleteStudySet(e.id, request.type === "purge");
           }
         }
@@ -135,7 +140,7 @@ function LibraryForm({ request, close, completed }: {
   const needsName = request.type === "newTag";
   return <LibraryDialog title={title} close={close} locked={busy}><form data-control-id={request.type === "newTag" ? "library.category.create" : undefined} data-library-sheet={JSON.stringify(request)} onSubmit={submit}>
     {request.type === "newTag" && <p>{request.parentName ? t("所属分类","Parent category")+" · "+request.parentName : t("分类根目录","Category root")}</p>}
-    {needsName && <label>{t("名称","Name")}<input data-control-id="library.category.create.name" autoFocus required value={name} onChange={e => setName(e.target.value)}/></label>}
+    {needsName && <label>{t("名称","Name")}<input data-control-id="library.category.create.name" autoFocus required value={name} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault(); }}/></label>}
     {request.type==="purge" && <p>{request.entries.every(e=>e.kind==="folder")
       ? t("其中的文档、学习集和子文件夹将移至上一级。","Documents, study sets and subfolders will move to the parent folder.")
       : t("永久删除后无法从回收站恢复。","Permanently deleted items cannot be recovered from Trash.")}</p>}

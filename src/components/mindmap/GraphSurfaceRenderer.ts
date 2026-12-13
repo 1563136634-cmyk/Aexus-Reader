@@ -161,15 +161,19 @@ export function startGraphSurfaceRenderer(scene: GraphSurfaceScene, state: Graph
     const context = canvas.getContext("2d");
     if (!context) return;
 
-    function draw(ctx: CanvasRenderingContext2D, camera: Camera, logicalWidth = width, logicalHeight = height, backing = dpr, branchViewport?: Box): void {
+    function draw(ctx: CanvasRenderingContext2D, camera: Camera, logicalWidth = width, logicalHeight = height, backing = dpr, branchViewport?: Box, screenClip?: Box): void {
       ctx.setTransform(backing, 0, 0, backing, 0, 0);
-      const viewport = worldViewport(camera, logicalWidth, logicalHeight);
+      const padX = branchViewport ? Math.max(260, 48 / Math.max(0.1, camera.scale)) : 0;
+      const padY = branchViewport ? Math.max(64, 48 / Math.max(0.1, camera.scale)) : 0;
+      const viewport = branchViewport
+        ? { x: branchViewport.x - padX, y: branchViewport.y - padY, width: branchViewport.width + padX * 2, height: branchViewport.height + padY * 2 }
+        : worldViewport(camera, logicalWidth, logicalHeight);
       paintScene(ctx, sheet, presentation, topics, {
         ...paint, width: logicalWidth, height: logicalHeight, camera, viewport,
         index: presentation?.nodes === layout?.nodes ? scene.index : undefined,
         searchOpacity, ghostAlpha, hoverProgress, dropCue: presentedCue,
         drop: drop?.side === "child" ? drop.target : null,
-      }, branchViewport);
+      }, branchViewport, screenClip);
       paintWidthPreview(ctx, scene, camera);
     }
 
@@ -190,7 +194,7 @@ export function startGraphSurfaceRenderer(scene: GraphSurfaceScene, state: Graph
       context.clip();
       // Only branch bounds enclose every painted stroke. Task labels can extend beyond their node.
       const branches = worldViewport(presentedCamera, right - left, bottom - top, left, top);
-      draw(context, presentedCamera, width, height, dpr, branches);
+      draw(context, presentedCamera, width, height, dpr, branches, { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) });
       context.restore();
     } else draw(context, presentedCamera);
     // Reuse the same clipped damage until the 110 ms hover fade completes.

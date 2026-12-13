@@ -4,7 +4,7 @@ use aexus_core::import::import_local_document;
 use aexus_core::models::{AexusDocument, CodableRect, DocumentFormat, ThemePreset, TocItem, VirtualPdfLayout};
 use aexus_core::ocr::OcrResult;
 use aexus_core::pdf_engine::{
-    extract_pdf_page_spans, render_pdf_page_bytes_with_priority, PdfPngTile, PdfRenderedTile, PdfTextSpan,
+    extract_pdf_page_spans, extract_pdf_pages_text_batch, render_pdf_page_bytes_with_priority, PdfPngTile, PdfRenderedTile, PdfTextSpan,
 };
 use aexus_core::preferences::PreferenceCatalog;
 use aexus_core::toc::TocEditResult;
@@ -28,6 +28,161 @@ pub async fn import_document(
     folder_id: Option<String>,
 ) -> CmdResult<AexusDocument> {
     db_work(state, move |db| import_local_document(db, Path::new(&path), folder_id).map_err(map_err)).await
+}
+
+#[tauri::command]
+pub async fn create_drop_stage() -> CmdResult<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = std::env::temp_dir().join(format!("aexus-drop-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).map_err(map_err)?;
+        Ok(dir.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(map_err)?
+}
+
+fn decode_percent_utf8(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(v) = u8::from_str_radix(hex, 16) {
+                    out.push(v);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Streams raw binary file drop chunks over Tauri IPC without JSON array serialization.
+#[tauri::command]
+pub async fn append_drop_stage_chunk(request: tauri::ipc::Request<'_>) -> CmdResult<String> {
+    let stage_dir_raw = request
+        .headers()
+        .get("x-stage-dir")
+        .and_then(|v| v.to_str().ok())
+        .map(decode_percent_utf8)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "missing x-stage-dir header".to_owned())?;
+    let rel_raw = request
+        .headers()
+        .get("x-relative-path")
+        .and_then(|v| v.to_str().ok())
+        .map(decode_percent_utf8)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "missing x-relative-path header".to_owned())?;
+    let append = request
+        .headers()
+        .get("x-append")
+        .and_then(|v| v.to_str().ok())
+        == Some("1");
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(data) => data.clone(),
+        tauri::ipc::InvokeBody::Json(_) => {
+            return Err("append_drop_stage_chunk expects raw binary body".into())
+        }
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::Write;
+        let stage_dir = std::path::PathBuf::from(&stage_dir_raw);
+        let stage_name = stage_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        if !stage_name.starts_with("aexus-drop-") {
+            return Err("invalid drop stage directory".into());
+        }
+        let mut out = stage_dir.clone();
+        let mut pushed = 0usize;
+        for segment in rel_raw.split(['/', '\\']) {
+            if segment.is_empty() || segment == "." || segment == ".." {
+                continue;
+            }
+            if pushed == 0
+                && segment.len() == 2
+                && segment.as_bytes()[0].is_ascii_alphabetic()
+                && segment.as_bytes()[1] == b':'
+            {
+                continue;
+            }
+            #[cfg(windows)]
+            let segment = {
+                let mut clean: String = segment
+                    .chars()
+                    .map(|c| {
+                        if matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') || (c as u32) < 0x20 {
+                            '_'
+                        } else {
+                            c
+                        }
+                    })
+                    .collect();
+                while clean.ends_with('.') || clean.ends_with(' ') {
+                    clean.pop();
+                }
+                if clean.is_empty() {
+                    clean.push('_');
+                }
+                let stem = clean.split('.').next().unwrap_or(&clean);
+                let is_reserved = matches!(
+                    stem.to_ascii_uppercase().as_str(),
+                    "CON" | "PRN" | "AUX" | "NUL"
+                        | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+                        | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+                );
+                if is_reserved {
+                    clean.insert(0, '_');
+                }
+                clean
+            };
+            out.push(segment);
+            pushed += 1;
+        }
+        if pushed == 0 {
+            out.push("dropped-file");
+        }
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent).map_err(map_err)?;
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(!append)
+            .append(append)
+            .open(&out)
+            .map_err(map_err)?;
+        file.write_all(&bytes).map_err(map_err)?;
+        Ok(out.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+pub async fn cleanup_staged_drop(path: String) -> CmdResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let target = Path::new(&path);
+        for ancestor in target.ancestors() {
+            if ancestor
+                .file_name()
+                .and_then(|s| s.to_str())
+                .is_some_and(|name| name.starts_with("aexus-drop-"))
+            {
+                let _ = std::fs::remove_dir_all(ancestor);
+                break;
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(map_err)?
 }
 
 #[tauri::command]
@@ -136,6 +291,36 @@ pub async fn get_pdf_page_text(
 }
 
 #[tauri::command]
+pub async fn get_pdf_pages_text_batch(
+    state: State<'_, AppState>,
+    document_id: String,
+    page_indices: Vec<i32>,
+) -> CmdResult<Vec<(i32, String)>> {
+    db_work(state, move |db| {
+        let doc = document(db, &document_id)?;
+        extract_pdf_pages_text_batch(Path::new(&doc.file_path), &page_indices).map_err(map_err)
+    }).await
+}
+
+#[tauri::command]
+pub async fn get_epub_asset_bytes(
+    state: State<'_, AppState>,
+    document_id: String,
+    asset_path: String,
+) -> CmdResult<tauri::ipc::Response> {
+    db_work(state, move |db| {
+        let doc = document(db, &document_id)?;
+        let (mime, data) = aexus_core::epub_engine::read_epub_asset(Path::new(&doc.file_path), &asset_path)
+            .map_err(map_err)?;
+        let mut payload = Vec::with_capacity(mime.len() + 1 + data.len());
+        payload.extend_from_slice(mime.as_bytes());
+        payload.push(0);
+        payload.extend_from_slice(&data);
+        Ok(tauri::ipc::Response::new(payload))
+    }).await
+}
+
+#[tauri::command]
 pub async fn get_pdf_text_spans(
     state: State<'_, AppState>,
     document_id: String,
@@ -154,14 +339,7 @@ pub async fn get_document_search_index(
     ocr_only: Option<bool>,
 ) -> CmdResult<Vec<aexus_core::db::IndexedReaderPage>> {
     db_work(state, move |db| {
-        let mut pages = db.get_document_search_index(&document_id).map_err(map_err)?;
-        if ocr_only == Some(true) {
-            pages.retain_mut(|page| {
-                page.raw_text = String::new();
-                !page.ocr_text.is_empty()
-            });
-        }
-        Ok(pages)
+        db.get_document_search_index_filtered(&document_id, ocr_only == Some(true)).map_err(map_err)
     }).await
 }
 

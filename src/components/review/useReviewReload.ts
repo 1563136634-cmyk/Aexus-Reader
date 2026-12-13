@@ -7,11 +7,12 @@ import type { Flashcard, ReviewLog } from "../../types/aexus";
 import { drawerNames, parseQueuedReview, sortNames, type QueuedReview } from "./ReviewQueueState";
 
 export interface ReviewRead {
-  cards:Flashcard[];logs:ReviewLog[];command:QueuedReview|null;stamp:number;
+  cards:Flashcard[];logs:ReviewLog[]|null;logsMode:"none"|"today"|"full";command:QueuedReview|null;stamp:number;
   searchSelection?:{cardID:string;deckName:string};
 }
 interface Owner {
   root:RefObject<HTMLElement|null>;study:string|null;loading:boolean;writeRevision:RefObject<number>;blocked:()=>boolean;
+  logsMode:() => "none" | "today" | "full";
   apply:(read:ReviewRead)=>void;error:(message:string)=>void;
 }
 
@@ -118,9 +119,18 @@ export function useReviewReload(owner:Owner, epoch:number){
     check();
     id=++serial.current;
     identity!.started=true;
-    const load=()=>Promise.all([api.listStudySets(true),api.listFlashcards(scope,false),
-      invoke<ReviewLog[]>("list_review_logs",{studySetId:scope}),
-      readQueue().then(queue=>({queue,error:""}),reason=>({queue:{command:null,applied:null},error:String(reason)}))]);
+    const load=async()=>{
+      const mode = current.current.logsMode();
+      const logsRequest: Promise<ReviewLog[] | null> = mode === "none"
+        ? Promise.resolve(null)
+        : mode === "today"
+          ? (() => { const start = new Date(); start.setHours(0, 0, 0, 0); return invoke<ReviewLog[]>("list_review_logs", { studySetId: scope, sinceMs: start.getTime() }); })()
+          : invoke<ReviewLog[]>("list_review_logs", { studySetId: scope, sinceMs: null });
+      const [studies, cards, logs, delivery] = await Promise.all([api.listStudySets(true),api.listFlashcards(scope,false),
+        logsRequest,
+        readQueue().then(queue=>({queue,error:""}),reason=>({queue:{command:null,applied:null},error:String(reason)}))]);
+      return [studies, cards, logs, delivery, mode] as const;
+    };
     // A rating or edit can finish while these independent reads are in flight.
     // Refresh both cards and logs before publishing the sync result.
     let snapshot=await load();
@@ -129,7 +139,7 @@ export function useReviewReload(owner:Owner, epoch:number){
       check();
       snapshot=await load();
     }
-    const [studies,cards,logs,delivery]=snapshot;
+    const [studies,cards,logs,delivery,fetchedLogsMode]=snapshot;
     const {command:raw,applied:receipt}=delivery.queue;
     check();
     const available=new Set(studies.filter(s=>!s.isTrashed).map(s=>s.id));
@@ -142,8 +152,17 @@ export function useReviewReload(owner:Owner, epoch:number){
     if(cmd && ((cmd.studySetID!==null && cmd.studySetID!==scope) || (prior?.applied && prior.requestID===cmd.requestID)))cmd=null;
     if(cmd && ((await readQueue()).command!==raw || (cmd.expiresAt!==undefined && cmd.expiresAt<=Date.now())))cmd=null;
     check();
+    let effectiveLogs = logs;
+    let effectiveLogsMode: "none" | "today" | "full" = fetchedLogsMode;
+    if (cmd && cmd.patch.rating && effectiveLogsMode !== "full") {
+      effectiveLogs = await invoke<ReviewLog[]>("list_review_logs", { studySetId: scope, sinceMs: null });
+      effectiveLogsMode = "full";
+      check();
+    }
     const read:ReviewRead={cards:cards.filter(c=>available.has(c.studySetID)),
-      logs:scope ? logs : logs.filter(row=>available.has(row.studySetID)),command:cmd,stamp:id};
+      logs:effectiveLogs === null ? null : (scope ? effectiveLogs : effectiveLogs.filter(row=>available.has(row.studySetID))),
+      logsMode:effectiveLogs === null ? "none" : effectiveLogsMode,
+      command:cmd,stamp:id};
     if(searchCardID){
       const selected=read.cards.find(card=>card.id===searchCardID && card.studySetID===scope);
       if(delivery.error || cmd || !selected){

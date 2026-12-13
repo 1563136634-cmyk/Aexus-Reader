@@ -4,7 +4,10 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { isTauri } from "@tauri-apps/api/core";
 import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { api } from "../../api/tauri";
+import { invalidateEpubAssetCache } from "../../api/epubAssetCache";
+import { waitForReaderWrites } from "./readerPersistence";
 import { canUseNativeContextMenu, showNativeContextMenu } from "../../api/nativeContextMenu";
+import { canLeaveReader, markNotebookDeleted } from "../../store/useNotebookSession";
 import { useAexusStore } from "../../store/useAexusStore";
 import type { AexusDocument, CategoryFolder } from "../../types/aexus";
 
@@ -27,7 +30,7 @@ interface Props {
   openIds: string[];
   importing: boolean;
   onOpen: (id: string) => void;
-  onCloseTab?: (id: string) => void;
+  onCloseTab?: (id: string) => void | Promise<void>;
   onImport: () => void;
   onClose: () => void;
   translate: (zh: string, en: string) => string;
@@ -63,10 +66,11 @@ export function DocumentBrowser({ kind, docs, folders, current, openIds, importi
   const openDocContextMenu = (doc: AexusDocument) => {
     if (!canUseNativeContextMenu()) return;
     const isOpen = openIds.includes(doc.id);
+    const mac = useAexusStore.getState().platform === "macos";
     void showNativeContextMenu([
       { kind: "item", id: "open", label: t("打开文档", "Open Document") },
       ...(isOpen && onCloseTab ? [{ kind: "item" as const, id: "close-tab", label: t("关闭标签页", "Close Tab") }] : []),
-      { kind: "item", id: "reveal", label: t("在访达中显示原文件", "Reveal in Finder") },
+      { kind: "item", id: "reveal", label: mac ? t("在访达中显示原文件", "Reveal in Finder") : t("在文件资源管理器中显示原文件", "Reveal in File Explorer") },
       { kind: "separator" },
       { kind: "item", id: "trash", label: t("移入回收站", "Move to Trash") },
       { kind: "item", id: "delete", label: t("直接删除…", "Delete Permanently…") },
@@ -77,16 +81,33 @@ export function DocumentBrowser({ kind, docs, folders, current, openIds, importi
       else if (res.selectedId === "close-tab") onCloseTab?.(doc.id);
       else if (res.selectedId === "reveal") void api.revealDocumentSource(doc.id).catch(err => st.showToast(String(err)));
       else if (res.selectedId === "trash") {
-        void api.deleteDocument(doc.id)
-          .then(() => st.refreshLibrary())
-          .catch(err => st.showToast(String(err)));
+        if (doc.id === current && !canLeaveReader()) return;
+        const performTrash = async () => {
+          window.dispatchEvent(new Event("aexus-flush-position"));
+          await waitForReaderWrites(doc.id).catch(() => {});
+          await api.deleteDocument(doc.id);
+          window.dispatchEvent(new CustomEvent("aexus-drop-position", { detail: { documentID: doc.id } }));
+          if (doc.id === current) markNotebookDeleted("document", doc.id);
+          invalidateEpubAssetCache(doc.id);
+          if (isOpen) await onCloseTab?.(doc.id);
+          await st.refreshLibrary();
+        };
+        void performTrash().catch(err => st.showToast(String(err)));
       } else if (res.selectedId === "delete") {
+        if (doc.id === current && !canLeaveReader()) return;
         const msg = t(`确定永久删除「${doc.title}」吗？此操作无法撤销。`, `Permanently delete "${doc.title}"? This cannot be undone.`);
         void (isTauri() ? confirmDialog(msg, { title: t("永久删除文档", "Delete Document"), kind: "warning", okLabel: t("删除", "Delete"), cancelLabel: t("取消", "Cancel") }) : Promise.resolve(window.confirm(msg)))
-          .then(ok => {
+          .then(async ok => {
             if (!ok) return;
-            if (isOpen) onCloseTab?.(doc.id);
-            return api.deleteDocument(doc.id, true).then(() => st.refreshLibrary());
+            if (doc.id === current && !canLeaveReader()) return;
+            window.dispatchEvent(new Event("aexus-flush-position"));
+            await waitForReaderWrites(doc.id).catch(() => {});
+            await api.deleteDocument(doc.id, true);
+            window.dispatchEvent(new CustomEvent("aexus-drop-position", { detail: { documentID: doc.id } }));
+            if (doc.id === current) markNotebookDeleted("document", doc.id);
+            invalidateEpubAssetCache(doc.id);
+            if (isOpen) await onCloseTab?.(doc.id);
+            await st.refreshLibrary();
           })
           .catch(err => st.showToast(String(err)));
       }
@@ -102,7 +123,7 @@ export function DocumentBrowser({ kind, docs, folders, current, openIds, importi
       <label><Search size={14} /><input autoFocus={kind === "picker"} type="search" value={query}
         aria-label={searchLabel} placeholder={searchLabel}
         onChange={e => setQuery(e.target.value)} onKeyDown={e => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing && visible[0]) onOpen(visible[0].id);
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && visible[0]) onOpen(visible[0].id);
         }} /></label>
       {!picker && folders.length > 0 && <label><FolderOpen size={14} /><select aria-label={t("文档文件夹", "Document folder")} value={folder} onChange={e => setFolder(e.target.value)}>
         <option value="">{t("全部文件夹", "All folders")}</option>

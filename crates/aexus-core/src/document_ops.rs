@@ -455,7 +455,9 @@ fn handle(
     save(c, &doc)?;
     c.execute("DELETE FROM document_pages WHERE document_id=?1", [&id])?;
     c.execute(
-        "DELETE FROM aexus_fts WHERE document_id=?1 AND entity_kind='documentPage'",
+        "DELETE FROM aexus_fts WHERE document_id=?1
+         AND (entity_kind='documentPage'
+           OR (entity_kind='ocrText' AND coalesce(study_set_id,'')='' AND entity_id=(document_id||'#ocr'||page_index)))",
         [&id],
     )?;
     for (i, text) in raw.into_iter().enumerate() {

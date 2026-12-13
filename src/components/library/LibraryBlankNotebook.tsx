@@ -98,7 +98,7 @@ export function LibraryBlankNotebook({ parentID, signature, close, onCreated }: 
       {!validPages && <p className="al-error">{t("页数须为 1–500 的整数。", "Page count must be an integer between 1 and 500.")}</p>}
       {busy && <p className="al-study-dialog-status" role="status">{t("正在创建…", "Creating…")}</p>}
       {error && <p className="al-error" role="alert">{error}</p>}
-      <LibraryDialogActions confirmTitle={t("创建", "Create")} close={close} confirmDisabled={busy || !validPages || !name.trim()}/>
+      <LibraryDialogActions confirmTitle={t("创建", "Create")} close={close} locked={busy} confirmDisabled={busy || !validPages || !name.trim()}/>
     </form>
   </LibraryDialog>;
 }

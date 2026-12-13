@@ -10,6 +10,7 @@ import { api } from "../../api/tauri";
 import { useAexusStore } from "../../store/useAexusStore";
 import { DocumentPdfExport } from "../reader/DocumentPdfExport";
 import { pngMap } from "../mindmap/LiveCodeExport";
+import { deckDisplayLabel, deckFilterFromName, deckNameFromFilter } from "./ReviewQueueState";
 import { useResource, type Translate } from "./ReviewContent";
 import type { Topic } from "../../types/aexus";
 import type { AnkiStudyExportOptions } from "../../types/studyExport";
@@ -71,14 +72,14 @@ function branches(topics:Topic[]) {
 async function readDeckNames(studyID: string) {
   const cards = await api.listFlashcards(studyID, false);
   // Swift String.sorted() uses canonical Unicode order, independent of UI locale.
-  // Keep the original names for the exporter's exact deck filter.
-  const names = new Set(cards.map(card => card.deckName).filter(Boolean));
+  // Keep exact deck filters (encoding empty untitled decks via deckFilterFromName).
+  const names = new Set(cards.map(card => card.deckName));
   const encoder = new TextEncoder();
   return Array.from(names, name => ({ name, key: encoder.encode(name.normalize("NFC")) }))
     .sort(({ key: a }, { key: b }) => {
       for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] - b[i];
       return a.length - b.length;
-    }).map(entry => entry.name);
+    }).map(entry => deckFilterFromName(entry.name));
 }
 
 export function ReviewExportConfiguration({initial,initialFormat="md",initialDeck="",t,busyChanged,onClose}:{initial:string|null;initialFormat?:Format;initialDeck?:string;t:Translate;busyChanged:(busy:boolean)=>void;onClose:()=>void}) {
@@ -101,8 +102,9 @@ export function ReviewExportConfiguration({initial,initialFormat="md",initialDec
   const [rechecked,setRechecked]=useState<{load:()=>Promise<string[]>; names:string[]} | null>(null);
   const available=rechecked && rechecked.load===loadDecks ? rechecked.names : decks?.data;
   const names=available??[];
+  const actualDeck = deck ? deckNameFromFilter(deck) : null;
   // The exporter trims the requested filter, then compares it to the stored name exactly.
-  const unavailableDeck=!!available && !!deck && (deck.trim()!==deck || !names.includes(deck));
+  const unavailableDeck=!!available && !!deck && (actualDeck === null || actualDeck.trim()!==actualDeck || !names.includes(deck));
   const book=useResource(useMemo(()=>id && scoped?()=>api.getStudyWorkbook(id):null,[dbPath,id,scoped]));
   const topics=useMemo(()=>book?.data?branches(book.data.workbook.sheets.flatMap(s=>[s.root,...s.floating])):[],[book]);
   const linked=documents.filter(d=>!d.isTrashed && study?.documentIDs.includes(d.id));
@@ -139,13 +141,14 @@ export function ReviewExportConfiguration({initial,initialFormat="md",initialDec
     return ()=>{document.removeEventListener("pointerdown",outside,true);document.removeEventListener("keydown",keys,true);window.removeEventListener("resize",place);document.removeEventListener("scroll",place,true);};
   }, [picker]);
   function selectFormat(next:Format) {setFormat(next);setPicker(false);setReceipt("");setError("");}
-  const deckOption = (name:string) => <button type="button" role="option" key={name} data-review-export-deck={name}
+  const deckLabel = (filter: string) => filter ? deckDisplayLabel(filter, t) : t("全部复习卡片组", "All review decks");
+  const deckOption = (name:string) => <button type="button" role="option" key={name} data-review-export-deck={name ? deckNameFromFilter(name) : ""}
     aria-selected={deck===name} onClick={()=>{
       setDeck(name);setPicker(false);setReceipt("");setError("");
       const target=!name&&names.length<=1 ? host.current?.querySelector<HTMLButtonElement>('[data-review-export-format][aria-pressed="true"]') : anchor.current;
       target?.focus({preventScroll:true});
     }}>
-    <span>{name||t("全部复习卡片组","All review decks")}</span>{deck===name && <ExportGlyph kind="check" size={11}/>}
+    <span>{deckLabel(name)}</span>{deck===name && <ExportGlyph kind="check" size={11}/>}
   </button>;
   async function exportFile() {
     if(!study||blocked||locked.current||useAexusStore.getState().dbPath!==dbPath)return;
@@ -167,7 +170,8 @@ export function ReviewExportConfiguration({initial,initialFormat="md",initialDec
           setRechecked({load:loadDecks,names:current});
           if(!current.includes(deck))return;
         }
-        const options:AnkiStudyExportOptions={deckName:deck||null,filterDeckName:deck||null,rootNodeID:root||null,
+        const filterDeckName = deck ? deckNameFromFilter(deck) : null;
+        const options:AnkiStudyExportOptions={deckName:filterDeckName || null,filterDeckName,rootNodeID:root||null,
           includeSchedulingProgress:progress,includeReviewHistory:progress,includeMediaImages:media,includeSourceCitationFooter:citation};
         result=format==="anki-opkg"?await api.exportOpenPackage(id,path,source,options):await api.exportReviewPackage(id,path,options);
       } else if(format==="md"||format==="opml"){
@@ -255,8 +259,8 @@ export function ReviewExportConfiguration({initial,initialFormat="md",initialDec
             {!!decks?.error&&<p role="alert">{decks.error}</p>}
             {(names.length>1||deck)&&<div className="rv-export-decks">
               <span className="rv-export-deck-label">{t("复习卡片组","Review decks")}</span>
-              <button ref={anchor} type="button" data-review-export-decks aria-label={t("复习卡片组","Review decks")+": "+(deck||t("全部复习卡片组","All review decks"))}
-                aria-haspopup="listbox" aria-expanded={picker} aria-invalid={unavailableDeck} disabled={!available} onClick={()=>setPicker(!picker)}><span>{deck||t("全部复习卡片组","All review decks")}</span><ExportGlyph kind="chevron" size={10}/></button>
+              <button ref={anchor} type="button" data-review-export-decks aria-label={t("复习卡片组","Review decks")+": "+deckLabel(deck)}
+                aria-haspopup="listbox" aria-expanded={picker} aria-invalid={unavailableDeck} disabled={!available} onClick={()=>setPicker(!picker)}><span>{deckLabel(deck)}</span><ExportGlyph kind="chevron" size={10}/></button>
               {picker&&<div ref={list} role="listbox" data-review-export-deck-list aria-label={t("复习卡片组","Review decks")}>
                 {deckOption("")}<hr aria-hidden="true"/>{names.map(deckOption)}
               </div>}

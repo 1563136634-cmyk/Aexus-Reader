@@ -99,7 +99,8 @@ export function ReaderProgressRail({doc,epub,toc:contents,page,count,display,con
         onPointerMove={e=>{const b=e.currentTarget.getBoundingClientRect();setHover(clamp((e.clientX-b.left)/Math.max(1,b.width)));}}
         onPointerLeave={()=>setHover(null)} onChange={e=>{const v=e.currentTarget.valueAsNumber;if(dragging.current)setScrub(v);else commit(v);}}
         onPointerUp={e=>{if(dragging.current)commit(e.currentTarget.valueAsNumber);dragging.current=false;}}
-        onPointerCancel={()=>{dragging.current=false;setScrub(null);setHover(null);}}/>
+        onPointerCancel={()=>{dragging.current=false;setScrub(null);setHover(null);}}
+        onLostPointerCapture={()=>{dragging.current=false;setScrub(null);setHover(null);}}/>
       <button type="button" disabled={!controls.canGoForward} aria-label={t("前往下一阅读位置","Go to next reading location")} title={t("下一视图","Next view")+" (Ctrl/⌘ ])"} onClick={()=>send("history","forward")}><ChevronRight size={15}/></button>
     </div>
     {preview!==null&&!open&&<aside className="ar-rail-preview" style={{left:hoverPosition()}} aria-hidden="true">

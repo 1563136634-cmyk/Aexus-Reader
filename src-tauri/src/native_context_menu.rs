@@ -32,6 +32,14 @@ impl NativeContextMenuState {
         }
     }
 
+    fn guard(&self, nonce: u64) -> CancelGuard<'_> {
+        CancelGuard {
+            state: self,
+            nonce,
+            active: true,
+        }
+    }
+
     pub fn try_handle_menu_event(&self, raw_id: &str) -> bool {
         let Some(rest) = raw_id.strip_prefix(CTX_PREFIX) else {
             return false;
@@ -49,6 +57,26 @@ impl NativeContextMenuState {
             }
         }
         true
+    }
+}
+
+struct CancelGuard<'a> {
+    state: &'a NativeContextMenuState,
+    nonce: u64,
+    active: bool,
+}
+
+impl CancelGuard<'_> {
+    fn disarm(&mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for CancelGuard<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            self.state.cancel(self.nonce);
+        }
     }
 }
 
@@ -88,27 +116,40 @@ fn normalize_accelerator(raw: &str) -> Option<String> {
         || trimmed.contains("Alt+")
         || trimmed.contains("Control+")
     {
-        let normalized = trimmed
-            .replace("Ctrl+", "CmdOrCtrl+")
-            .replace("Return", "Enter")
-            .replace("Del", "Delete");
-        let (prefix, last) = match normalized.rsplit_once('+') {
-            Some((p, k)) => (Some(p), k),
-            None => (None, normalized.as_str()),
+        let (mods_part, last) = if let Some(prefix) = trimmed.strip_suffix("++") {
+            (Some(prefix), "+")
+        } else if let Some((prefix, tail)) = trimmed.rsplit_once('+') {
+            (Some(prefix), tail)
+        } else {
+            (None, trimmed)
         };
+        if last.is_empty() {
+            return None;
+        }
+        let mut out: Vec<&str> = mods_part
+            .into_iter()
+            .flat_map(|s| s.split('+'))
+            .filter(|m| !m.is_empty())
+            .map(|m| match m {
+                "Ctrl" => "CmdOrCtrl",
+                other => other,
+            })
+            .collect();
         let mapped = match last {
             ";" => "Semicolon",
             "/" => "Slash",
             "," => "Comma",
             "." => "Period",
             "-" => "Minus",
-            "=" => "Equal",
+            "+" | "=" => "Equal",
+            "[" => "BracketLeft",
+            "]" => "BracketRight",
+            "Return" => "Enter",
+            "Del" => "Delete",
             other => other,
         };
-        return Some(match prefix {
-            Some(p) => format!("{p}+{mapped}"),
-            None => mapped.to_string(),
-        });
+        out.push(mapped);
+        return Some(out.join("+"));
     }
     let mut parts: Vec<String> = Vec::new();
     let mut rest = trimmed;
@@ -130,14 +171,16 @@ fn normalize_accelerator(raw: &str) -> Option<String> {
         }
     }
     let key = match rest {
-        "↩" | "↵" | "Enter" => "Enter",
+        "↩" | "↵" | "Enter" | "Return" => "Enter",
         "⇥" | "Tab" => "Tab",
         "⌫" | "Backspace" => "Backspace",
-        "⌦" | "Delete" => "Delete",
+        "⌦" | "Delete" | "Del" => "Delete",
         "⎋" | "Esc" => "Escape",
         "␣" | "Space" => "Space",
         "/" => "Slash",
         ";" => "Semicolon",
+        "," => "Comma",
+        "." => "Period",
         "]" => "BracketRight",
         "[" => "BracketLeft",
         "+" | "=" => "Equal",
@@ -149,16 +192,39 @@ fn normalize_accelerator(raw: &str) -> Option<String> {
     Some(parts.join("+"))
 }
 
-fn add_items_to_menu<R: Runtime>(
+trait MenuContainer<R: Runtime>: Sized {
+    fn add_separator(self) -> Self;
+    fn add_item(self, item: &dyn tauri::menu::IsMenuItem<R>) -> Self;
+}
+
+impl<R: Runtime> MenuContainer<R> for MenuBuilder<'_, R, tauri::AppHandle<R>> {
+    fn add_separator(self) -> Self {
+        self.separator()
+    }
+    fn add_item(self, item: &dyn tauri::menu::IsMenuItem<R>) -> Self {
+        self.item(item)
+    }
+}
+
+impl<R: Runtime> MenuContainer<R> for SubmenuBuilder<'_, R, tauri::AppHandle<R>> {
+    fn add_separator(self) -> Self {
+        self.separator()
+    }
+    fn add_item(self, item: &dyn tauri::menu::IsMenuItem<R>) -> Self {
+        self.item(item)
+    }
+}
+
+fn populate_menu<R: Runtime, C: MenuContainer<R>>(
     app: &tauri::AppHandle<R>,
-    mut builder: MenuBuilder<'_, R, tauri::AppHandle<R>>,
+    mut container: C,
     items: &[NativeMenuItemSpec],
     nonce: u64,
-) -> tauri::Result<Menu<R>> {
+) -> tauri::Result<C> {
     for spec in items {
         match spec {
             NativeMenuItemSpec::Separator => {
-                builder = builder.separator();
+                container = container.add_separator();
             }
             NativeMenuItemSpec::Item {
                 id,
@@ -184,7 +250,7 @@ fn add_items_to_menu<R: Runtime>(
                             .enabled(is_enabled)
                             .build(app)?,
                     };
-                    builder = builder.item(&built);
+                    container = container.add_item(&built);
                 } else {
                     let mut item = MenuItemBuilder::with_id(&full_id, label).enabled(is_enabled);
                     if let Some(a) = &acc {
@@ -196,7 +262,7 @@ fn add_items_to_menu<R: Runtime>(
                             .enabled(is_enabled)
                             .build(app)?,
                     };
-                    builder = builder.item(&built);
+                    container = container.add_item(&built);
                 }
             }
             NativeMenuItemSpec::Submenu {
@@ -205,11 +271,20 @@ fn add_items_to_menu<R: Runtime>(
                 items: children,
             } => {
                 let sub = build_submenu(app, label, enabled.unwrap_or(true), children, nonce)?;
-                builder = builder.item(&sub);
+                container = container.add_item(&sub);
             }
         }
     }
-    builder.build()
+    Ok(container)
+}
+
+fn add_items_to_menu<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    builder: MenuBuilder<'_, R, tauri::AppHandle<R>>,
+    items: &[NativeMenuItemSpec],
+    nonce: u64,
+) -> tauri::Result<Menu<R>> {
+    populate_menu(app, builder, items, nonce)?.build()
 }
 
 fn build_submenu<R: Runtime>(
@@ -219,68 +294,7 @@ fn build_submenu<R: Runtime>(
     items: &[NativeMenuItemSpec],
     nonce: u64,
 ) -> tauri::Result<tauri::menu::Submenu<R>> {
-    let mut builder = SubmenuBuilder::new(app, label).enabled(is_enabled);
-    for spec in items {
-        match spec {
-            NativeMenuItemSpec::Separator => {
-                builder = builder.separator();
-            }
-            NativeMenuItemSpec::Item {
-                id,
-                label,
-                enabled,
-                checked,
-                accelerator,
-            } => {
-                let full_id = format!("{CTX_PREFIX}{nonce}:{id}");
-                let item_enabled = enabled.unwrap_or(true);
-                let acc = accelerator.as_deref().and_then(normalize_accelerator);
-                if let Some(is_checked) = checked {
-                    let mut item = CheckMenuItemBuilder::with_id(&full_id, label)
-                        .checked(*is_checked)
-                        .enabled(item_enabled);
-                    if let Some(a) = &acc {
-                        item = item.accelerator(a.as_str());
-                    }
-                    let built = match item.build(app) {
-                        Ok(built) => built,
-                        Err(_) => CheckMenuItemBuilder::with_id(&full_id, label)
-                            .checked(*is_checked)
-                            .enabled(item_enabled)
-                            .build(app)?,
-                    };
-                    builder = builder.item(&built);
-                } else {
-                    let mut item = MenuItemBuilder::with_id(&full_id, label).enabled(item_enabled);
-                    if let Some(a) = &acc {
-                        item = item.accelerator(a.as_str());
-                    }
-                    let built = match item.build(app) {
-                        Ok(built) => built,
-                        Err(_) => MenuItemBuilder::with_id(&full_id, label)
-                            .enabled(item_enabled)
-                            .build(app)?,
-                    };
-                    builder = builder.item(&built);
-                }
-            }
-            NativeMenuItemSpec::Submenu {
-                label: child_label,
-                enabled: child_enabled,
-                items: grandchildren,
-            } => {
-                let sub = build_submenu(
-                    app,
-                    child_label,
-                    child_enabled.unwrap_or(true),
-                    grandchildren,
-                    nonce,
-                )?;
-                builder = builder.item(&sub);
-            }
-        }
-    }
-    builder.build()
+    populate_menu(app, SubmenuBuilder::new(app, label).enabled(is_enabled), items, nonce)?.build()
 }
 
 #[tauri::command]
@@ -300,6 +314,7 @@ pub async fn popup_native_context_menu<R: Runtime>(
     }
 
     let (nonce, rx) = state.register();
+    let mut guard = state.guard(nonce);
     let app = window.app_handle().clone();
     let menu = add_items_to_menu(&app, MenuBuilder::new(&app), &items, nonce)
         .map_err(|e| format!("Failed to build native context menu: {e}"))?;
@@ -315,15 +330,36 @@ pub async fn popup_native_context_menu<R: Runtime>(
     .map_err(|e| format!("Native context menu task failed: {e}"))?;
 
     if let Err(err) = popup_res {
-        state.cancel(nonce);
         return Err(format!("Failed to show native context menu: {err}"));
     }
 
-    match tokio::time::timeout(Duration::from_millis(80), rx).await {
-        Ok(Ok(action_id)) => Ok(Some(action_id)),
-        _ => {
-            state.cancel(nonce);
-            Ok(None)
+    match tokio::time::timeout(Duration::from_millis(180), rx).await {
+        Ok(Ok(action_id)) => {
+            guard.disarm();
+            Ok(Some(action_id))
         }
+        _ => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_accelerator;
+
+    #[test]
+    fn normalizes_cross_platform_accelerators_without_corruption() {
+        assert_eq!(normalize_accelerator("Ctrl+Delete").as_deref(), Some("CmdOrCtrl+Delete"));
+        assert_eq!(normalize_accelerator("Ctrl+Del").as_deref(), Some("CmdOrCtrl+Delete"));
+        assert_eq!(normalize_accelerator("Ctrl+]").as_deref(), Some("CmdOrCtrl+BracketRight"));
+        assert_eq!(normalize_accelerator("Ctrl+[").as_deref(), Some("CmdOrCtrl+BracketLeft"));
+        assert_eq!(normalize_accelerator("CmdOrCtrl+Return").as_deref(), Some("CmdOrCtrl+Enter"));
+        assert_eq!(normalize_accelerator("Ctrl++").as_deref(), Some("CmdOrCtrl+Equal"));
+        assert_eq!(normalize_accelerator("Ctrl+Shift++").as_deref(), Some("CmdOrCtrl+Shift+Equal"));
+        assert_eq!(normalize_accelerator("Del").as_deref(), Some("Delete"));
+        assert_eq!(normalize_accelerator("Return").as_deref(), Some("Enter"));
+        assert_eq!(normalize_accelerator("⌘]").as_deref(), Some("CmdOrCtrl+BracketRight"));
+        assert_eq!(normalize_accelerator("⌘,").as_deref(), Some("CmdOrCtrl+Comma"));
+        assert_eq!(normalize_accelerator("⌘.").as_deref(), Some("CmdOrCtrl+Period"));
+        assert_eq!(normalize_accelerator("⌘+").as_deref(), Some("CmdOrCtrl+Equal"));
     }
 }

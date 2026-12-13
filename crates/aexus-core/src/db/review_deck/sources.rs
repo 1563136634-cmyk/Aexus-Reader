@@ -105,6 +105,23 @@ impl Sources {
                         t.extras
                             .get("aexus.margin.legacyNodeID")
                             .and_then(Value::as_str),
+                    ).chain(
+                        t.extras
+                            .get("aexusMergedTopics")
+                            .and_then(Value::as_array)
+                            .into_iter()
+                            .flatten()
+                            .flat_map(|item| {
+                                [
+                                    item.get("id").and_then(Value::as_str),
+                                    item.get("foreignID").and_then(Value::as_str),
+                                    item.get("extras")
+                                        .and_then(|e| e.get("aexus.margin.legacyNodeID"))
+                                        .and_then(Value::as_str),
+                                ]
+                                .into_iter()
+                                .flatten()
+                            }),
                     ) {
                         if alias != t.id {
                             aliases.insert(alias.to_owned(), t.id.clone());
@@ -278,7 +295,8 @@ impl Sources {
             let comment = e.comment_text.as_deref().unwrap_or("").trim();
             if has_cloze_markup(text) {
                 let plain = cloze_text(text, ClozeText::Plain);
-                Question::cloze(shorten(&plain, 32), text, plain)
+                let masked = cloze_text(text, ClozeText::Mask);
+                Question::cloze(shorten(&masked, 32), text, plain)
             } else if card.question_mode == Mode::ExcerptToComment && !comment.is_empty() {
                 Question::plain(Mode::ExcerptToComment, headline(text), text, comment)
             } else {
@@ -311,7 +329,9 @@ impl Sources {
             updated.front_prompt = q.prompt;
             updated.cloze_markup = q.cloze;
         }
-        updated.back_content = q.back;
+        if !card.is_answer_manually_edited.unwrap_or(false) {
+            updated.back_content = q.back;
+        }
         Ok(Some(updated))
     }
 }

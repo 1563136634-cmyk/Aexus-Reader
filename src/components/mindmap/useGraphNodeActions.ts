@@ -35,6 +35,8 @@ export interface GraphNodeActions {
   resetStyle(): Promise<void>;
   expandSubtree(): Promise<void>;
   collapseSubtree(): Promise<void>;
+  expandAll(): Promise<void>;
+  collapseAll(): Promise<void>;
   detachFloating(): Promise<void>;
   newSheetFromBranch(): Promise<void>;
   sortSubtopics(order: GraphTopicSortOrder): Promise<void>;
@@ -51,6 +53,8 @@ const historyLabels: Record<GraphNodeMutation["kind"], HistoryLabel> = {
   resetStyle: ["重置样式", "Reset Style"],
   expandSubtree: ["展开全部子主题", "Expand All Subtopics"],
   collapseSubtree: ["折叠全部子主题", "Collapse All Subtopics"],
+  expandAll: ["展开全部主题", "Expand All Topics"],
+  collapseAll: ["折叠全部主题", "Collapse All Topics"],
   detachFloating: ["转为自由主题", "Detach to Floating Topic"],
   newSheetFromBranch: ["从分支新建工作表", "New Sheet from Branch"],
   sortSubtopics: ["排序子主题", "Sort Subtopics"],
@@ -219,6 +223,8 @@ export function useGraphNodeActions(owner: GraphNodeActionOwner): GraphNodeActio
     resetStyle: () => mutate({kind: "resetStyle"}),
     expandSubtree: () => mutate({kind: "expandSubtree"}),
     collapseSubtree: () => mutate({kind: "collapseSubtree"}),
+    expandAll: () => mutate({kind: "expandAll"}),
+    collapseAll: () => mutate({kind: "collapseAll"}),
     detachFloating: () => mutate({kind: "detachFloating"}),
     newSheetFromBranch: () => mutate({kind: "newSheetFromBranch"}),
     sortSubtopics: order => mutate({kind: "sortSubtopics", order}),

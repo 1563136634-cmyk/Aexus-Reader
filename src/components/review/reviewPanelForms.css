@@ -15,15 +15,16 @@
 .rv-quick-stats dl.rv-stats { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; margin: 0; }
 .rv-quick-stats dl div { display: grid; align-content: center; gap: 2px; min-height: 44px; padding: 5px 7px; border: .5px solid var(--card-border); border-radius: 5px; }
 .rv-quick-stats dt { font-size: 10.5px; color: var(--muted-text); }
-.rv-quick-stats .rv-stats dd { margin: 0; font-size: 14px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+.rv-quick-stats .rv-stats dd { margin: 0; font-size: 14px; font-weight: 600; color: var(--primary-text); font-variant-numeric: tabular-nums; }
 .rv-quick-stats dl div:first-child dd { color: var(--status-warning); }
 .rv-quick-stats dl div:nth-child(3) dd { color: var(--status-success); }
 .rv-workspace .rv-streak-strip { display: grid; align-content: start; gap: 8px; width: 100%; padding: 9px; border: .5px solid var(--divider); border-radius: 6px; text-align: start; }
 .rv-streak-strip > span { display: flex; align-items: center; gap: 6px; width: 100%; font-size: 11px; color: var(--secondary-text); }
 .rv-streak-strip strong { flex: 1; color: var(--primary-text); }
 .rv-mini-heat { display: grid; grid-auto-flow: column; grid-auto-columns: 7.5px; grid-template-rows: repeat(7,7.5px); gap: 2px; }
-.rv-mini-heat i, .rv-workbench .rv-heat i { background: color-mix(in srgb,var(--accent) var(--heat-level),var(--subtle-surface)); border-radius: 1.5px; }
-.rv-workspace .rv-expand-stats { min-height: 28px; justify-content: center; border: .5px solid color-mix(in srgb,var(--accent) 30%,transparent); color: var(--accent); background: var(--selection-fill); font-size: 12px; font-weight: 600; }
+.rv-mini-heat i, .rv-workbench .rv-heat i { border-radius: 1.5px; }
+.rv-workspace .rv-expand-stats { min-height: 28px; justify-content: center; border: .5px solid color-mix(in srgb,var(--accent) 30%,transparent); color: var(--primary-text); background: var(--selection-fill); font-size: 12px; font-weight: 600; }
+.rv-workspace .rv-expand-stats svg { color: var(--accent); }
 .rv-form-fields .rv-form-row, .rv-form-footer, .rv-swatch-title { display: flex; align-items: center; gap: 6px; }
 .rv-panel .rv-form-fields, .rv-panel .rv-form-fields fieldset { display: grid; gap: 9px; min-width: 0; font-size: 12px; }
 .rv-panel .rv-form-fields :is(input:not([type=checkbox]),select,textarea) { width: 100%; min-width: 0; box-sizing: border-box; border: .5px solid var(--divider); border-radius: 6px; color: var(--primary-text); background: var(--subtle-surface); font: inherit; }
@@ -32,8 +33,9 @@
 .rv-form-fields input::placeholder, .rv-form-fields textarea::placeholder { color: var(--muted-text); }
 .rv-form-fields .rv-form-footer { justify-content: flex-end; }
 .rv-form-fields .rv-form-footer button, .rv-form-fields .rv-cloze-action { min-height: 28px; padding: 0 10px; white-space: nowrap; }
-.rv-workspace .rv-cloze-action { color: var(--accent); background: var(--selection-fill); }
-.rv-form-fields .rv-form-footer .rv-danger { margin-inline-end: auto; color: var(--status-danger); }
+.rv-workspace .rv-cloze-action { color: var(--primary-text); font-weight: 500; background: var(--selection-fill); }
+.rv-workspace .rv-cloze-action svg { color: var(--accent); }
+.rv-form-fields .rv-form-footer .rv-danger { margin-inline-end: auto; color: var(--danger-text); }
 .rv-form-fields .rv-modes { justify-self: start; display: flex; gap: 2px; padding: 2px; background: var(--segmented-track); border-radius: 6px; }
 .rv-workspace .rv-modes button { height: 22px; min-height: 0; padding: 0 9px; font-size: 11px; color: var(--secondary-text); }
 .rv-workspace .rv-modes button[aria-pressed=true] { background: var(--segmented-thumb); color: var(--primary-text); box-shadow: var(--shadow-card); }

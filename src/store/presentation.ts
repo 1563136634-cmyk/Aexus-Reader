@@ -108,6 +108,17 @@ export async function requestPresentation(payload: unknown) {
           && (!owner || owner.documentIDs.includes(documentID))));
     };
     const unavailable = () => reject(t("找不到指定的文库项目", "The requested library item is unavailable"));
+    if (route !== current && current.kind === "review" && useAexusStore.getState().reviewUnsaved &&
+      (route.kind !== "review" || route.studySetId !== current.studySetId)) {
+      return reject(t("请先保存或关闭当前复习表单编辑。", "Save or close the current review form first."));
+    }
+    if (route !== current && useAexusStore.getState().backupNeedsReload && !(route.kind === "library" && route.section === "backup")) {
+      return reject(t("恢复备份后请先重新载入资料库，再切换到其他页面。", "Reload the library after backup restoration before navigating away."));
+    }
+    if (route !== current && current.kind === "library" && current.section === "backup" && useAexusStore.getState().backupScheduleUnsaved &&
+      !(route.kind === "library" && route.section === "backup")) {
+      return reject(t("请先保存或放弃当前本机备份计划的修改。", "Save or discard your backup schedule changes first."));
+    }
     if (route !== current && (current.kind === "study" || current.kind === "document")) {
       const ready = await prepareNotebookDeparture();
       if (!ownsRequest(current)) return superseded();

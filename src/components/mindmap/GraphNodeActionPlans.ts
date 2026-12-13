@@ -1,13 +1,13 @@
 import type { Sheet, SheetLayout, SkeletonKey, Topic, TopicStyle, Workbook } from "../../types/aexus";
 import type { GraphTopicSortOrder } from "./GraphNodeContextMenu";
 import { planMapAction } from "./MapLiveActions";
-import { assignCopiedTopicID, entries, newSheet, newTopic, topicReferences } from "./workbookEditing";
+import { assignCopiedTopicID, entries, newSheet, newTopic, reconcileTaskRollups, topicReferences } from "./workbookEditing";
 import { topicTaskProgressState } from "./TopicTaskProgress";
 
 export interface GraphNodeSelection { sheetId: string; ids: readonly string[] }
 export interface GraphNodePlan { workbook: Workbook; sheetId: string; ids?: string[] }
 export type GraphNodeMutation =
-  | { kind: "duplicate" | "resetStyle" | "expandSubtree" | "collapseSubtree" | "detachFloating" | "newSheetFromBranch" }
+  | { kind: "duplicate" | "resetStyle" | "expandSubtree" | "collapseSubtree" | "expandAll" | "collapseAll" | "detachFloating" | "newSheetFromBranch" }
   | { kind: "pasteStyle"; style: TopicStyle }
   | { kind: "sortSubtopics"; order: GraphTopicSortOrder }
   | { kind: "structure"; value: SkeletonKey | null };
@@ -94,6 +94,17 @@ export function planGraphNodeMutation(book: Workbook, active: GraphNodeSelection
   if (!source) throw new Error("The active sheet no longer exists");
   const original = entries(source), known = new Map(original.map(row => [row.topic.id, row]));
   for (const id of active.ids) if (!known.has(id)) throw new Error("A selected topic no longer exists");
+  if (action.kind === "expandAll" || action.kind === "collapseAll") {
+    const sheet = structuredClone(source);
+    let changed = false;
+    for (const root of [sheet.root, ...sheet.floating]) {
+      for (const topic of descendants(root)) {
+        const collapsed = action.kind === "expandAll" ? false : topic.children.length ? topic.id !== sheet.root.id : topic.collapsed;
+        if (topic.collapsed !== collapsed) { topic.collapsed = collapsed; changed = true; }
+      }
+    }
+    return {workbook: changed ? {...book, sheets: book.sheets.map(value => value === source ? sheet : value)} : book, sheetId: sheet.id};
+  }
   const lead = active.ids[0];
   if (!lead) return {workbook: book, sheetId: source.id};
   if (action.kind === "structure") {
@@ -125,6 +136,7 @@ export function planGraphNodeMutation(book: Workbook, active: GraphNodeSelection
         siblings.splice(position + 1, 0, clone); nextIDs.push(clone.id);
       }
       changed = nextIDs.length > 0;
+      if (changed) reconcileTaskRollups(sheet);
       break;
     }
     case "pasteStyle":
@@ -153,6 +165,7 @@ export function planGraphNodeMutation(book: Workbook, active: GraphNodeSelection
       siblings.splice(position, 1);
       primary.topic.position = {x: frame.x + frame.width / 2 + floatingDetachOffset, y: frame.y + frame.height / 2 + floatingDetachOffset};
       sheet.floating.push(primary.topic); nextIDs = [lead]; changed = true;
+      reconcileTaskRollups(sheet);
       break;
     }
     case "newSheetFromBranch": {

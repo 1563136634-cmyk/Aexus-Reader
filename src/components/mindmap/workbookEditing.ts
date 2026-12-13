@@ -1,4 +1,14 @@
 import type { Boundary, CodableRect, Sheet, Topic } from "../../types/aexus";
+import { topicTaskProgressState } from "./TopicTaskProgress";
+
+export function reconcileTaskRollups(sheet: Sheet) {
+  const { updates } = topicTaskProgressState([sheet.root, ...sheet.floating]);
+  if (!updates.size) return;
+  for (const { topic } of entries(sheet)) {
+    const updated = updates.get(topic.id);
+    if (updated) topic.task = updated;
+  }
+}
 
 export function newTopic(title: string): Topic {
   return { id: crypto.randomUUID(), title, children: [], style: {shape:"rounded", lineWidth:2, lineStyle:"curve", tapered:false, handDrawn:false}, notes:"", labels:[], markers:[], collapsed:false, extras:{} };
@@ -91,6 +101,7 @@ export function removeBranches(sheet:Sheet, ids:string[], rows=entries(sheet), c
     for (const topic of siblings) if (!drop.delete(topic.id)) siblings[count++] = topic;
     siblings.length = count;
   }
+  reconcileTaskRollups(sheet);
   if (!sheet.boundaries.length && !sheet.summaries.length && !sheet.relationships.length) return;
   const refs = topicReferences(rows), keep = (id:string) => !removed.has(refs.get(id) ?? id);
   sheet.boundaries = sheet.boundaries.map(b=>({...b,topics:b.topics.filter(keep)})).filter(b=>b.topics.length||!!fixedBoundaryRect(b));
@@ -108,6 +119,7 @@ export function moveTopic(sheet:Sheet, id:string, target:string) {
   next.topic.children.push(moving.topic);
   next.topic.collapsed=false;
   moving.topic.position=null;
+  reconcileTaskRollups(sheet);
   return true;
 }
 
@@ -123,5 +135,6 @@ export function reorderTopic(sheet:Sheet,id:string,anchor:string,placement:"befo
   from.splice(at,1);
   dest.splice(dest.indexOf(target.topic)+(placement==="after"?1:0),0,moving.topic);
   if(target.parent)moving.topic.position=null;
+  reconcileTaskRollups(sheet);
   return true;
 }

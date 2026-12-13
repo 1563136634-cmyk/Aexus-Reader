@@ -159,10 +159,15 @@ function TopicSettings({ sheet, topic, selectedTopics, styleChange, replaceStyle
     for (const {topic:item} of all) if (levels.get(item.id) === level) item.style = {...s};
     updateSheet({root:copy.root,floating:copy.floating});
   };
+  const dateValue = (raw?: string | null) => {
+    const s = raw?.trim().slice(0, 10) ?? "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
+  };
   const updateDate = (field: "start" | "due", value: string) => {
     if (!task) return;
     const next = {...task, [field]:value || null};
-    if (next.start && next.due && next.start > next.due) {
+    const startDay = dateValue(next.start), dueDay = dateValue(next.due);
+    if (startDay && dueDay && startDay > dueDay) {
       setDateError("截止日期不能早于开始日期。"); return;
     }
     setDateError(""); change({task:next});
@@ -235,8 +240,8 @@ function TopicSettings({ sheet, topic, selectedTopics, styleChange, replaceStyle
     {!multiple && <Section title="任务"><Toggle label="启用任务" checked={Boolean(task)} onChange={enabled=>change({task:enabled ? {assignee:"",progress:0} : null})}/>
       {task && <><TextField label="负责人" value={task.assignee} onCommit={assignee=>change({task:{...task,assignee}})}/>
         <Row title="进度"><Menu label="任务进度" value={progress} options={numeric([...new Set([...Array.from({length:11},(_,i)=>i*10),progress])].sort((a,b)=>a-b),"%",false)} onChange={v=>changeProgress(Number(v))}/></Row>
-        <Row title="开始日期"><input type="date" aria-label={tr("开始日期")} max={task.due || undefined} value={task.start ?? ""} onChange={e=>updateDate("start",e.currentTarget.value)}/></Row>
-        <Row title="截止日期"><input type="date" aria-label={tr("截止日期")} min={task.start || undefined} value={task.due ?? ""} onChange={e=>updateDate("due",e.currentTarget.value)}/></Row>
+        <Row title="开始日期"><input type="date" aria-label={tr("开始日期")} max={dateValue(task.due) || undefined} value={dateValue(task.start)} onChange={e=>updateDate("start",e.currentTarget.value)}/></Row>
+        <Row title="截止日期"><input type="date" aria-label={tr("截止日期")} min={dateValue(task.start) || undefined} value={dateValue(task.due)} onChange={e=>updateDate("due",e.currentTarget.value)}/></Row>
         {dateError && <p role="alert">{tr(dateError)}</p>}</>}
     </Section>}
     <div className="mi-actions mi-pair">

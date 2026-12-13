@@ -285,7 +285,11 @@ export function StudyResearchDrawer({study, documents, excerpts, activeDocumentI
       setError(t("搜索地址须为带 %s 关键词的 HTTP(S) 网址","Enter an HTTP(S) search URL with %s for the term")); return;
     }
     setSavingEngine(true);setError("");
-    try {await setSetting("research.browser.template."+provider[0],engineDraft.trim());setEngineDraft(null);}
+    try {
+      const ok = await setSetting("research.browser.template."+provider[0],engineDraft.trim());
+      if (ok === false) { setError(t("保存搜索地址失败，请重试","Failed to save search URL. Please try again.")); return; }
+      setEngineDraft(null);
+    }
     catch(err) {setError(String(err));}
     finally {setSavingEngine(false);}
   }

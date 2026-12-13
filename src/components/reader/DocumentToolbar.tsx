@@ -1,6 +1,5 @@
 import { ArrowUpDown, BookOpen, ChevronDown } from "lucide-react";
 import { useCallback, useState } from "react";
-import { createPortal } from "react-dom";
 import { ActionMenu } from "../common/ActionMenu";
 import { ReaderGlyph, type ReaderGlyphKind } from "../common/ReaderGlyph";
 import { Popup, toolsForReader, readerMenuTools } from "../study/StudyControls";
@@ -53,7 +52,7 @@ export function DocumentToolbar({format,actions,tool,onTool,appearance,onAppeara
     </button>}
     <button className="doc-icon" data-doc-popover-toggle title={t("阅读外观","Reading appearance")} aria-label={t("阅读外观","Reading appearance")} aria-expanded={appearance} onClick={onAppearance}><ReaderGlyph kind="appearance" size={18}/></button>
     <button className="doc-icon doc-immersive-button" title={t("沉浸阅读","Immersive reading")} aria-label={t("沉浸阅读","Immersive reading")} onClick={onImmersive}><ReaderGlyph kind="immersive" size={18}/></button>
-    <button className="doc-icon" title={t("文档内查找；右键搜索全部文档与摘录","Find in document; right-click to search the library")} aria-label={t("文档内查找","Find in document")} onClick={()=>{if(appearance)onAppearance();actions.openFind();}} onContextMenu={event=>{event.preventDefault();event.currentTarget.focus();setSearchMenu(new DOMRect(event.clientX,event.clientY,0,0));}}><ReaderGlyph kind="documentSearch" size={18}/></button>
+    <button className="doc-icon" disabled={format==="media"} title={t("文档内查找；右键搜索全部文档与摘录","Find in document; right-click to search the library")} aria-label={t("文档内查找","Find in document")} onClick={()=>{if(appearance)onAppearance();actions.openFind();}} onContextMenu={event=>{event.preventDefault();event.currentTarget.focus();setSearchMenu(new DOMRect(event.clientX,event.clientY,0,0));}}><ReaderGlyph kind="documentSearch" size={18}/></button>
     <div className="doc-page-finder"><button className="doc-icon" title={t("文档导航","Document navigator")} aria-label={t("文档导航","Document navigator")} aria-expanded={actions.navigatorOpen} onClick={actions.toggleNavigator}><ReaderGlyph kind="pageFinder" size={18}/></button>
       <button type="button" className="doc-icon" style={{width:16,minWidth:16,padding:0}} title={t("选择书页查找分栏","Page Finder category")} aria-label={t("选择书页查找分栏","Page Finder category")} aria-haspopup="dialog" aria-expanded={pop?.kind==="finder"} onClick={e=>openPop("finder",e.currentTarget)}><ChevronDown size={10}/></button>
     </div>
@@ -98,6 +97,6 @@ export function DocumentToolbar({format,actions,tool,onTool,appearance,onAppeara
         })),
       }]}/>}
     </Popup>}
-    {searchMenu&&createPortal(<ActionMenu anchor={searchMenu} close={closeSearchMenu} items={[{title:t("搜索全部文档与摘录","Search all documents and excerpts"),run:()=>setShowOmniSearch(true)}]}/>,document.body)}
+    {searchMenu&&<ActionMenu anchor={searchMenu} close={closeSearchMenu} items={[{title:t("搜索全部文档与摘录","Search all documents and excerpts"),run:()=>setShowOmniSearch(true)}]}/>}
   </div>;
 }

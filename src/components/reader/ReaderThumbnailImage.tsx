@@ -4,9 +4,11 @@ import type { AexusDocument, ParsedEpub, ThemePreset } from "../../types/aexus";
 import { api } from "../../api/tauri";
 import { usePdfTileUrl } from "../../api/pdfRaster";
 import { useAexusStore } from "../../store/useAexusStore";
+import { useText } from "../../store/i18n";
 import { useResource } from "../common/useResource";
 import { pdfPageSource } from "./pdfSelectionLines";
 export const EpubThumbnailSource=createContext<ParsedEpub|null>(null);
+const wordSegmenter = typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter(undefined, { granularity: "word" }) : null;
 
 // The native cache validates the physical file stamp and paper settings. Offscreen rows own no raster.
 const thumbTargets=new WeakMap<Element,(visible:boolean)=>void>();
@@ -49,6 +51,7 @@ function VisibleThumbnail({doc,page,themeOverride}:ThumbnailProps){
 
 function TextThumbnail({page}:{page:number}) {
   const chapter=useContext(EpubThumbnailSource)?.chapters[page],theme=useAexusStore(s=>s.theme);
+  const t=useText();
   const host=useRef<HTMLImageElement>(null),[raster,setRaster]=useState("");
   useEffect(()=>{
     if(!chapter){setRaster("");return;}
@@ -65,20 +68,20 @@ function TextThumbnail({page}:{page:number}) {
         ctx.font=font;ctx.fillStyle=ink;
         for(const paragraph of text.split("\n")){
           let line="";
-          for(const part of new Intl.Segmenter(undefined,{granularity:"word"}).segment(paragraph)){
-            const token=part.segment;
+          const tokens = wordSegmenter ? Array.from(wordSegmenter.segment(paragraph), p => p.segment) : Array.from(paragraph);
+          for(const token of tokens){
             if(line&&ctx.measureText(line+token).width>292){ctx.fillText(line,22,y);y+=lineHeight;line="";}
             for(const char of token){if(line&&ctx.measureText(line+char).width>292){ctx.fillText(line,22,y);y+=lineHeight;line="";}line+=char;}
           }
           ctx.fillText(line,22,y);y+=lineHeight;
         }
       };
-      write("EPUB · 节 "+(page+1),"500 22px ui-monospace, monospace",color("--accent"),26);
-      write(chapter.title||"章节预览","600 26px system-ui",color("--reader-paper-ink"),35);y+=31;
+      write(t("EPUB · 节 "+(page+1),"EPUB · Ch. "+(page+1)),"500 22px ui-monospace, monospace",color("--accent"),26);
+      write(chapter.title||t("章节预览","Chapter preview"),"600 26px system-ui",color("--reader-paper-ink"),35);y+=31;
       write(Array.from(chapter.plainText).slice(0,260).join(""),"400 24px system-ui",color("--reader-paper-ink"),33);
       ctx.restore();if(alive)setRaster(canvas.toDataURL("image/png"));
     });
     return()=>{alive=false;};
-  },[chapter,page,theme]);
+  },[chapter,page,theme,t]);
   return <img ref={host} alt="" width="336" height="456" src={raster||undefined} data-thumbnail-ready={Boolean(raster)} style={{visibility:raster?undefined:"hidden",aspectRatio:"336 / 456"}}/>;
 }

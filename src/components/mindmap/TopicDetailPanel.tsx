@@ -211,17 +211,19 @@ const DetailEditor = forwardRef<TopicDetailHandle, Props & {topic:Topic}>(functi
     setPatch(prior=>({...prior,...next}));setIssue("");
   };
   const dirty=Object.keys(patch).length>0;
-  const dateOrder=!!(view.task?.start && view.task.due && view.task.start.slice(0,10)>view.task.due.slice(0,10));
+  const isoDay = (raw?: string | null) => {
+    const s = raw?.trim().slice(0, 10) ?? "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
+  };
+  const startDay = isoDay(view.task?.start), dueDay = isoDay(view.task?.due);
+  const dateOrder = !!(startDay && dueDay && startDay > dueDay);
   const dateOrderRef=useRef(dateOrder); dateOrderRef.current=dateOrder;
   useLayoutEffect(()=>{
     alive.current=true;
     return ()=>{
       alive.current=false;
       generation.current++;
-      if (!committedRef.current && !busyRef.current && !dateOrderRef.current && Object.keys(patchRef.current).length > 0) {
-        committedRef.current = true;
-        updateRef.current(patchRef.current, selectedTopic.current.id, sheetIdRef.current);
-      }
+      flushDraftOnly(true);
     };
   },[]);
   function flushDraftOnly(closing: boolean) {

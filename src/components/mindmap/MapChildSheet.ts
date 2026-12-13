@@ -1,5 +1,5 @@
 import type { Sheet, Topic, Workbook } from "../../types/aexus";
-import { entries, newSheet, topicReferences } from "./workbookEditing";
+import { entries, newSheet, reconcileTaskRollups, topicReferences } from "./workbookEditing";
 
 const childMapID = "aexus.margin.childMapID";
 const legacyID = "aexus.margin.legacyNodeID";
@@ -87,6 +87,8 @@ export function childSheetPlan(book: Workbook, current: Sheet, ownerID: string) 
   }
   updateDetails(owner, "hasChildMindMap", true);
   owner.children = [];
+  reconcileTaskRollups(parent);
+  reconcileTaskRollups(child);
   const sheets = book.sheets.map(sheet => sheet === current ? parent : sheet);
   sheets.push(child);
   return {workbook:{...book,sheets,metadata:{...book.metadata,activeSheetId:child.id}}, sheetId:child.id, ids:[child.root.id]};

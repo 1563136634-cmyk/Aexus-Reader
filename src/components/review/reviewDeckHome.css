@@ -5,7 +5,9 @@
 .rv-deck-home-heading>div{display:flex;align-items:center;gap:8px}
 .rv-deck-home h2{font-size:18px;font-weight:700;line-height:22px;margin:0}
 .rv-deck-home-heading p{font-size:11px;line-height:13px;font-variant-numeric:tabular-nums;color:var(--muted-text);margin:3px 0 0}
-.rv-deck-due-badge{font-size:10.5px;line-height:13px;font-variant-numeric:tabular-nums;padding:2px 6px;border-radius:20px;background:color-mix(in srgb,var(--status-warning) 12%,transparent);color:var(--status-warning);white-space:nowrap}
+.rv-deck-due-badge{font-size:10.5px;line-height:13px;font-variant-numeric:tabular-nums;padding:2px 6px;border-radius:20px;background:color-mix(in srgb,var(--status-warning) 14%,transparent);color:#7C3E00;white-space:nowrap}
+:is([data-theme=darkBlack],[data-theme=softGray]) .rv-deck-due-badge{color:#FBBF24;background:color-mix(in srgb,var(--status-warning) 20%,transparent)}
+[data-theme=softGray] .rv-deck-due-badge{color:#FEF08A;background:color-mix(in srgb,#000 30%,transparent)}
 .rv-deck-search{display:flex;align-items:center;gap:6px;width:196px;height:26px;padding:0 10px;border-radius:5px;background:var(--subtle-surface);box-shadow:inset 0 0 0 .5px var(--divider);color:var(--muted-text)}
 .rv-workspace .rv-deck-search input:not([type=checkbox]){padding:0;border:0;outline:none;min-width:0;width:100%;font-family:inherit;font-size:12px;line-height:1.3;color:var(--primary-text);background:transparent}
 .rv-deck-search input::-webkit-search-cancel-button{display:none}
@@ -24,24 +26,32 @@
 .rv-deck-cover h3,.rv-deck-cover p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rv-deck-samples{display:flex;flex-direction:column;gap:4px;min-height:30px}
 .rv-deck-samples p{color:var(--secondary-text)}
-.rv-deck-count{display:flex;align-items:center;gap:6px;height:13px;font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--status-warning)}
-.rv-deck-count i{width:5.5px;height:5.5px;border-radius:50%;background:currentColor}
+.rv-deck-count{display:flex;align-items:center;gap:6px;height:13px;font-size:10.5px;font-variant-numeric:tabular-nums;color:#9A5200}
+:is([data-theme=darkBlack],[data-theme=softGray]) .rv-deck-count{color:#FBBF24}
+[data-theme=softGray] .rv-deck-count{color:#FEF08A}
+.rv-deck-count i{width:5.5px;height:5.5px;border-radius:50%;background:var(--status-warning)}
 .rv-deck-count small{font-size:inherit;color:var(--muted-text)}
 .rv-deck-cover hr{border:0;background:var(--divider);height:.5px;min-height:.5px;width:100%;margin:0}
 .rv-deck-cover-actions{display:flex;align-items:center;gap:6px}
 .rv-workspace .rv-deck-cover-actions button{height:26px;padding:0 8px;font-size:11px;gap:4px;border-radius:5px;background:var(--subtle-surface);color:var(--secondary-text)}
 .rv-workspace .rv-deck-cover-actions button[data-deck-action=review]{padding:0 10px;font-size:11.5px;font-weight:600;box-shadow:inset 0 0 0 .5px var(--divider);color:var(--primary-text)}
-.rv-workspace .rv-deck-cover-actions button[data-due=true]{background:var(--selection-fill);color:var(--accent);box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--accent) 35%,transparent)}
+.rv-workspace .rv-deck-cover-actions button[data-due=true]{background:var(--selection-fill);color:#1652A8;box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--accent) 42%,transparent)}
+:is([data-theme=darkBlack],[data-theme=softGray]) .rv-workspace .rv-deck-cover-actions button[data-due=true]{color:#9CD0FF;background:color-mix(in srgb,var(--accent) 24%,transparent)}
+[data-theme=softGray] .rv-workspace .rv-deck-cover-actions button[data-due=true]{color:#FFFFFF;background:color-mix(in srgb,#1D4ED8 55%,transparent)}
 .rv-workspace .rv-deck-cover-actions button.rv-deck-add{margin-left:auto;background:transparent;width:26px;padding:0}
 .rv-deck-home button:active:not(:disabled){transform:scale(.97)}
 .rv-workspace .rv-deck-home button:hover:not(:disabled){background:var(--hover-fill)}
+.rv-workspace .rv-deck-cover-actions button[data-due=true]:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 22%,transparent)}
+:is([data-theme=darkBlack],[data-theme=softGray]) .rv-workspace .rv-deck-cover-actions button[data-due=true]:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 32%,transparent)}
+[data-theme=softGray] .rv-workspace .rv-deck-cover-actions button[data-due=true]:hover:not(:disabled){background:color-mix(in srgb,#1D4ED8 68%,transparent)}
 .rv-deck-empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:44px 0;text-align:center}
 .rv-deck-empty>svg{color:var(--muted-text);opacity:.55}
 .rv-deck-empty h3{font-size:14px;font-weight:500;margin:0}
 .rv-deck-empty p{font-size:12px;margin:0;color:var(--muted-text)}
 .rv-deck-empty>div{display:flex;align-items:center;gap:8px;padding-top:4px}
 .rv-workspace .rv-deck-empty button{height:28px;padding:0 12px;font-size:12px;background:var(--subtle-surface);box-shadow:inset 0 0 0 .5px var(--divider)}
-.rv-workspace .rv-deck-empty button:first-child{background:var(--accent);color:white;font-weight:500}
+.rv-workspace .rv-deck-empty button:first-child{background:var(--primary-btn-bg);color:var(--primary-btn-fg);font-weight:500}
+.rv-workspace .rv-deck-empty button:first-child:hover:enabled{background:var(--primary-btn-bg);filter:brightness(1.07)}
 .rv-deck-sync{margin-top:16px}
 .rv-deck-sync h3{font-size:12px;font-weight:600;margin:0 0 10px;color:var(--muted-text)}
 .rv-deck-sync>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:10px}
@@ -49,5 +59,10 @@
 .rv-deck-sync article>div{flex:1;min-width:0}
 .rv-deck-sync strong,.rv-deck-sync small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rv-deck-sync strong{font-size:12px;font-weight:500}.rv-deck-sync small{font-size:11px;color:var(--muted-text);margin-top:2px}
-.rv-workspace .rv-deck-sync button{padding:4px 8px;font-size:11px;font-weight:500;color:var(--accent);background:var(--selection-fill)}
+.rv-workspace .rv-deck-sync button{padding:4px 8px;font-size:11px;font-weight:500;color:#1652A8;background:var(--selection-fill)}
+:is([data-theme=darkBlack],[data-theme=softGray]) .rv-workspace .rv-deck-sync button{color:#9CD0FF;background:color-mix(in srgb,var(--accent) 24%,transparent)}
+[data-theme=softGray] .rv-workspace .rv-deck-sync button{color:#FFFFFF;background:color-mix(in srgb,#1D4ED8 55%,transparent)}
+.rv-workspace .rv-deck-sync button:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 22%,transparent)}
+:is([data-theme=darkBlack],[data-theme=softGray]) .rv-workspace .rv-deck-sync button:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 32%,transparent)}
+[data-theme=softGray] .rv-workspace .rv-deck-sync button:hover:not(:disabled){background:color-mix(in srgb,#1D4ED8 68%,transparent)}
 @media(max-width:800px){.rv-deck-home-header{flex-wrap:wrap}.rv-deck-home-heading{flex:1 1 100%}.rv-deck-search{flex:1}.rv-deck-home{padding:16px}}

@@ -285,9 +285,10 @@ pub(crate) fn local_image_path(dir: &Path, src: &str) -> Option<std::path::PathB
     if relative.contains(':') || relative.starts_with(['/', '\\']) {
         return None;
     }
-    let root = dir.join(".").canonicalize().ok()?;
-    let path = root.join(relative).canonicalize().ok()?;
-    (path.starts_with(root) && path.is_file()).then_some(path)
+    let root = crate::portable_path::canonicalize_portable(dir).ok()?;
+    let candidate = crate::portable_path::join_portable(&root, &relative);
+    let path = crate::portable_path::canonicalize_portable(&candidate).ok()?;
+    (path.starts_with(&root) && path.is_file()).then_some(path)
 }
 
 // The Swift reader resolves whole-line image references outside code and math blocks.

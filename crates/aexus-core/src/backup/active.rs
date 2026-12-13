@@ -185,7 +185,10 @@ fn clear(c: &Connection) -> Result<()> {
     if exists(c, "margin_fts")? {
         c.execute("DELETE FROM margin_fts", [])?;
     }
-    c.execute("DELETE FROM app_kv WHERE key NOT IN ('backup.schedule.v1','migration.cross-platform-asset-root')",[])?;
+    c.execute(
+        "DELETE FROM app_kv WHERE key <> 'backup.schedule.v1' AND key NOT LIKE 'migration.cross-platform-asset-root%'",
+        [],
+    )?;
     Ok(())
 }
 
@@ -260,7 +263,7 @@ fn settings(src: &Connection, dst: &Connection, g: Option<&Copies>) -> Result<()
         let mut key: String = r.get(0)?;
         let mut value: String = r.get(1)?;
         if key == "backup.schedule.v1"
-            || key == "migration.cross-platform-asset-root"
+            || key.starts_with("migration.cross-platform-asset-root")
             || key.starts_with("library.backup.") && !key.starts_with("library.backup.locator/")
         {
             continue;
@@ -337,9 +340,9 @@ pub fn apply_active_restore(
         db.db_path != Path::new(":memory:"),
         "活动恢复需要有可保留恢复副本的磁盘资料库"
     );
-    let root = db.storage_root().canonicalize()?;
+    let root = crate::portable_path::canonicalize_portable(&db.storage_root())?;
     let asset_root = root.join("ManagedDocuments").join("RestoredLibraries");
-    let source_bundle = bundle.canonicalize()?;
+    let source_bundle = crate::portable_path::canonicalize_portable(bundle)?;
     ensure!(
         !asset_root.starts_with(&source_bundle),
         "备份与目标文库资产路径重合"
@@ -403,12 +406,17 @@ pub fn apply_active_restore(
         ensure!(checked == "ok", "恢复前副本校验失败 {checked}");
         drop(saved);
         safety.as_file().sync_all()?;
-        safety.persist_noclobber(&previous)?;
+        crate::portable_path::persist_noclobber_portable(safety, &previous)?;
         if mode == ActiveRestoreMode::Replace {
             clear(&tx)?;
+            let replacement_rel = stage
+                .path()
+                .strip_prefix(&root)?
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/");
             tx.execute(
                 "INSERT INTO app_kv(key,value) VALUES(?,?)",
-                params![portable::REPLACEMENT_ROOT, stage.path().strip_prefix(&root)?.to_string_lossy()],
+                params![portable::REPLACEMENT_ROOT, replacement_rel],
             )?;
         } else {
             // Read the existing category names before imported item tags are visible.

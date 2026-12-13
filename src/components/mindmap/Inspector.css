@@ -158,8 +158,8 @@ details.mi-group:not([open]) { padding-block: 8px; }
   width: 16px;
   height: 16px;
   border-radius: 999px;
-  background: var(--accent);
-  color: #FFFFFF;
+  background: var(--primary-btn-bg);
+  color: var(--primary-btn-fg);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -180,7 +180,7 @@ details.mi-group:not([open]) { padding-block: 8px; }
   padding: 0 2px 1px;
 }
 .mi-gallery-card[aria-pressed=true] .mi-card-label {
-  color: var(--accent);
+  color: var(--primary-text);
   font-weight: 600;
 }
 
@@ -310,7 +310,7 @@ details.mi-group:not([open]) { padding-block: 8px; }
   border-radius: 4px;
   border: 1.5px solid color-mix(in srgb, rgb(0 0 0 / .28), rgb(255 255 255 / .38) calc(var(--is-dark, 0) * 100%));
   background: color-mix(in srgb, rgb(0 0 0 / .02), rgb(255 255 255 / .05) calc(var(--is-dark, 0) * 100%));
-  color: #FFFFFF;
+  color: var(--on-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -329,7 +329,7 @@ details.mi-group:not([open]) { padding-block: 8px; }
   cursor: inherit;
 }
 .mi-checkbox-box:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
-.mi-checkbox-dash { width: 8px; height: 1.8px; border-radius: 1px; background: #FFFFFF; }
+.mi-checkbox-dash { width: 8px; height: 1.8px; border-radius: 1px; background: var(--on-accent); }
 
 .mi-font, .mi-traits, .mi-inline { gap: 6px; }
 .mi-font .mi-menu-select:first-child { flex: 1; }
@@ -351,7 +351,7 @@ details.mi-group:not([open]) { padding-block: 8px; }
 .mi-mono { font-variant-numeric: tabular-nums; color: var(--primary-text); font-weight: 500; }
 .mi-override-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: var(--mm-rule-height, 0.5px) solid var(--divider); font-size: 11px; color: var(--secondary-text); }
 .mi-override-confirm { display: inline-flex; gap: 4px; }
-.mi-panel .mi-danger-mini { color: var(--status-danger); border-color: color-mix(in srgb, var(--status-danger) 40%, transparent); }
+.mi-panel .mi-danger-mini { color: var(--danger-text); border-color: color-mix(in srgb, var(--status-danger) 40%, transparent); }
 
 .mi-field { display: grid; gap: 3px; margin-top: 7px; }
 .mi-field input, .mi-field textarea { width: 100%; }

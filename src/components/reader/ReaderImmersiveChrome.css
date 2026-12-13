@@ -5,7 +5,8 @@
 .reader-immersive-bottom[data-visible=false]{opacity:0;pointer-events:none;transform:translate(-50%,12px)}
 .ar-reader .reader-immersive-capsule>button,.doc-ws .reader-immersive-capsule>.doc-immersive-exit{position:static;width:36px;height:34px;min-width:36px;padding:0;display:flex;align-items:center;justify-content:center;gap:4px;border:0;border-radius:17px;color:var(--primary-text);background:transparent;box-shadow:none;opacity:1;flex:none}
 .ar-reader .reader-immersive-capsule>button:hover{background:var(--hover-fill)}
-.ar-reader .reader-immersive-capsule>button[aria-pressed=true]{background:var(--selection-fill);color:var(--accent)}
+.ar-reader .reader-immersive-capsule>button[aria-pressed=true]{background:var(--selection-fill);color:var(--primary-text);box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--accent) 42%,transparent)}
+.ar-reader .reader-immersive-capsule>button[aria-pressed=true] svg{color:var(--accent)}
 .ar-reader .reader-immersive-capsule>button:disabled{opacity:.38}
 .ar-reader .reader-immersive-capsule>.reader-immersive-document-menu{width:44px;min-width:44px}
 .reader-immersive-divider{width:1px;height:18px;margin:0 2px;flex:none;background:color-mix(in srgb,var(--primary-text) 22%,transparent)}

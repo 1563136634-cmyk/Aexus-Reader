@@ -57,12 +57,12 @@ fn warning(out:&mut Vec<String>,s:&str){out.push(s.to_owned());}
 
 pub fn convert_document(source:&Path,out:&Path)->Result<Value> {
     let started=Instant::now();
-    let source=fs::canonicalize(source).with_context(||format!("open original {}",source.display()))?;
+    let source=crate::portable_path::canonicalize_portable(source).with_context(||format!("open original {}",source.display()))?;
     let out=std::path::absolute(out)?;
     ensure!(out.extension().is_some_and(|s|s.eq_ignore_ascii_case("pdf")),"reading output must end in .pdf");
     distinct_output(&out,std::slice::from_ref(&source))?;
     if source.is_dir(){
-        ensure!(!out.ancestors().filter_map(|p|p.canonicalize().ok()).any(|p|p.starts_with(&source)),
+        ensure!(!out.ancestors().filter_map(|p|crate::portable_path::canonicalize_portable(p).ok()).any(|p|p.starts_with(&source)),
             "reading output cannot be written inside the original package");
     }
     let parent=out.parent().context("reading output has no parent directory")?;

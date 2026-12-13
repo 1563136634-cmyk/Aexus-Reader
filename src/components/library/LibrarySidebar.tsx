@@ -35,13 +35,13 @@ export function categoryDescendants(name:string,children:Map<string|null,string[
 
 interface Props {
   categories:ReturnType<typeof libraryCategories>;
-  section: LibSection; showTags:boolean; menuOpen:boolean; toggle: () => void; showMenu: (anchor: DOMRect) => void;
+  section: LibSection; showTags:boolean; menuOpen:boolean; toggle: () => void; showMenu: (anchor: DOMRect, trigger?: HTMLElement | null) => void;
   nav: (section: LibSection, folder?: string | null, tag?: string) => void;
-  recentScope:boolean; onSelectRecent: () => void;
-  folderActions: (anchor: DOMRect, expand: () => void) => void;
+  recentScope:boolean; onSelectRecent: () => void; onOpenStudy?: (id: string) => void;
+  folderActions: (anchor: DOMRect, expand: () => void, trigger?: HTMLElement | null) => void;
   newCategory:(parentName:string|null)=>void; categoryMenu:(parentName:string,anchor:DOMRect)=>void; newFolder: () => void; folderMenu: (id: string, rect: DOMRect) => void; onMove: (docId:string, folderId:string | null) => void; onTrash?: (entryId: string) => void;
 }
-export function LibrarySidebar({ section, categories, showTags, menuOpen, toggle, showMenu, nav, recentScope, onSelectRecent, folderActions, newFolder, newCategory, categoryMenu, folderMenu, onMove, onTrash }: Props) {
+export function LibrarySidebar({ section, categories, showTags, menuOpen, toggle, showMenu, nav, recentScope, onSelectRecent, onOpenStudy, folderActions, newFolder, newCategory, categoryMenu, folderMenu, onMove, onTrash }: Props) {
   const t = useText();
   const { platform, folders, activeFolderId, activeTag, studySets, documents, setRoute } = useAexusFields("platform", "folders", "activeFolderId", "activeTag", "studySets", "documents", "setRoute");
   const [fold, setFold] = useState({ recent:false, folders:false, tags:false });
@@ -112,7 +112,7 @@ export function LibrarySidebar({ section, categories, showTags, menuOpen, toggle
   }
   return <aside className="al-sidebar" data-control-id="reader.library.sidebar">
     {platform === "macos" && <div className="al-safe" data-tauri-drag-region/>}
-    <div className="al-nav-head" data-tauri-drag-region><button className="al-icon" data-control-id="reader.sidebar.toggle" aria-controls="library-sidebar" aria-expanded={true} aria-label={t("收起边栏","Hide sidebar")} onClick={toggle}><LibraryGlyph name="sidebar" size={19}/></button><button className="al-icon" data-control-id="reader.sidebar.libraryMenu" aria-haspopup="menu" aria-expanded={menuOpen} aria-label={t("书库菜单","Library menu")} onClick={e => showMenu(e.currentTarget.getBoundingClientRect())}><LibraryGlyph name="menu" size={18}/></button></div>
+    <div className="al-nav-head" data-tauri-drag-region><button className="al-icon" data-control-id="reader.sidebar.toggle" aria-controls="library-sidebar" aria-expanded={true} aria-label={t("收起边栏","Hide sidebar")} onClick={toggle}><LibraryGlyph name="sidebar" size={19}/></button><button className="al-icon" data-control-id="reader.sidebar.libraryMenu" aria-haspopup="menu" aria-expanded={menuOpen} aria-label={t("书库菜单","Library menu")} onClick={e => showMenu(e.currentTarget.getBoundingClientRect(), e.currentTarget)}><LibraryGlyph name="menu" size={18}/></button></div>
     <nav aria-label={t("资料库","Library")}><h2>{t("学习集","Study sets")}</h2>
       <div onDragOver={e=>{if(e.dataTransfer.types.includes("application/x-aexus-document"))e.preventDefault();}} onDrop={e=>{const id=e.dataTransfer.getData("application/x-aexus-document");if(id){e.preventDefault();onMove(id,null);}}}>
         {row(t("学习集库","Study set library"),<LibraryGlyph name="study"/>,() => nav("studySets"),section === "studySets" && rootActive,0,undefined,"reader.sidebar.row.studysets")}
@@ -120,14 +120,14 @@ export function LibrarySidebar({ section, categories, showTags, menuOpen, toggle
       {recent.length > 0 && <><div className={"al-nav-section al-recent-head" + (recentSelected ? " al-active" : "")}>
         <button className="al-icon" aria-label={t("展开或收起最近","Toggle recent")} aria-expanded={!fold.recent} onClick={() => setFold({...fold, recent: !fold.recent})}>{fold.recent ? <ChevronRight size={13}/> : <ChevronDown size={13}/>}</button>
         <button className="al-disclosure al-recent-link" aria-current={recentSelected ? "page" : undefined} data-control-id="reader.sidebar.row.recent" onClick={onSelectRecent}>{t("最近","Recent")}</button>
-      </div>{!fold.recent && recent.map(s => row(s.title,<LibraryGlyph name="study" size={15}/>,() => setRoute({kind:"study",studySetId:s.id}),false,1,undefined,undefined,undefined,32,s.id))}</>}
+      </div>{!fold.recent && recent.map(s => row(s.title,<LibraryGlyph name="study" size={15}/>,() => onOpenStudy ? onOpenStudy(s.id) : setRoute({kind:"study",studySetId:s.id}),false,1,undefined,undefined,undefined,32,s.id))}</>}
       <h2>{t("文档","Documents")}</h2>
       <div onDragOver={e=>{if(e.dataTransfer.types.includes("application/x-aexus-document"))e.preventDefault();}} onDrop={e=>{const id=e.dataTransfer.getData("application/x-aexus-document");if(id){e.preventDefault();onMove(id,null);}}}>
         {row(t("分类","Categories"),<LibraryGlyph name="document"/>,() => nav("documents"),section === "documents" && rootActive,0,undefined,"reader.sidebar.row.documents")}
       </div>
       <div className="al-nav-section al-folder-head">{disclosure("folders",t("文件夹","Folders"))}
         <button className="al-icon" data-control-id="reader.sidebar.folder.createButton" aria-label={t("新建文件夹","New folder")} onClick={()=>{expandFolders();newFolder();}}><Plus size={14}/></button>
-        <button className="al-icon" aria-label={t("文件夹操作","Folder actions")} aria-haspopup="menu" onClick={e=>folderActions(e.currentTarget.getBoundingClientRect(), expandFolders)}><MoreHorizontal size={14}/></button>
+        <button className="al-icon" aria-label={t("文件夹操作","Folder actions")} aria-haspopup="menu" onClick={e=>folderActions(e.currentTarget.getBoundingClientRect(), expandFolders, e.currentTarget)}><MoreHorizontal size={14}/></button>
       </div>
       {!fold.folders && (byParent.has(null) ? folderRows(null,new Set()) :
         <button type="button" className="al-nav-row al-empty-folder" style={{paddingLeft:32}} onClick={newFolder}>

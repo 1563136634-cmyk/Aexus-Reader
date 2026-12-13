@@ -153,9 +153,11 @@ pub(super) fn cleanup(db: &AexusDatabase, files: Vec<ManagedFile>) -> Result<()>
     if files.is_empty() {
         return Ok(());
     }
-    let Ok(root) = db.managed_documents_dir().canonicalize() else {
+    let managed_root = db.managed_documents_dir().canonicalize().ok();
+    let media_root = db.media_dir().canonicalize().ok();
+    if managed_root.is_none() && media_root.is_none() {
         return Ok(());
-    };
+    }
     // A second write reservation prevents another process from registering a
     // path between checking surviving references and unlinking a managed copy.
     db.with_transaction(|conn| {
@@ -175,22 +177,40 @@ pub(super) fn cleanup(db: &AexusDatabase, files: Vec<ManagedFile>) -> Result<()>
             if uuid::Uuid::parse_str(&file.owner).is_err() {
                 continue;
             }
-            let dir = root.join(&file.owner);
             let Ok(actual) = file.path.canonicalize() else {
                 continue;
             };
-            if actual.parent() != Some(dir.as_path()) || references.contains(&actual)
+            if references.contains(&actual)
                 || history.query_row([&file.owner], |r| r.get::<_, bool>(0))?
             {
                 continue;
             }
-            if file
-                .path
-                .symlink_metadata()
-                .is_ok_and(|m| m.file_type().is_file())
-            {
-                let _ = std::fs::remove_file(&actual);
-                let _ = std::fs::remove_dir(&dir);
+            let in_managed_doc = managed_root.as_ref().is_some_and(|root| {
+                actual.parent() == Some(root.join(&file.owner).as_path())
+            });
+            let is_owned_cover = media_root.as_ref().is_some_and(|media| {
+                actual.parent() == Some(media.as_path())
+                    && actual
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|name| name == format!("cover_{}.png", file.owner))
+            });
+            if !in_managed_doc && !is_owned_cover {
+                continue;
+            }
+            if let Ok(meta) = file.path.symlink_metadata() {
+                if meta.file_type().is_file() {
+                    let _ = std::fs::remove_file(&actual);
+                } else if in_managed_doc && meta.file_type().is_dir() {
+                    let _ = std::fs::remove_dir_all(&actual);
+                } else {
+                    continue;
+                }
+                if in_managed_doc {
+                    if let Some(root) = &managed_root {
+                        let _ = std::fs::remove_dir(root.join(&file.owner));
+                    }
+                }
             }
         }
         Ok(())

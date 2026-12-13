@@ -224,6 +224,7 @@ export function MapAnnotations(props: Props) {
     return () => { if (element?.open) element.close(); };
   }, []);
   return <dialog ref={dialog} role="dialog" className="ma-dialog" data-map-annotation={group} aria-label={t("外框、概要与联系","Boundaries, summaries and relationships")}
+    onKeyDown={e => { if (e.key === "Escape" && (e.nativeEvent.isComposing || e.keyCode === 229)) { e.preventDefault(); e.stopPropagation(); } }}
     onCancel={e => { e.preventDefault(); props.onClose(); }}
     onClick={e => { if (e.target === dialog.current) {
       const box = e.currentTarget.getBoundingClientRect();

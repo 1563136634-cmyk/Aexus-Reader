@@ -114,6 +114,20 @@ pub async fn delete_annotation(state: State<'_, AppState>, id: String) -> CmdRes
 }
 
 #[tauri::command]
+pub async fn apply_annotation_history_step(
+    state: State<'_, AppState>,
+    id: String,
+    expected: Option<PageAnnotation>,
+    desired: Option<PageAnnotation>,
+) -> CmdResult<Option<PageAnnotation>> {
+    db_work(state, move |db| {
+        db.apply_annotation_history_step(&id, expected.as_ref(), desired.as_ref())
+            .map_err(map_err)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn list_extended_notes(
     state: State<'_, AppState>,
     study_set_id: String,

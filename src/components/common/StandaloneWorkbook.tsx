@@ -8,6 +8,7 @@ import { useText } from "../../store/i18n";
 import { dispatchLiveCommand, useLiveCommands, type LiveRequest, type LiveResult } from "../../store/liveCommands";
 import { waitForLiveValue } from "../../store/liveWait";
 import { useAexusStore, type AppRoute } from "../../store/useAexusStore";
+import { hasPrimaryModifier } from "./ShortcutCatalog";
 import type { Workbook } from "../../types/aexus";
 import { blankWorkbook, documentController, fileStatus, StandaloneDocument, type DocumentEditor, type WorkbookDocument } from "./StandaloneDocument";
 import { rememberOpenedWorkbook, StandaloneHome, workbookTitle } from "./StandaloneHome";
@@ -338,7 +339,7 @@ export function StandaloneWorkbook({ path }: { path: string }) {
     }
     function key(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || composing.current.has(latest.current.active ?? "") ||
-          event.altKey || !(event.ctrlKey || event.metaKey) || pendingDecision.current) return;
+          event.altKey || !hasPrimaryModifier(event, useAexusStore.getState().platform) || pendingDecision.current) return;
       const name = event.key.toLowerCase();
       if (name === "h" && event.shiftKey) { event.preventDefault(); if (!event.repeat) invoke(() => handlers.current.showHome()); return; }
       if (event.shiftKey || (name !== "w" && name !== "s") || (name === "s" && !latest.current.active)) return;
@@ -563,7 +564,7 @@ export function StandaloneWorkbook({ path }: { path: string }) {
       <button type="button" data-shell-element="documents.new" aria-label={t("新建思维导图","New Mind Map")} disabled={!!busy}
         onClick={() => invoke(() => newDocument(blankWorkbook()))}><Plus size={16}/></button>
       <i data-tauri-drag-region/>
-      {!isolated && <button type="button" onClick={() => setRoute({kind:"library",section:"documents"})}><ChevronLeft size={14}/>{t("文库","Library")}</button>}
+      {!isolated && <button type="button" disabled={!!busy} onClick={() => setRoute({kind:"library",section:"documents"})}><ChevronLeft size={14}/>{t("文库","Library")}</button>}
       {current && <button type="button" disabled={!!busy} onClick={() => invoke(() => saveDocument(current.id))}><Save size={14}/>{busy === "save" ? t("正在保存…","Saving…") : t("保存","Save")}</button>}
     </header>}
     {error && <div className="workbook-error" role="alert"><span>{error}</span>
@@ -580,10 +581,10 @@ export function StandaloneWorkbook({ path }: { path: string }) {
       change={(id, book) => revise(id, item => item.book === book ? item : {...item,book,revision:item.revision+1})}
       input={(id, kind) => { inputEpoch.current++; if (kind === "start") composing.current.add(id); if (kind === "end") composing.current.delete(id); if (kind === "input") pendingInputs.current.add(id); }}/>)}
     <div className="wb-navigation-layer" aria-hidden="true"/>
-    <dialog ref={dialog} className="workbook-leave-dialog" aria-labelledby="workbook-leave-title" onCancel={() => presentDecision(null)}>
+    <dialog ref={dialog} className="workbook-leave-dialog" aria-labelledby="workbook-leave-title" onCancel={e => { if (busy) { e.preventDefault(); return; } presentDecision(null); }}>
       <h2 id="workbook-leave-title">{t("保留对工作簿的更改？","Keep your workbook changes?")}</h2><p>{decisionDoc?.name}</p>
       {error && <p role="alert">{error}</p>}
-      <footer><button autoFocus onClick={() => presentDecision(null)}>{t("继续编辑","Keep editing")}</button>
+      <footer><button autoFocus disabled={!!busy} onClick={() => presentDecision(null)}>{t("继续编辑","Keep editing")}</button>
         <button disabled={!!busy} onClick={() => invoke(() => decide(false))}>{t("放弃更改","Discard changes")}</button>
         {decision?.to.kind !== "reload" && <button className="workbook-primary" disabled={!!busy} onClick={() => invoke(() => decide(true))}>{t("保存并离开","Save and leave")}</button>}
       </footer>

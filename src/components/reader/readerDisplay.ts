@@ -32,8 +32,12 @@ export function useTextPageWheel(port:RefObject<HTMLDivElement|null>,paged:boole
       if(!Number.isFinite(delta)||Math.abs(delta)<.01)return;
       event.preventDefault();
       const now=event.timeStamp;
-      if(event.deltaMode!==WheelEvent.DOM_DELTA_PIXEL){
-        if(now-lastTurn>=120){lastTurn=now;turnPage(delta>0);}
+      const isMac=useAexusStore.getState().platform==="macos";
+      const discreteNotch = event.deltaMode!==WheelEvent.DOM_DELTA_PIXEL
+        || (!isMac && event.deltaX===0 && Math.abs(event.deltaY)>=48 && now-previous>=60);
+      if(discreteNotch){
+        previous=now;
+        if(now-lastTurn>=140){turned=true;lastTurn=now;turnPage(delta>0);}
         return;
       }
       if(now-previous>250){travel=0;turned=false;}

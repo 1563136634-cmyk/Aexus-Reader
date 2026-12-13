@@ -38,7 +38,7 @@ pub(in crate::db) fn update(
             } else if table == "excerpts" {
                 data_rows::clear_excerpt(conn, id)?;
             } else {
-                conn.execute("DELETE FROM aexus_fts WHERE entity_kind='flashcard' AND entity_id=?1", [id])?;
+                data_rows::clear_card(conn, id)?;
             }
         }
         "document_pages" => {

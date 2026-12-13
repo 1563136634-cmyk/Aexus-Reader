@@ -160,7 +160,7 @@ impl Edit<'_> {
         change_color || change_tags
     }
 
-    fn node(&self, node: &mut Node, primary: Option<&Excerpt>) -> bool {
+    fn node(&self, node: &mut Node, primary: Option<&Excerpt>) -> (bool, bool) {
         let single = node.comments.is_empty() && node.merged.is_empty();
         let linked_text = single && primary.is_some_and(|ex| {
             if node.excerpt_id.as_deref() != Some(ex.id.as_str()) { return false; }
@@ -168,55 +168,67 @@ impl Edit<'_> {
             let text = excerpt_text(ex);
             (body.is_empty() || body == text) && self.previous == text
         });
+        let mut back_written = false;
         if self.back {
             if self.old.question_mode == FlashcardQuestionMode::ExcerptToComment && node.comments.len() == 1 {
                 let comment = &mut node.comments[0];
                 if !matches!(comment["kind"].as_str(), Some("image" | "drawing"))
                     && comment["content"].as_str().is_some_and(|t| source_text(t) == self.previous) {
                     comment["content"] = json!(self.new.back_content);
+                    back_written = true;
                 }
             } else if single && (self.previous == source_text(&node.body_text) || linked_text) {
                 node.body_text.clone_from(&self.new.back_content);
+                back_written = true;
             }
         }
         self.metadata(&mut node.color_index, &mut node.tags);
-        linked_text
+        (linked_text, back_written)
     }
 
-    fn excerpt(&self, conn: &Connection, mut ex: Excerpt, primary: bool, linked_text: bool) -> Result<()> {
+    fn excerpt(&self, conn: &Connection, mut ex: Excerpt, primary: bool, linked_text: bool) -> Result<bool> {
         let mut changed = self.metadata(&mut ex.color_index, &mut ex.tags);
+        let mut back_written = false;
         if self.back && primary {
             if self.old.source_node_id.is_none() && self.old.question_mode == FlashcardQuestionMode::ExcerptToComment
                 && self.previous == source_text(ex.comment_text.as_deref().unwrap_or("")) {
                 ex.comment_text = Some(self.new.back_content.clone());
                 changed = true;
+                back_written = true;
             } else if linked_text && self.old.question_mode != FlashcardQuestionMode::ExcerptToComment
                 && self.previous == excerpt_text(&ex) {
                 ex.text.clone_from(&self.new.back_content);
                 ex.cloze_spans.clear();
                 changed = true;
+                back_written = true;
             }
         }
         if changed {
             ex.updated_at = now_millis().max(ex.updated_at + 1.);
             write_excerpt(conn, &ex)?;
         }
-        Ok(())
+        Ok(back_written)
     }
 }
 
-pub(super) fn sync(conn: &Connection, old: &Flashcard, new: &Flashcard) -> Result<()> {
+pub(super) fn sync(conn: &Connection, old: &Flashcard, new: &Flashcard) -> Result<bool> {
     let back = old.back_content != new.back_content && !review_deck::is_split_cloze_id(&old.id);
     let metadata = old.tags != new.tags || old.color_index != new.color_index;
-    if !back && !metadata { return Ok(()); }
+    if !back && !metadata { return Ok(false); }
     let edit = Edit { old, new, back, previous: source_text(&old.back_content) };
     let source = old.source_node_id.as_deref().map(|id| NodeLocation::find(conn, &old.study_set_id, id)).transpose()?.flatten();
     let primary_id = old.source_excerpt_id.as_deref().or_else(|| source.as_ref().and_then(|(_, n)| n.excerpt_id.as_deref()));
     let primary = primary_id.map(|id| excerpt(conn, &old.study_set_id, id)).transpose()?.flatten();
     let mut linked_text = old.source_node_id.is_none();
+    let mut back_written = false;
     if let Some((location, original)) = source {
         let mut node = original.clone();
-        linked_text = edit.node(&mut node, primary.as_ref());
+        let (node_linked, node_back) = edit.node(&mut node, primary.as_ref());
+        linked_text = node_linked;
+        if node != original {
+            location.save(conn, &old.study_set_id, &original, &node)?;
+            back_written |= node_back;
+        }
         if metadata {
             let mut seen = std::collections::HashSet::new();
             for id in &node.merged {
@@ -224,8 +236,9 @@ pub(super) fn sync(conn: &Connection, old: &Flashcard, new: &Flashcard) -> Resul
                 if let Some(ex) = excerpt(conn, &old.study_set_id, id)? { edit.excerpt(conn, ex, false, false)?; }
             }
         }
-        if node != original { location.save(conn, &old.study_set_id, &original, &node)?; }
     }
-    if let Some(ex) = primary { edit.excerpt(conn, ex, true, linked_text)?; }
-    Ok(())
+    if let Some(ex) = primary {
+        back_written |= edit.excerpt(conn, ex, true, linked_text)?;
+    }
+    Ok(back_written)
 }

@@ -82,7 +82,11 @@ export function LibraryTagEditor({ entries, signature, close, completed }: Props
         })}</div>
       </fieldset>
       <div className="al-controls"><input data-control-id="library.categoryEditor.newCategory" aria-label={t("新分类","New category")} value={input}
-        autoFocus disabled={!ready || busy} onChange={event=>setInput(event.target.value)} onKeyDown={event=>{if(event.key==="Enter" && !event.nativeEvent.isComposing){event.preventDefault();addName();}}}/>
+        autoFocus disabled={!ready || busy} onChange={event=>setInput(event.target.value)} onKeyDown={event=>{
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          if (!event.nativeEvent.isComposing && event.keyCode !== 229) addName();
+        }}/>
         <button data-control-id="library.categoryEditor.add" type="button" disabled={!ready || busy || !newName || membership(newName)===true} onClick={addName}>{t("添加","Add")}</button></div>
       {(!valid || error) && <p role="alert" className="al-error">{error || t("所选项目已不可用","A selected item is unavailable")}</p>}
       <footer><button type="button" onClick={close} disabled={busy}>{t("取消","Cancel")}</button>

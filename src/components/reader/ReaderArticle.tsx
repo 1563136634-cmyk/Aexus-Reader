@@ -1,10 +1,88 @@
 import type { CSSProperties } from "react";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { marked } from "marked";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { acquireEpubAssetUrl } from "../../api/epubAssetCache";
+import { useAexusStore } from "../../store/useAexusStore";
 import { alignEpubBaselines, epubFaces, epubLineHeight } from "./epubTextMetrics";
 import type { ParsedEpub } from "../../types/aexus";
+
+const MAX_EPUB_CONCURRENT_FETCH = 6;
+
+/** Delimiter-aware inline/display math splitter that rejects ordinary currency spans like "$10 and $20". */
+function appendTextWithMath(value: string, to: Node) {
+  if (!value.includes("$")) { to.appendChild(document.createTextNode(value)); return; }
+  let i = 0, plain = "";
+  const flushPlain = () => { if (plain) { to.appendChild(document.createTextNode(plain)); plain = ""; } };
+  const isWordChar = (ch: string | undefined) => !!ch && /[A-Za-z0-9]/.test(ch);
+  while (i < value.length) {
+    if (value[i] === "\\" && value[i + 1] === "$") {
+      plain += "$"; i += 2; continue;
+    }
+    if (value[i] !== "$") { plain += value[i++]; continue; }
+    // Display math: $$...$$
+    if (value[i + 1] === "$") {
+      const close = value.indexOf("$$", i + 2);
+      if (close > i + 2) {
+        const body = value.slice(i + 2, close);
+        flushPlain();
+        const math = document.createElement("span");
+        math.dataset.readerMathSource = value.slice(i, close + 2);
+        katex.render(body, math, { displayMode: true, throwOnError: false, trust: false });
+        to.appendChild(math);
+        i = close + 2;
+        continue;
+      }
+      plain += "$$"; i += 2; continue;
+    }
+    // Inline math: $...$
+    const prev = i > 0 ? value[i - 1] : undefined;
+    const next = value[i + 1];
+    if (!next || /\s/.test(next) || isWordChar(prev)) {
+      plain += value[i++]; continue;
+    }
+    let close = -1;
+    for (let j = i + 1; j < value.length; j++) {
+      if (value[j] === "\n") break;
+      if (value[j] === "\\" && j + 1 < value.length) { j++; continue; }
+      if (value[j] === "$") { close = j; break; }
+    }
+    if (close > i + 1) {
+      const body = value.slice(i + 1, close);
+      const after = value[close + 1];
+      const looksLikeCurrency = /^\d[\d,.]*\s/.test(body) && !/[\\^_=+\-*/<>(){}[\]]/.test(body);
+      if (!/\s/.test(body[body.length - 1]) && !/\d/.test(after ?? "") && !looksLikeCurrency) {
+        flushPlain();
+        const math = document.createElement("span");
+        math.dataset.readerMathSource = value.slice(i, close + 1);
+        katex.render(body, math, { displayMode: false, throwOnError: false, trust: false });
+        to.appendChild(math);
+        i = close + 1;
+        continue;
+      }
+    }
+    plain += value[i++];
+  }
+  flushPlain();
+}
+
+let lastMarkdownSource = "";
+let lastMarkdownVisible = "";
+/** Extracts cached visible text from Markdown (excluding base64 image data URIs and invisible link destinations). */
+export function markdownVisibleText(source: string, plainText = false): string {
+  if (plainText) return source;
+  if (source === lastMarkdownSource) return lastMarkdownVisible;
+  // Strip massive inline data URIs before parsing so multi-MB embedded images never stall search.
+  const stripped = source.replace(/data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi, "");
+  const html = marked.parse(stripped, { async: false });
+  const tpl = document.createElement("template");
+  tpl.innerHTML = typeof html === "string" ? html : "";
+  const visible = tpl.content.textContent ?? "";
+  lastMarkdownSource = source;
+  lastMarkdownVisible = visible;
+  return visible;
+}
 
 const allowed = new Set("p div span article section header footer main aside blockquote h1 h2 h3 h4 h5 h6 br hr strong b em i s del ins sup sub small u pre code ol ul li dl dt dd table thead tbody tfoot tr th td caption figure figcaption img a ruby rt kbd mark".split(" "));
 function articleHTML(source: string, markdown: boolean) {
@@ -16,14 +94,7 @@ function articleHTML(source: string, markdown: boolean) {
     if(from.nodeType===Node.TEXT_NODE){
       const value=from.textContent||"";
       if((to as Element).closest?.("pre,code")){to.appendChild(document.createTextNode(value));return;}
-      const exp=/(\$\$)([\s\S]+?)\1|\$([^$\n]+?)\$/g;let last=0;
-      for(const m of value.matchAll(exp)){
-        const at=m.index??0;to.appendChild(document.createTextNode(value.slice(last,at)));
-        const math=document.createElement("span");math.dataset.readerMathSource=m[0];
-        katex.render(m[2]??m[3],math,{displayMode:!!m[1],throwOnError:false,trust:false});
-        to.appendChild(math);last=at+m[0].length;
-      }
-      to.appendChild(document.createTextNode(value.slice(last)));return;
+      appendTextWithMath(value,to);return;
     }
     if(!(from instanceof Element))return;
     const tag=from.localName.toLowerCase();
@@ -34,6 +105,8 @@ function articleHTML(source: string, markdown: boolean) {
       if(tag==="img"){
         const src=from.getAttribute("src")||"";
         if(/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(src))out.setAttribute("src",src);
+        const epubAsset=from.getAttribute("data-aexus-epub-asset");
+        if(epubAsset)out.setAttribute("data-aexus-epub-asset",epubAsset);
         out.setAttribute("alt",from.getAttribute("alt")||"");
       }
       if(tag==="a"&&!markdown){const chapter=from.getAttribute("data-aexus-chapter");if(chapter&&/^\d+$/.test(chapter)){out.dataset.readerChapter=chapter;const fragment=from.getAttribute("data-aexus-fragment");if(fragment)out.dataset.readerFragment=fragment;}}
@@ -71,9 +144,90 @@ function anchorID(fragment?:string){
   if(!fragment)return undefined;
   try{return decodeURIComponent(fragment);}catch{return fragment;}
 }
-export function ReaderArticle({source,markdown,plainText=false,smartCrop=false,fontSize,lineHeight,family="system",margin,paragraphSpacing=.6,justified=false,chapters,index,onNavigate}:{source:string;markdown:boolean;plainText?:boolean;smartCrop?:boolean;fontSize:number;lineHeight:number;family?:string;margin?:number;paragraphSpacing?:number;justified?:boolean;chapters?:ParsedEpub["chapters"];index:number;onNavigate:(index:number,anchor?:string)=>void}){
+export function ReaderArticle({source,markdown,documentId,plainText=false,smartCrop=false,fontSize,lineHeight,family="system",margin,paragraphSpacing=.6,justified=false,chapters,index,onNavigate}:{source:string;markdown:boolean;documentId?:string;plainText?:boolean;smartCrop?:boolean;fontSize:number;lineHeight:number;family?:string;margin?:number;paragraphSpacing?:number;justified?:boolean;chapters?:ParsedEpub["chapters"];index:number;onNavigate:(index:number,anchor?:string)=>void}){
   const article=useRef<HTMLElement>(null);
   const html=useMemo(()=>plainText?"":articleHTML(source,markdown),[source,markdown,plainText]);
+  useEffect(()=>{
+    if(markdown||plainText||!documentId||!article.current)return;
+    let alive=true;
+    const releases:(()=>void)[]=[];
+    const boundImgs:HTMLImageElement[]=[];
+    const imgs=Array.from(article.current.querySelectorAll<HTMLImageElement>("img[data-aexus-epub-asset]"))
+      .filter(img=>Boolean(img.getAttribute("data-aexus-epub-asset")) && !img.getAttribute("src"));
+    if(!imgs.length)return;
+    const queued=new Set<HTMLImageElement>();
+    const attempts=new Map<HTMLImageElement,number>();
+    const retryTimers=new Set<number>();
+    const pending:HTMLImageElement[]=[];
+    let activeCount=0;
+    let observer:IntersectionObserver|null=null;
+    const pump=()=>{
+      while(alive && activeCount<MAX_EPUB_CONCURRENT_FETCH && pending.length){
+        const img=pending.shift()!;
+        const assetPath=img.getAttribute("data-aexus-epub-asset");
+        if(!assetPath||img.getAttribute("src")||!img.isConnected)continue;
+        activeCount++;
+        void acquireEpubAssetUrl(useAexusStore.getState().dbPath,documentId,assetPath).then(lease=>{
+          if(alive&&img.isConnected){
+            observer?.unobserve(img);
+            releases.push(lease.release);
+            boundImgs.push(img);
+            img.setAttribute("src",lease.url);
+          } else {
+            lease.release();
+          }
+        }).catch(()=>{
+          queued.delete(img);
+          const tries=(attempts.get(img)??0)+1;
+          attempts.set(img,tries);
+          if(alive && img.isConnected && tries<3){
+            if(observer){
+              observer.unobserve(img);
+              observer.observe(img);
+            } else {
+              const id=window.setTimeout(()=>{retryTimers.delete(id);if(alive&&img.isConnected)enqueue(img);},400*tries);
+              retryTimers.add(id);
+            }
+          } else {
+            observer?.unobserve(img);
+          }
+        }).finally(()=>{
+          activeCount--;
+          if(alive)pump();
+        });
+      }
+    };
+    const enqueue=(img:HTMLImageElement,front=false)=>{
+      if(queued.has(img)||img.getAttribute("src")||(attempts.get(img)??0)>=3)return;
+      queued.add(img);
+      if(front)pending.unshift(img);
+      else pending.push(img);
+      pump();
+    };
+    if(typeof IntersectionObserver==="function" && imgs.length>MAX_EPUB_CONCURRENT_FETCH*2){
+      observer=new IntersectionObserver(entries=>{
+        for(const entry of entries){
+          if(!entry.isIntersecting)continue;
+          const img=entry.target as HTMLImageElement;
+          enqueue(img,true);
+        }
+      },{rootMargin:"600px 600px"});
+      for(const img of imgs)observer.observe(img);
+    } else {
+      for(const img of imgs)enqueue(img);
+    }
+    return()=>{
+      alive=false;
+      observer?.disconnect();
+      for(const id of retryTimers)window.clearTimeout(id);
+      retryTimers.clear();
+      pending.length=0;
+      for(const img of boundImgs){
+        if(img.getAttribute("src")?.startsWith("blob:"))img.removeAttribute("src");
+      }
+      for(const release of releases)release();
+    };
+  },[html,markdown,plainText,documentId]);
   const inset=Math.max(16,Math.min(smartCrop?26:100,margin??52));
   // TextKit's default 16 pt system font has an 18 pt line fragment before its
   // user line-spacing multiplier. Keep that baseline separate from CSS font size.

@@ -181,8 +181,8 @@ fn sample<R: Runtime>(
     let png_stage = output_stage(path, &png)?;
     let json_stage = output_stage(&sidecar, &json_bytes)?;
     host.with_active_mind_snapshot(Some(&id), |_, _| {
-        json_stage.persist_noclobber(&sidecar)?;
-        if let Err(e) = png_stage.persist_noclobber(path) {
+        aexus_core::portable_path::persist_noclobber_portable(json_stage, &sidecar)?;
+        if let Err(e) = aexus_core::portable_path::persist_noclobber_portable(png_stage, path) {
             if fs::read(&sidecar).is_ok_and(|current| current == json_bytes) {
                 let _ = fs::remove_file(&sidecar);
             }

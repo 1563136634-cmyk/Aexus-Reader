@@ -1,4 +1,4 @@
-dialog.ar-pdf-fold-editor{box-sizing:border-box;width:340px;max-width:calc(100vw - 32px);max-height:calc(100vh - 32px);margin:auto;padding:22px;border:.5px solid var(--card-border);border-radius:12px;background:var(--card-elevated);color:var(--primary-text);box-shadow:var(--shadow-popover);font:13px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow:auto}
+dialog.ar-pdf-fold-editor{box-sizing:border-box;width:340px;max-width:calc(100vw - 32px);max-height:calc(100vh - 32px);margin:auto;padding:22px;border:.5px solid var(--card-border);border-radius:12px;background:var(--card-elevated);color:var(--primary-text);box-shadow:var(--shadow-popover);font:13px/1.3 var(--font-sans);overflow:auto}
 .ar-pdf-fold-editor::backdrop{background:var(--modal-scrim)}
 .ar-pdf-fold-editor>form{display:flex;flex-direction:column;gap:15px;min-width:0;margin:0}
 .ar-pdf-fold-editor h2{margin:0;font-size:17px;line-height:21px;font-weight:600}
@@ -7,13 +7,13 @@ dialog.ar-pdf-fold-editor input:not([type=range]):not([type=checkbox]){box-sizin
 .ar-pdf-fold-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;row-gap:7px;font-size:12px;--fold-field-size:12px}
 .ar-pdf-fold-grid label{margin:0;font-size:12px;font-weight:400;line-height:16px;color:var(--primary-text)}
 .ar-pdf-fold-editor .ar-pdf-fold-hint{margin:0;font-size:11px;line-height:15px;color:var(--secondary-text)}
-.ar-pdf-fold-editor .ar-pdf-fold-error{margin:0;font-size:11px;line-height:15px;color:var(--status-danger);white-space:pre-line;overflow-wrap:anywhere}
+.ar-pdf-fold-editor .ar-pdf-fold-error{margin:0;font-size:11px;line-height:15px;color:var(--danger-text);white-space:pre-line;overflow-wrap:anywhere}
 .ar-pdf-fold-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
-.ar-pdf-fold-editor .ar-pdf-fold-actions button{display:inline-flex;align-items:center;justify-content:center;min-height:24px;padding:2px 12px;border:.5px solid var(--card-border);border-radius:5px;background:var(--subtle-surface);color:var(--primary-text);font:400 13px/18px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer}
+.ar-pdf-fold-editor .ar-pdf-fold-actions button{display:inline-flex;align-items:center;justify-content:center;min-height:24px;padding:2px 12px;border:.5px solid var(--card-border);border-radius:5px;background:var(--subtle-surface);color:var(--primary-text);font:400 13px/18px var(--font-sans);cursor:pointer}
 .ar-pdf-fold-editor .ar-pdf-fold-actions button:enabled:hover{background:var(--hover-fill)}
 .ar-pdf-fold-editor .ar-pdf-fold-actions button:enabled:active{background:var(--pressed-fill)}
-.ar-pdf-fold-editor .ar-pdf-fold-actions .ar-pdf-fold-save{border-color:transparent;background:var(--accent);color:var(--on-accent)}
-.ar-pdf-fold-editor .ar-pdf-fold-actions .ar-pdf-fold-save:enabled:hover{background:color-mix(in srgb,white 10%,var(--accent))}
-.ar-pdf-fold-editor .ar-pdf-fold-actions .ar-pdf-fold-save:enabled:active{background:color-mix(in srgb,black 14%,var(--accent))}
+.ar-pdf-fold-editor .ar-pdf-fold-actions .ar-pdf-fold-save{border-color:transparent;background:var(--primary-btn-bg);color:var(--primary-btn-fg)}
+.ar-pdf-fold-editor .ar-pdf-fold-actions .ar-pdf-fold-save:enabled:hover{background:var(--primary-btn-bg);color:var(--primary-btn-fg);filter:brightness(1.07)}
+.ar-pdf-fold-editor .ar-pdf-fold-actions .ar-pdf-fold-save:enabled:active{background:var(--primary-btn-bg);color:var(--primary-btn-fg);filter:brightness(.92)}
 .ar-pdf-fold-editor .ar-pdf-fold-actions button:disabled{cursor:default;opacity:.5;background:var(--subtle-surface);color:var(--muted-text);border-color:var(--card-border)}
 dialog.ar-pdf-fold-editor :is(button,input):focus-visible{outline:2px solid var(--accent);outline-offset:1px}

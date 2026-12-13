@@ -3,7 +3,7 @@
 .ar-find-bar input::placeholder{color:var(--muted-text);opacity:1}
 .ar-reader .ar-find-bar button{height:24px;width:24px;padding:0;color:var(--secondary-text);flex:none}
 .ar-find-status{font-size:10px;font-variant-numeric:tabular-nums;color:var(--secondary-text);white-space:nowrap}
-.ar-find-status[data-failed="true"]{color:var(--status-danger)}
+.ar-find-status[data-failed="true"]{color:var(--danger-text)}
 .ar-find-highlights{position:absolute;inset:0;z-index:3;pointer-events:none;user-select:none}
 .ar-find-highlights>i{position:absolute;background:rgb(255 208 0 / 35%);border-radius:2px}
 .ar-find-highlights>i[data-current="true"]{background:rgb(255 171 0 / 48%);box-shadow:0 0 0 1px rgb(229 136 0 / 60%)}

@@ -17,7 +17,8 @@ export function ReaderImmersiveLocator({fraction,step,enabled,label,previewLabel
         onPointerMove={e=>{const box=e.currentTarget.getBoundingClientRect();setHover(Math.max(0,Math.min(1,(e.clientY-box.top-9)/Math.max(1,box.height-18))));}}
         onPointerLeave={()=>setHover(null)} onChange={e=>{const value=e.currentTarget.valueAsNumber;if(dragging.current)setScrub(value);else onCommit(value);}}
         onPointerUp={e=>{if(dragging.current)onCommit(e.currentTarget.valueAsNumber);dragging.current=false;setScrub(null);setHover(null);}}
-        onPointerCancel={()=>{dragging.current=false;setScrub(null);setHover(null);}}/>
+        onPointerCancel={()=>{dragging.current=false;setScrub(null);setHover(null);}}
+        onLostPointerCapture={()=>{dragging.current=false;setScrub(null);setHover(null);}}/>
       {preview!==null&&<output className="reader-immersive-locator-preview" style={{top:(preview*100)+"%"}}>{previewLabel(preview)}</output>}
     </div>
   </div>;

@@ -137,6 +137,8 @@ fn read_book(path: &Path, mode: ReadMode) -> Result<(ParsedEpub, Option<Vec<u8>>
     }
     let mut chapters = Vec::new();
     let mut budget = 192usize * 1024 * 1024;
+    let mut inline_image_budget = 16usize * 1024 * 1024;
+    let mut inline_image_cache: HashMap<String, Option<String>> = HashMap::new();
     for (i, id) in package.spine.iter().enumerate() {
         let item = &package.items[id];
         let source = decode(&read_part(&mut archive, &item.path)?)?;
@@ -145,7 +147,8 @@ fn read_book(path: &Path, mode: ReadMode) -> Result<(ParsedEpub, Option<Vec<u8>>
             zip: &mut archive,
             media: &media,
             spine: &names,
-            budget,
+            inline_image_budget: &mut inline_image_budget,
+            inline_image_cache: &mut inline_image_cache,
         });
         let mut rendered = render_chapter(&source, &item.path, html)?;
         if let Some(t) = toc.iter().find(|t| t.page_index == idx) {
@@ -486,12 +489,39 @@ fn allowed(tag: &str) -> bool {
     )
 }
 
+/// Reads a single image asset from an EPUB archive on demand for illustrated books.
+pub fn read_epub_asset(path: &Path, asset_path: &str) -> Result<(String, Vec<u8>)> {
+    let file = File::open(path).with_context(|| format!("open EPUB {}", path.display()))?;
+    let mut archive = ZipArchive::new(file).context("read EPUB archive")?;
+    let data = read_part(&mut archive, asset_path)?;
+    let mime = match image::guess_format(&data) {
+        Ok(image::ImageFormat::Png) => "image/png",
+        Ok(image::ImageFormat::Jpeg) => "image/jpeg",
+        Ok(image::ImageFormat::Gif) => "image/gif",
+        Ok(image::ImageFormat::WebP) => "image/webp",
+        _ => match Path::new(asset_path)
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("png") => "image/png",
+            Some("jpg" | "jpeg") => "image/jpeg",
+            Some("gif") => "image/gif",
+            Some("webp") => "image/webp",
+            _ => anyhow::bail!("Unsupported EPUB image asset"),
+        },
+    };
+    Ok((mime.to_string(), data))
+}
+
 /// Resources available only when rendering chapter HTML. Indexing reads XHTML text without opening inline media.
 struct HtmlResources<'a> {
     zip: &'a mut ZipArchive<File>,
     media: &'a HashMap<&'a str, &'a str>,
     spine: &'a HashMap<String, i32>,
-    budget: usize,
+    inline_image_budget: &'a mut usize,
+    inline_image_cache: &'a mut HashMap<String, Option<String>>,
 }
 
 impl HtmlResources<'_> {
@@ -530,17 +560,55 @@ impl HtmlResources<'_> {
                             mime,
                             "image/png" | "image/jpeg" | "image/gif" | "image/webp"
                         ) {
-                            let data = read_part(self.zip, &target)?;
-                            let len = data.len().saturating_mul(4) / 3 + 64;
-                            ensure!(
-                                html.len() + len <= self.budget,
-                                "EPUB images exceed in-memory reading limit"
-                            );
-                            html.push_str(" src=\"data:");
-                            html.push_str(mime);
-                            html.push_str(";base64,");
-                            base64::engine::general_purpose::STANDARD.encode_string(data, html);
-                            html.push('"');
+                            const INLINE_IMAGE_CAP: usize = 64 * 1024;
+                            let cached = if let Some(existing) = self.inline_image_cache.get(&target) {
+                                existing.as_ref().and_then(|uri| {
+                                    if uri.len() <= *self.inline_image_budget {
+                                        *self.inline_image_budget -= uri.len();
+                                        Some(uri.clone())
+                                    } else {
+                                        None
+                                    }
+                                })
+                            } else {
+                                // Check zip header size BEFORE decompressing so large illustrations stay deferred.
+                                let declared_size = self
+                                    .zip
+                                    .by_name(&target)
+                                    .map(|entry| entry.size())
+                                    .unwrap_or(u64::MAX);
+                                let declared_est = (declared_size as usize).saturating_mul(4) / 3 + 64;
+                                let uri = if declared_size <= INLINE_IMAGE_CAP as u64
+                                    && declared_est <= *self.inline_image_budget
+                                {
+                                    let data = read_part(self.zip, &target)?;
+                                    let est_len = data.len().saturating_mul(4) / 3 + 64;
+                                    if data.len() <= INLINE_IMAGE_CAP && est_len <= *self.inline_image_budget {
+                                        *self.inline_image_budget -= est_len;
+                                        let mut encoded = String::with_capacity(est_len);
+                                        encoded.push_str("data:");
+                                        encoded.push_str(mime);
+                                        encoded.push_str(";base64,");
+                                        base64::engine::general_purpose::STANDARD.encode_string(data, &mut encoded);
+                                        Some(encoded)
+                                    } else {
+                                        None
+                                    }
+                                } else {
+                                    None
+                                };
+                                self.inline_image_cache.insert(target.clone(), uri.clone());
+                                uri
+                            };
+                            if let Some(data_uri) = cached {
+                                html.push_str(" src=\"");
+                                html.push_str(&data_uri);
+                                html.push('"');
+                            } else {
+                                html.push_str(" data-aexus-epub-asset=\"");
+                                html.push_str(&escape(&target));
+                                html.push('"');
+                            }
                         }
                     }
                 }

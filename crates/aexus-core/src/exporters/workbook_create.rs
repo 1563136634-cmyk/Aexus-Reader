@@ -11,11 +11,11 @@ use std::{
 
 fn publish(path: &Path, bytes: &[u8]) -> Result<String> {
     let name = path.file_name().context("missing document file name")?;
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."))
-        .canonicalize()?;
+    let parent = crate::portable_path::canonicalize_portable(
+        path.parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new(".")),
+    )?;
     let destination = parent.join(name);
     match fs::symlink_metadata(&destination) {
         Ok(_) => anyhow::bail!("destination already exists: {}", path.display()),
@@ -27,7 +27,7 @@ fn publish(path: &Path, bytes: &[u8]) -> Result<String> {
     staged.as_file().sync_all()?;
     // Unlike rename/ordinary persist, this fails even if a file or dangling symlink
     // appeared since the preflight. Only complete bytes can become visible.
-    staged.persist_noclobber(destination)?;
+    crate::portable_path::persist_noclobber_portable(staged, &destination)?;
     Ok(hex::encode(Sha256::digest(bytes)))
 }
 

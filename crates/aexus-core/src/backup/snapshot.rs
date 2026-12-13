@@ -94,7 +94,7 @@ fn consistent_copy(source: &Path, target: &Path) -> Result<()> {
 }
 
 pub fn clone_library_for_snapshot(source: &Path, target_dir: &Path) -> Result<PathBuf> {
-    let source = source.canonicalize()?;
+    let source = crate::portable_path::canonicalize_portable(source)?;
     ensure!(source.is_file(), "source is not a regular database file");
     let root = source.parent().context("missing library root")?;
     let destination = package::destination(target_dir)?;

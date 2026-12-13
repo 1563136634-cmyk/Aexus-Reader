@@ -13,16 +13,35 @@ const sections: Record<string, LibrarySection> = {
 };
 
 let choosingWorkbook = false;
+function guardGlobalNavigation(state: ReturnType<typeof useAexusStore.getState>, allowBackup = false): boolean {
+  const t = textFor(state.settings.language ?? state.settings["ui.language"]);
+  if (state.backupNeedsReload && !allowBackup) {
+    state.showToast(t("恢复备份后请先重新载入资料库，再切换到其他页面。", "Reload the library after backup restoration before navigating away."));
+    return false;
+  }
+  if (state.route.kind === "library" && state.route.section === "backup" && state.backupScheduleUnsaved && !allowBackup) {
+    state.showToast(t("请先保存或放弃当前本机备份计划的修改。", "Save or discard your backup schedule changes first."));
+    return false;
+  }
+  if (state.route.kind === "review" && state.reviewUnsaved) {
+    state.showToast(t("请先保存或关闭当前复习表单编辑", "Save or close the current review form first"));
+    return false;
+  }
+  return true;
+}
+
 export async function openWorkbook() {
   if (choosingWorkbook) return;
-  choosingWorkbook = true;
   const state = useAexusStore.getState();
+  if (!guardGlobalNavigation(state)) return;
+  choosingWorkbook = true;
   const t = textFor(state.settings.language ?? state.settings["ui.language"]);
   try {
     const path = await open({ multiple: false, directory: false,
       title: t("打开独立脑图", "Open mind map"), filters: [{ name: "XMind", extensions: ["xmind"] }] });
     const current = useAexusStore.getState();
     if (typeof path === "string" && current.route === state.route && current.dbPath === state.dbPath &&
+        guardGlobalNavigation(current) &&
         await prepareNotebookDeparture() && useAexusStore.getState().route === state.route) {
       current.setRoute({kind: "workbook", path});
     }
@@ -38,14 +57,21 @@ export async function desktopCommand(id: string) {
   if (!state.ready || !nativeMenuCommandAllowed(id)) return;
   if (id === "review.sync_current" && !targetStudyID(state)) return;
   if ((id === "edit.undo" || id === "edit.redo") && (hasInputFocus() || !editHistoryTitles()[id === "edit.undo" ? "undoTitle" : "redoTitle"])) return;
+  const leavesWorkspace = id in sections || id === "review.start_all" || id === "file.open_mindmap" || id.startsWith("file.");
+  if (leavesWorkspace && !guardGlobalNavigation(state, id === "nav.backup")) return;
   if (id === "file.open_mindmap") { void openWorkbook(); return; }
-  if ((state.route.kind === "study" || state.route.kind === "document") &&
-      (id in sections || id === "review.start_all" || id.startsWith("file."))) {
+  if ((state.route.kind === "study" || state.route.kind === "document") && leavesWorkspace) {
     if (!await prepareNotebookDeparture() || useAexusStore.getState().route !== state.route) return;
   }
   if (id in sections) {
-    state.setActiveFolderId(null);
-    state.setRoute({kind: "library", section: sections[id]});
+    if (!guardGlobalNavigation(useAexusStore.getState(), id === "nav.backup")) return;
+    const target = {kind: "library" as const, section: sections[id]};
+    if (useAexusStore.getState().route.kind === "workbook") {
+      navigateThen(target, () => useAexusStore.getState().setActiveFolderId(null));
+    } else {
+      state.setActiveFolderId(null);
+      state.setRoute(target);
+    }
     return;
   }
   if (id === "search.omni" || id === "search.advanced") { state.setShowOmniSearch(id === "search.advanced" || !state.showOmniSearch); return; }
@@ -67,11 +93,12 @@ export async function desktopCommand(id: string) {
     return;
   }
   if (id === "review.algorithm.fsrs" || id === "review.algorithm.sm2") {
-    void state.setSetting("review.algorithm", id.endsWith(".sm2") ? "sm2" : "fsrs").catch(error => state.showToast(String(error)));
+    void state.setSetting("review.algorithm", id.endsWith(".sm2") ? "sm2" : "fsrs");
     return;
   }
+  const inUtilityLibrary = state.route.kind === "library" && (state.route.section === "backup" || state.route.section === "versions" || state.route.section === "trash");
   if (id === "file.new_folder" && state.route.kind !== "library") return;
-  if (id.startsWith("file.") && state.route.kind !== "library") {
+  if (id.startsWith("file.") && (state.route.kind !== "library" || inUtilityLibrary)) {
     const section = id === "file.new_study" || id === "file.import_pkg" ? "studySets" : "documents";
     navigateThen({kind: "library", section}, () =>
       window.dispatchEvent(new CustomEvent("aexus-menu-action", {detail: id})));

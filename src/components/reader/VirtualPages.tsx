@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, CircleMinus, Files } from "lucide-react";
 import { api } from "../../api/tauri";
 import { useText } from "../../store/i18n";
 import { useAexusStore } from "../../store/useAexusStore";
+import { hasPrimaryModifier } from "../common/ShortcutCatalog";
 import type { AexusDocument } from "../../types/aexus";
 import {
   currentPDF, droppedPages, dropOccurrences, existingOccurrences, orderedOccurrences, pdfPageDragType,
@@ -260,7 +261,10 @@ export function VirtualPages(props:Props) {
       if(e.key==="Enter"&&!e.shiftKey&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!(e.target as Element).closest("form,button")){
         e.preventDefault();if(!saving&&canSave)void save();return;
       }
-      if((e.metaKey||e.ctrlKey)&&e.altKey&&!frozen){
+      if(hasPrimaryModifier(e,useAexusStore.getState().platform)&&!e.altKey&&["z","y","g"].includes(e.key.toLowerCase())){
+        e.stopPropagation();
+      }
+      if(hasPrimaryModifier(e,useAexusStore.getState().platform)&&e.altKey&&!frozen){
         if(e.key==="ArrowUp"||e.key==="ArrowDown"){e.preventDefault();setRows(old=>stepOccurrences(old,selected,e.key==="ArrowUp"?-1:1));}
         if(e.key.toLowerCase()==="r"&&recoverable.length){e.preventDefault();void save(true);}
       }}}>
@@ -282,7 +286,7 @@ export function VirtualPages(props:Props) {
         return <li key={p.id} className={selected.has(p.id)?"is-selected":""} data-occurrence={p.id} draggable={!frozen}
         onDragStart={e=>{drag.current=group(p.id);e.dataTransfer.setData("application/x-aexus-occurrences",JSON.stringify(rows.filter(row=>drag.current?.has(row.id)).map(row=>row.id)));e.dataTransfer.effectAllowed="move";}}
         onDragEnd={()=>{drag.current=null;}} onDragOver={e=>{if(drag.current&&!frozen)e.preventDefault();}} onDrop={e=>{if(!drag.current||frozen)return;e.preventDefault();const ids=drag.current;drag.current=null;setRows(old=>dropOccurrences(old,ids,p.id));}}>
-        <button type="button" aria-pressed={selected.has(p.id)} disabled={frozen} data-control-id={"virtualPDF.page."+(i+1)} onClick={e=>choose(p.id,e.metaKey||e.ctrlKey,e.shiftKey)}>
+        <button type="button" aria-pressed={selected.has(p.id)} disabled={frozen} data-control-id={"virtualPDF.page."+(i+1)} onClick={e=>choose(p.id,hasPrimaryModifier(e,useAexusStore.getState().platform),e.shiftKey)}>
           <small>{i+1}</small><span>{pdfIndex.get(physical?.documentID??p.sourceId)?.title??t("来源不可用","Source unavailable")}</span>
           {available.has(p.id)?<em>{t("可补入来源","Source notes available")}</em>:p.policy!=="pages"&&
             <small>{p.policy==="selection"?t("选区原页","Selected area"):t("原页内容","Page contents")}</small>}

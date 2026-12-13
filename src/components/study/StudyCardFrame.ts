@@ -15,7 +15,7 @@ export function useStudyCardFrame(host:RefObject<HTMLElement|null>){
   const drag=useRef<{x:number;y:number;box:Box;kind:"move"|"resize"}|null>(null);
   useLayoutEffect(()=>{
     const el=host.current?.closest(".study-shell")?.querySelector(".study-stage");if(!el)return;
-    function measure(){const b=el!.getBoundingClientRect();if(b.width&&b.height)setStage({x:b.x,y:b.y,width:b.width,height:b.height});}
+    function measure(){const b=el!.getBoundingClientRect();if(b.width&&b.height)setStage(prev=>prev&&prev.x===b.x&&prev.y===b.y&&prev.width===b.width&&prev.height===b.height?prev:{x:b.x,y:b.y,width:b.width,height:b.height});}
     measure();const ob=new ResizeObserver(measure);ob.observe(el);window.addEventListener("resize",measure);window.addEventListener("scroll",measure,true);
     return()=>{ob.disconnect();window.removeEventListener("resize",measure);window.removeEventListener("scroll",measure,true);};
   },[host]);

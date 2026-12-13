@@ -7,19 +7,21 @@
 .ar-note-paper-space[role=button]{cursor:pointer}
 .ar-note-paper-space:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .ar-note-paper{box-sizing:border-box;position:absolute;top:0;left:0;transform-origin:top left;
-  background:#F9FAF8;color:#242E33;box-shadow:inset 2px 0 0 #246B66;font:13px/1.4 system-ui,sans-serif;text-align:start;
+  background:var(--reader-paper-bg);color:var(--reader-paper-ink);box-shadow:inset 2px 0 0 var(--accent);font:13px/1.4 var(--font-sans);text-align:start;
   padding:7px 14px 9px;overflow:hidden;isolation:isolate}
-.ar-note-paper>small{display:block;color:#246B66;font-weight:650;font-size:10px;height:18px;letter-spacing:0}
+.ar-note-paper>small{display:block;color:var(--accent);font-weight:650;font-size:10px;height:18px;letter-spacing:0}
 .ar-note-blocks{display:grid;gap:7px;min-width:0}
 .ar-note-blocks>p,.ar-note-blocks p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .ar-note-paper .ar-reader-article{min-height:0;max-width:none;margin:0;padding:0;color:inherit}
-.ar-note-editor .ar-note-blocks textarea{min-height:22px;box-sizing:border-box;padding:2px 3px;resize:vertical;background:transparent;color:#242E33;font:inherit;line-height:1.4}
+.ar-note-paper .ar-reader-article pre,.ar-note-paper .ar-reader-article code{background:var(--subtle-surface);color:var(--primary-text)}
+.ar-note-editor .ar-note-blocks textarea{min-height:22px;box-sizing:border-box;padding:2px 3px;resize:vertical;background:transparent;color:var(--reader-paper-ink);font:inherit;line-height:1.4}
 .ar-note-paper-ink{position:absolute;z-index:1;inset:0;height:100%;width:100%;touch-action:none;user-select:none}
 .ar-note-blocks .ar-note-asset{max-height:270px;max-width:100%;width:auto}
 .ar-note-tools,.ar-note-paper-size{display:flex;align-items:center;gap:3px;flex-wrap:wrap;margin-block:5px}
 .ar-note-tools input,.ar-note-paper-size input{width:4.2em;min-width:0}
 .ar-note-tools select{max-width:100%;min-width:0}
-.ar-reader .ar-note-tools button[aria-pressed=true]{background:var(--selection-fill);color:var(--accent)}
+.ar-reader .ar-note-tools button[aria-pressed=true]{background:var(--selection-fill);color:var(--primary-text);font-weight:600;box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--accent) 42%,transparent)}
+.ar-reader .ar-note-tools button[aria-pressed=true] svg{color:var(--accent)}
 .ar-note-paper-size{justify-content:space-between;font-size:11px}
 .ar-note-paper[data-collapsed=true]{height:26px;min-height:26px;padding-bottom:0}
 .ar-reader-body>.ar-note-editor:has(.ar-note-paper-unit){position:absolute;z-index:6;inset-block:0;inset-inline-end:0;width:min(100%,clamp(250px,72%,680px));box-shadow:-3px 0 12px #0002}

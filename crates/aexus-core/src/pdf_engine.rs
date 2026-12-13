@@ -383,8 +383,20 @@ pub fn render_pdf_page_bytes_with_priority(
 ) -> Result<Arc<PdfPngTile>> {
     let style = render_cache::Style::new(dark_mode, paper_rgb, preserve_image_colors);
     render_requests::share(path, page_index, scale, style, background, |foreground, geometry| {
-        let path = path.to_owned();
-        worker::with_priority(foreground, move |pdfium| render_page(pdfium, &path, page_index, scale, style, geometry, &PdfExportWork::default()))
+        let path_owned = path.to_owned();
+        let geometry_for_worker = geometry.clone();
+        let outcome = worker::with_priority(foreground, move |pdfium| {
+            rasterize_page(
+                pdfium,
+                &path_owned,
+                page_index,
+                scale,
+                style,
+                geometry_for_worker,
+                &PdfExportWork::default(),
+            )
+        })?;
+        encode_rendered_page(path, page_index, style, &geometry, &PdfExportWork::default(), outcome)
     })
 }
 
@@ -393,11 +405,14 @@ pub(crate) fn render_pdf_page_png_for_export(
     path: &Path, page_index: i32, scale: f32, work: &PdfExportWork,
 ) -> Result<Arc<PdfPngTile>> {
     anyhow::ensure!(scale.is_finite(), "invalid PDF render geometry");
-    let path = path.to_owned();
+    let path_owned = path.to_owned();
     let style = render_cache::Style::new(false, None, true);
-    work.with_pdfium(move |pdfium, work| {
-        render_page(pdfium, &path, page_index, scale, style, render_requests::Geometry::unshared(), work)
-    })
+    let geometry = render_requests::Geometry::unshared();
+    let geometry_for_worker = geometry.clone();
+    let outcome = work.with_pdfium(move |pdfium, work| {
+        rasterize_page(pdfium, &path_owned, page_index, scale, style, geometry_for_worker, work)
+    })?;
+    encode_rendered_page(path, page_index, style, &geometry, work, outcome)
 }
 
 fn raster_dimensions(target: i32, width: f64, height: f64) -> (i32, i32) {
@@ -440,16 +455,32 @@ fn target_width(scale: f32, width: f64, height: f64) -> Option<i32> {
     (high > 0 && w > 0 && h > 0).then_some(high)
 }
 
-fn render_page(
+struct RawRenderedPage {
+    rgba: image::RgbaImage,
+    width_px: u32,
+    height_px: u32,
+    w_pt: f64,
+    h_pt: f64,
+    display_to_page: [f64; 6],
+    source: Option<SourceStamp>,
+    target_w: i32,
+}
+
+enum RasterOutcome {
+    Cached(Arc<PdfPngTile>),
+    Raw(Box<RawRenderedPage>),
+}
+
+fn rasterize_page(
     pdfium: &Pdfium, path: &Path, page_index: i32, scale: f32, style: render_cache::Style, geometry: render_requests::Geometry,
     work: &PdfExportWork,
-) -> Result<Arc<PdfPngTile>> {
+) -> Result<RasterOutcome> {
     let source = render_cache::SourceStamp::read(path);
     geometry.check_source(source.as_ref())?;
     if let Some(tile) = source.as_ref().and_then(|source| render_cache::get(source, page_index, scale, style, geometry.is_foreground())) {
         work.charge_raster(tile.width_px, tile.height_px)?;
         geometry.publish(tile.page_width_pt, tile.page_height_pt);
-        return Ok(tile);
+        return Ok(RasterOutcome::Cached(tile));
     }
     let doc = pdfium
         .load_pdf_from_file(path, None)
@@ -477,18 +508,58 @@ fn render_page(
         .render_with_config(&render_config)
         .map_err(|e| anyhow!("pdfium render error: {e}"))?;
     work.check()?;
-    let mut rgba = bitmap.as_image().into_rgba8();
+    let rgba = bitmap.as_image().into_rgba8();
     drop(bitmap);
     let (width_px, height_px) = rgba.dimensions();
     // Ask the same PDFium page and render config that produced the pixels.
     let display_to_page = display_transform(&page, &render_config, width_px.try_into()?, height_px.try_into()?)?;
+    Ok(RasterOutcome::Raw(Box::new(RawRenderedPage {
+        rgba,
+        width_px,
+        height_px,
+        w_pt,
+        h_pt,
+        display_to_page,
+        source,
+        target_w,
+    })))
+}
+
+/// Runs paper theme transformation and fast PNG compression off the sole PDFium worker thread.
+fn encode_rendered_page(
+    path: &Path,
+    page_index: i32,
+    style: render_cache::Style,
+    geometry: &render_requests::Geometry,
+    work: &PdfExportWork,
+    outcome: RasterOutcome,
+) -> Result<Arc<PdfPngTile>> {
+    let raw = match outcome {
+        RasterOutcome::Cached(tile) => return Ok(tile),
+        RasterOutcome::Raw(raw) => raw,
+    };
+    let RawRenderedPage {
+        mut rgba,
+        width_px,
+        height_px,
+        w_pt,
+        h_pt,
+        display_to_page,
+        source,
+        target_w,
+    } = *raw;
 
     if style.dark || style.paper != [255; 3] {
         apply_paper_theme(&mut rgba, style.paper, style.dark, style.preserve);
     }
+    work.check()?;
 
     let mut png_bytes = Vec::new();
-    let encoder = image::codecs::png::PngEncoder::new(Cursor::new(&mut png_bytes));
+    let encoder = image::codecs::png::PngEncoder::new_with_quality(
+        Cursor::new(&mut png_bytes),
+        image::codecs::png::CompressionType::Fast,
+        image::codecs::png::FilterType::Sub,
+    );
     encoder.write_image(&rgba, width_px, height_px, image::ExtendedColorType::Rgba8)?;
     drop(rgba);
     let tile = Arc::new(PdfPngTile {
@@ -512,6 +583,7 @@ fn render_page(
 /// Apply the native paper/ink endpoints in linear sRGB. For dark themes rotate
 /// the chroma of the inverted image by π when the preserve-colors preference is on.
 pub fn apply_paper_theme(image: &mut image::RgbaImage, paper: [u8; 3], dark: bool, preserve: bool) {
+    use std::sync::{Mutex, OnceLock};
     fn linear(v: u8) -> f64 {
         let x = f64::from(v) / 255.0;
         if x <= 0.04045 {
@@ -528,22 +600,40 @@ pub fn apply_paper_theme(image: &mut image::RgbaImage, paper: [u8; 3], dark: boo
         };
         (255.0 * v.clamp(0.0, 1.0)).round() as u8
     }
-    let ink = if !dark {
-        [0, 0, 0]
-    } else if paper == [76, 75, 78] {
-        [223, 223, 226]
-    } else {
-        [220, 220, 224]
-    };
-    let domain: [f64; 256] = std::array::from_fn(|i| linear(i as u8));
-    let lut: [[u8; 4097]; 3] = std::array::from_fn(|k| {
-        let (lo, hi) = if dark {
-            (linear(paper[k]), linear(ink[k]))
+    static DOMAIN: OnceLock<[f64; 256]> = OnceLock::new();
+    let domain = DOMAIN.get_or_init(|| std::array::from_fn(|i| linear(i as u8)));
+
+    type LutTable = [[u8; 4097]; 3];
+    type LutCacheEntry = ([u8; 3], bool, Arc<LutTable>);
+    static LUTS: OnceLock<Mutex<Vec<LutCacheEntry>>> = OnceLock::new();
+    let lut_cache = LUTS.get_or_init(|| Mutex::new(Vec::with_capacity(8)));
+    let lut = {
+        let mut guard = lut_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, _, existing)) = guard.iter().find(|(p, d, _)| *p == paper && *d == dark) {
+            Arc::clone(existing)
         } else {
-            (linear(ink[k]), linear(paper[k]))
-        };
-        std::array::from_fn(|i| encoded(lo + (hi - lo) * i as f64 / 4096.0))
-    });
+            let ink = if !dark {
+                [0, 0, 0]
+            } else if paper == [76, 75, 78] {
+                [223, 223, 226]
+            } else {
+                [220, 220, 224]
+            };
+            let built: Arc<LutTable> = Arc::new(std::array::from_fn(|k| {
+                let (lo, hi) = if dark {
+                    (linear(paper[k]), linear(ink[k]))
+                } else {
+                    (linear(ink[k]), linear(paper[k]))
+                };
+                std::array::from_fn(|i| encoded(lo + (hi - lo) * i as f64 / 4096.0))
+            }));
+            if guard.len() >= 16 {
+                guard.remove(0);
+            }
+            guard.push((paper, dark, Arc::clone(&built)));
+            built
+        }
+    };
     for pixel in image.pixels_mut() {
         let c = [
             domain[pixel[0] as usize],
@@ -740,6 +830,48 @@ fn extract_page_text_boxes_with_work(
         work.check()?;
         text_boxes::page_text_boxes(page, &text, glyphs)
     })
+}
+
+/// Opens the PDF in small background-priority chunks and extracts newline-joined span text
+/// so active foreground page renders can preempt Find indexing immediately.
+pub fn extract_pdf_pages_text_batch(path: &Path, page_indices: &[i32]) -> Result<Vec<(i32, String)>> {
+    if page_indices.is_empty() {
+        return Ok(Vec::new());
+    }
+    const CHUNK_SIZE: usize = 8;
+    let mut results = Vec::with_capacity(page_indices.len());
+    for chunk in page_indices.chunks(CHUNK_SIZE) {
+        let path_owned = path.to_owned();
+        let indices = chunk.to_vec();
+        let foreground = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut partial = worker::with_priority(foreground, move |engine| {
+            let doc = engine
+                .load_pdf_from_file(&path_owned, None)
+                .map_err(|e| anyhow!("open PDF {}: {e}", path_owned.display()))?;
+            let count = doc.pages().len();
+            let mut batch = Vec::with_capacity(indices.len());
+            for page_index in indices {
+                let idx = checked_page_index(page_index, count)?;
+                let page = doc
+                    .pages()
+                    .get(idx)
+                    .map_err(|e| anyhow!("read PDF page {page_index}: {e}"))?;
+                let text = page.text().map_err(|e| anyhow!("extract PDF text: {e}"))?;
+                let spans = text_boxes::page_text_boxes(&page, &text, false)?;
+                let mut joined = String::new();
+                for (i, span) in spans.into_iter().enumerate() {
+                    if i > 0 {
+                        joined.push('\n');
+                    }
+                    joined.push_str(&span.text);
+                }
+                batch.push((page_index, joined));
+            }
+            Ok(batch)
+        })?;
+        results.append(&mut partial);
+    }
+    Ok(results)
 }
 
 /// Renders page 0 as a thumbnail PNG to disk for crisp library cover previews.

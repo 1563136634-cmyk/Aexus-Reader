@@ -2,7 +2,8 @@ use super::*;
 use super::node_projection::{NodeProjection, WriteMode};
 
 mod fts;
-pub(super) use fts::{clear_excerpt, index_card};
+pub(crate) use fts::clear_excerpt;
+pub(super) use fts::{clear_card, index_card};
 
 /// Metadata updates can originate from an older window. Only the reorganization
 /// transaction may publish a new physical PDF or change an existing occurrence order.

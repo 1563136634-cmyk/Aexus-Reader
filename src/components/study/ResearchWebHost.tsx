@@ -151,13 +151,33 @@ export function ResearchWebHost({address,visible,controller,studyID}: {studyID:s
     const schedule=() => {if (!frame) frame=requestAnimationFrame(() => {frame=0;void apply();});};
     host.reconcile=schedule;
     void apply();
+    if (!visible) {
+      return () => {cancelled=true;if(host.reconcile===schedule)host.reconcile=undefined;cancelAnimationFrame(frame);};
+    }
     const resize=new ResizeObserver(schedule); resize.observe(el);
-    const dom=new MutationObserver(schedule);
+    const overlaySelector = 'dialog,[role="dialog"],[role="menu"],.ar-reader-pop,.study-popup,.mm-zen,.mm-menu,.mm-pop,.ax-action-menu';
+    const hasOverlayNode = (nodes: NodeList) => Array.from(nodes).some(
+      node => node instanceof Element && (node.matches(overlaySelector) || Boolean(node.querySelector(overlaySelector)))
+    );
+    const dom=new MutationObserver(records=>{
+      const irrelevant=records.every(record=>{
+        const target=record.target instanceof Element?record.target:record.target.parentElement;
+        if (!target) return true;
+        if (target.closest(".lc-pane,.ar-reader-scroll,.ar-nav-list,.mm-outline,.mm-timeline,.research-native-bar,.research-native-title")) return true;
+        if (record.type === "attributes" && target.matches(".mm-workspace")) return false;
+        if (record.type === "childList" && (hasOverlayNode(record.addedNodes) || hasOverlayNode(record.removedNodes))) return false;
+        return !target.matches(overlaySelector) && !target.closest(overlaySelector) && Boolean(target.closest(".study-map,.study-doc"));
+      });
+      if(!irrelevant)schedule();
+    });
     dom.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:["open","hidden","style","class","aria-modal"]});
+    const onScroll = (event: Event) => {
+      if (event.target === document || (event.target instanceof Node && event.target.contains(el))) schedule();
+    };
     window.addEventListener("resize",schedule);
-    document.addEventListener("scroll",schedule,true);
+    document.addEventListener("scroll",onScroll,true);
     document.addEventListener("visibilitychange",schedule);
-    return () => {cancelled=true;if(host.reconcile===schedule)host.reconcile=undefined;cancelAnimationFrame(frame);resize.disconnect();dom.disconnect();window.removeEventListener("resize",schedule);document.removeEventListener("scroll",schedule,true);document.removeEventListener("visibilitychange",schedule);};
+    return () => {cancelled=true;if(host.reconcile===schedule)host.reconcile=undefined;cancelAnimationFrame(frame);resize.disconnect();dom.disconnect();window.removeEventListener("resize",schedule);document.removeEventListener("scroll",onScroll,true);document.removeEventListener("visibilitychange",schedule);};
   }, [visible,address,retry,deliver]);
 
   useEffect(() => {

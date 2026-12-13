@@ -1,4 +1,6 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { ReaderPageFinderPanels } from "./ReaderPageFinderPanels";
 import { ReaderTocEditor } from "./ReaderTocEditor";
 import { ChevronRight, Maximize2, Trash2 } from "lucide-react";
@@ -15,9 +17,9 @@ import { splitClozes } from "../common/clozeText";
 import { cardBodyMarkup, CardImage } from "../study/StudyCardSources";
 import { ReaderThumbnailSlot } from "./ReaderThumbnailImage";
 
-export function ReaderNavigator({doc,toc,tocBusy,tocScope,tocEditing,tocChapters,tocImport,foldControls,page,tab,setTab,excerpts,ink,inkLayers,notes,go,pick,removeExcerpt,openCard,toggleBookmark,locateInk,reorganize,layers,editNote,removeFold,addFold,onExpandOrganizer,standalone=false}:
+export function ReaderNavigator({doc,toc,tocBusy,tocScope,tocEditing,tocChapters,tocImport,foldControls,page,tab,setTab,excerpts,ink,inkLayers,notes,go,pick,removeExcerpt,openCard,toggleBookmark,locateInk,reorganize,layers,editNote,removeFold,addFold,onExpandOrganizer,onDirtyChange,onDirtyBookmarkPage,standalone=false}:
 {doc:AexusDocument;tab:number;setTab:(n:number)=>void;toc:ReaderTocState;tocBusy:boolean;tocScope:string;tocEditing:ReaderTocEditing;tocChapters:ReaderTocChapterActions;tocImport?:ReaderTocImport;foldControls?:ReactNode;page:number;excerpts:Excerpt[];ink:PageAnnotation[];inkLayers?:ReaderInkLayerState|null;notes:PdfExtendedNote[];
- go:(page:number)=>void;pick:(ex:Excerpt)=>void;removeExcerpt:(ex:Excerpt)=>void;openCard:(ex:Excerpt)=>void;toggleBookmark:(page?:number)=>void;locateInk:(annotation:PageAnnotation)=>void;reorganize:(page:number)=>void;layers:ReactNode;standalone?:boolean;onExpandOrganizer?:()=>void;
+ go:(page:number)=>void;pick:(ex:Excerpt)=>void;removeExcerpt:(ex:Excerpt)=>void;openCard:(ex:Excerpt)=>void;toggleBookmark:(page?:number)=>void;locateInk:(annotation:PageAnnotation)=>void;reorganize:(page:number)=>void;layers:ReactNode;standalone?:boolean;onExpandOrganizer?:()=>void;onDirtyChange?:(dirty:boolean)=>void;onDirtyBookmarkPage?:(page:number|null)=>void;
  editNote:(n:PdfExtendedNote)=>void;removeFold:(id:string)=>void;addFold:()=>void}){
   const t=useText(),identity=useId(),[query,setQuery]=useState(""),[colorFilter,setColorFilter]=useState<number|null>(null);
   const tabs:{id:number;title:string;icon:ReaderGlyphKind}[]=[
@@ -27,7 +29,19 @@ export function ReaderNavigator({doc,toc,tocBusy,tocScope,tocEditing,tocChapters
   ];
   const panelID=identity+"-panel-"+tab,labelledBy=tabs.some(item=>item.id===tab)?identity+"-tab-"+tab:undefined;
   const [onlyCloze,setOnlyCloze]=useState(false),recall=useAexusStore(s=>s.settings["excerpt.recall-mask"]==="true");
-  const chooseTab=(id:number)=>{setTab(id);setQuery("");setColorFilter(null);setOnlyCloze(false);};
+  const dirtyRef=useRef(false);
+  const handleDirty=useCallback((dirty:boolean)=>{dirtyRef.current=dirty;onDirtyChange?.(dirty);},[onDirtyChange]);
+  const chooseTab=(id:number, onSwitched?:()=>void)=>{
+    if(id===tab){onSwitched?.();return;}
+    if(dirtyRef.current){
+      const msg=t("当前面板有未保存的目录或书签备注草稿，切换标签将会放弃修改。确定继续？","You have an unsaved TOC or bookmark note draft. Switching tabs will discard it. Continue?");
+      const finish=(ok:boolean)=>{if(ok){dirtyRef.current=false;onDirtyChange?.(false);setTab(id);setQuery("");setColorFilter(null);setOnlyCloze(false);onSwitched?.();}};
+      if(isTauri()) void confirmDialog(msg,{title:t("放弃未保存的编辑","Discard unsaved edits"),kind:"warning",okLabel:t("放弃","Discard"),cancelLabel:t("取消","Cancel")}).then(finish);
+      else finish(window.confirm(msg));
+      return;
+    }
+    setTab(id);setQuery("");setColorFilter(null);setOnlyCloze(false);onSwitched?.();
+  };
   const needle=query.trim().toLocaleLowerCase();
   const match=(value:string)=>value.toLocaleLowerCase().includes(needle);
   const filteredExcerpts=useMemo(()=>tab!==2?[]:excerpts.flatMap(excerpt=>{
@@ -49,7 +63,8 @@ export function ReaderNavigator({doc,toc,tocBusy,tocScope,tocEditing,tocChapters
       const focused=(event.target as Element).closest<HTMLElement>("[data-reader-nav-tab]");
       const index=tabs.findIndex(item=>item.id===Number(focused?.dataset.readerNavTab??tab));
       event.preventDefault();const next=tabs[event.key==="Home"?0:event.key==="End"?tabs.length-1:(index+offset+tabs.length)%tabs.length];
-      chooseTab(next.id);event.currentTarget.querySelector<HTMLButtonElement>(`[data-reader-nav-tab="${next.id}"]`)?.focus();
+      const tablist = event.currentTarget;
+      chooseTab(next.id, () => tablist.querySelector<HTMLButtonElement>(`[data-reader-nav-tab="${next.id}"]`)?.focus());
     }}>{tabs.map(item=><button key={item.id} id={identity+"-tab-"+item.id} type="button" role="tab" aria-label={item.title} title={item.title} aria-selected={tab===item.id} aria-controls={tab===item.id?panelID:undefined} tabIndex={tab===item.id||tab===4&&item.id===0?0:-1}
       data-reader-nav-tab={item.id} onClick={()=>chooseTab(item.id)}><ReaderGlyph kind={item.icon} size={17}/></button>)}</div>
       {onExpandOrganizer && <button type="button" data-control-id="reader.drawer.organizePages"
@@ -60,8 +75,8 @@ export function ReaderNavigator({doc,toc,tocBusy,tocScope,tocEditing,tocChapters
       standalone={standalone} busy={tocBusy} error={tocEditing.error} go={go} showFolds={()=>chooseTab(4)} foldControls={foldControls}
       onInsert={tocEditing.insert} onReset={tocEditing.reset} onApply={tocEditing.apply}
       onReorganizeChapter={tocChapters.reorganize} onToggleChapterFold={tocChapters.toggleFold}
-      onImportChapter={tocImport?.chapter} onImportAll={tocImport?.all}/>
-      :[1,3,5].includes(tab)?<ReaderPageFinderPanels doc={doc} page={page} tab={tab} panelID={panelID} labelledBy={labelledBy} excerpts={excerpts} ink={ink} inkLayers={inkLayers} notes={notes} go={go} toggleBookmark={toggleBookmark} locateInk={locateInk} editNote={editNote} reorganize={reorganize} layers={layers}/>
+      onImportChapter={tocImport?.chapter} onImportAll={tocImport?.all} onDirtyChange={handleDirty}/>
+      :[1,3,5].includes(tab)?<ReaderPageFinderPanels doc={doc} page={page} tab={tab} panelID={panelID} labelledBy={labelledBy} excerpts={excerpts} ink={ink} inkLayers={inkLayers} notes={notes} go={go} toggleBookmark={toggleBookmark} locateInk={locateInk} editNote={editNote} reorganize={reorganize} layers={layers} onDirtyChange={handleDirty} onDirtyBookmarkPage={onDirtyBookmarkPage}/>
       :<>
         <div className="ar-nav-search"><label><ReaderGlyph kind="search" size={13}/><input type="search" aria-label={placeholder} placeholder={placeholder} value={query} onChange={event=>setQuery(event.target.value)}/></label>
           {tab===2&&<button type="button" aria-label={t("仅看含重点挖空的摘录","Only show cloze excerpts")} title={t("仅看含重点挖空 {{c1::…}} 的摘录","Only show cloze excerpts")} aria-pressed={onlyCloze} onClick={()=>setOnlyCloze(!onlyCloze)}><ReaderGlyph kind="cloze" size={14}/></button>}

@@ -116,6 +116,8 @@ impl Context {
             enabled && !(cfg!(target_os = "windows") && self.route == Route::Study && id == "search.omni")
         } else if id == "review.sync_current" {
             enabled && (!cfg!(target_os = "windows") || !self.editing)
+        } else if cfg!(target_os = "windows") && matches!(id, "review.undo_rating" | "edit.undo" | "edit.redo") {
+            enabled && !self.editing && !self.modal
         } else {
             !self.editing && !self.modal
         }

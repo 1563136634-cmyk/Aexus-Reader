@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useAexusStore } from "../../store/useAexusStore";
 import { ChevronLeft, ChevronRight, List, NotebookPen, X } from "lucide-react";
 import { entries } from "./workbookEditing";
 import type { Sheet, Topic } from "../../types/aexus";
@@ -48,7 +49,8 @@ export function PresentationView({sheet,initialId,initialNotes = false,onExit}:P
     const source = [topic.title,topic.notes,...topic.labels].join(" ").toLocaleLowerCase();
     return tokens.every(word=>source.includes(word));
   });
-  return <dialog ref={dialog} role="dialog" aria-modal="true" tabIndex={-1} className="mp-stage" data-palette={palette} aria-label={t("脑图演讲","Map presentation")}
+  const platform = useAexusStore(s => s.platform);
+  return <dialog ref={dialog} role="dialog" aria-modal="true" tabIndex={-1} className="mp-stage" data-platform={platform} data-palette={palette} aria-label={t("脑图演讲","Map presentation")}
     onCancel={e=>{e.preventDefault();dismiss();}}
     onKeyDown={e=>{
       if (e.nativeEvent.isComposing || e.keyCode === 229) return;

@@ -238,7 +238,7 @@ fn visit_indexed_pass(
             AND (d.id IS NOT NULL OR entity_kind IN ('mindMapNode','comment','flashcard'))
         ) {files}
         ORDER BY {order} entity_kind,entity_id,aexus_fts.rowid LIMIT {batch} OFFSET {offset}");
-    let mut statement = conn.prepare_cached(&sql)?;
+    let mut statement = conn.prepare(&sql)?;
     let mut highlight = None;
     let mut scanned = 0_i64;
     let mut batch_size = policy.first_batch_size;
@@ -350,7 +350,7 @@ pub(super) fn search(conn: &Connection, raw_query: &str, limit: usize) -> Result
         CASE WHEN json_valid(d.payload_json) THEN json_extract(d.payload_json,'$.tags') END,
         CASE WHEN json_valid(d.payload_json) THEN coalesce(json_extract(d.payload_json,'$.pageCount'),1) ELSE 1 END
         FROM documents d WHERE d.is_trashed=0 {files} ORDER BY d.updated_at DESC,d.id");
-    let mut stmt = conn.prepare_cached(&sql)?;
+    let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query(params_from_iter(values.iter()))?;
     while hits.len() < limit {
         let Some(row) = rows.next()? else {

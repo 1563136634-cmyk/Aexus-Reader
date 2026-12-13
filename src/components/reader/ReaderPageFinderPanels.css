@@ -1,12 +1,13 @@
 .ar-finder-panel{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;background:var(--card-bg)}
 .ar-finder-panel>header{flex:none;display:flex;align-items:center;border-bottom:.5px solid var(--divider);color:var(--secondary-text);font-size:11px;box-sizing:border-box}
 .ar-bookmark-header{height:36px;padding:0 10px;justify-content:space-between;gap:4px}
-.ar-reader .ar-bookmark-header>button{height:24px;padding:0 8px;gap:4px;font-size:11.5px;font-weight:500;color:var(--accent);background:var(--selection-fill);border-radius:4px;white-space:nowrap}
+.ar-reader .ar-bookmark-header>button{height:24px;padding:0 8px;gap:4px;font-size:11.5px;font-weight:600;color:var(--primary-text);background:var(--selection-fill);box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--accent) 42%,transparent);border-radius:4px;white-space:nowrap}
+.ar-reader .ar-bookmark-header>button svg{color:var(--accent)}
 .ar-reader .ar-bookmark-header>button[data-bookmarked=true]{background:var(--subtle-surface);color:var(--secondary-text)}
 .ar-thumbnail-header{padding:6px;gap:4px;min-height:34px}
 .ar-reader .ar-thumbnail-header>button{height:24px;padding:0 7px;font-size:11px;border-radius:5px;white-space:nowrap}
 .ar-reader .ar-thumbnail-header>button[aria-pressed]{flex:1;background:var(--subtle-surface)}
-.ar-reader .ar-thumbnail-header>button[aria-pressed=true]{background:var(--selection-fill);color:var(--accent)}
+.ar-reader .ar-thumbnail-header>button[aria-pressed=true]{background:var(--selection-fill);color:var(--primary-text);font-weight:600;box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--accent) 42%,transparent)}
 .ar-reader .ar-thumbnail-header>.ar-finder-organize{padding:0;width:24px;color:var(--accent);margin-left:auto}
 .ar-annotation-header{height:30px;padding:0 8px;gap:6px}
 .ar-reader .ar-annotation-header>button{margin-left:auto;width:22px;height:24px;padding:0}

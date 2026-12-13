@@ -10,7 +10,8 @@
 .mtg-gallery button:hover { background:var(--pressed-fill); }
 .mtg-gallery button:focus-visible,.mtg-gallery select:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .mtg-main nav button { display:flex; justify-content:space-between; width:100%; min-height:32px; text-align:start; padding:5px 10px; }
-.mtg-main nav button[aria-current=page],.mtg-gallery button[aria-pressed=true]:not(.mtg-card) { background:var(--selection-fill); color:var(--accent); }
+.mtg-main nav button[aria-current=page],.mtg-gallery button[aria-pressed=true]:not(.mtg-card) { background:var(--selection-fill); color:var(--primary-text); font-weight:600; box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--accent) 42%,transparent); }
+.mtg-main nav button[aria-current=page] svg,.mtg-gallery button[aria-pressed=true]:not(.mtg-card) svg { color:var(--accent); }
 .mtg-gallery small,.mtg-gallery dt { color:var(--secondary-text); font-size:11.5px; }
 .mtg-main nav hr { margin:11px 8px; border:0; border-top:1px solid var(--divider); }
 .mtg-main > main { flex:1; min-width:0; display:flex; flex-direction:column; }
@@ -51,7 +52,8 @@
 .mtg-gallery footer > div { display:grid; gap:2px; }
 .mtg-gallery footer > i { flex:1; }
 .mtg-gallery footer button { border:1px solid var(--divider); }
-.mtg-gallery footer .mtg-create { background:var(--accent); color:white; border-color:var(--accent); }
+.mtg-gallery footer .mtg-create { background:var(--primary-btn-bg); color:var(--primary-btn-fg); border-color:var(--primary-btn-bg); }
+.mtg-gallery footer .mtg-create:hover:not(:disabled) { background:var(--primary-btn-bg); filter:brightness(1.07); }
 .mtg-error { padding:6px 14px; color:var(--primary-text); background:var(--selection-fill); display:flex; justify-content:space-between; align-items:center; }
 .mtg-preview { position:absolute; inset:14px; z-index:2; display:flex; flex-direction:column; border:1px solid var(--divider); border-radius:10px; background:var(--card-elevated); box-shadow:var(--shadow-popover); overflow:hidden; }
 .mtg-preview header strong { flex:1; }

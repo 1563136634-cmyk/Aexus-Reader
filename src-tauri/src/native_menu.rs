@@ -1,5 +1,5 @@
 use crate::menu_context;
-use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
 #[cfg(not(target_os = "windows"))]
 use tauri::menu::PredefinedMenuItem;
 #[cfg(target_os = "windows")]
@@ -100,11 +100,11 @@ pub(crate) fn install_native_menu<R: tauri::Runtime>(
         .build()?;
 
     let view_submenu = SubmenuBuilder::new(app, label("显示", "View"))
-        .text("nav.documents", label("文档", "Documents"))
-        .text("nav.study_sets", label("学习集", "Study Sets"))
-        .text("nav.review", label("复习卡片组", "Review Decks"))
-        .text("nav.versions", label("本地版本库", "Version History"))
-        .text("nav.backup", label("备份与恢复", "Backup and Restore"))
+        .text("nav.documents", dom_shortcut_caption(label("文档", "Documents"), "Ctrl+1"))
+        .text("nav.study_sets", dom_shortcut_caption(label("学习集", "Study Sets"), "Ctrl+2"))
+        .text("nav.review", dom_shortcut_caption(label("复习卡片组", "Review Decks"), "Ctrl+3"))
+        .text("nav.versions", dom_shortcut_caption(label("本地版本库", "Version History"), "Ctrl+4"))
+        .text("nav.backup", dom_shortcut_caption(label("备份与恢复", "Backup and Restore"), "Ctrl+5"))
         .separator()
         .item(&theme_picker_submenu)
         .text("theme.cycle", label("切换界面模板", "Cycle Appearance"))
@@ -147,12 +147,12 @@ pub(crate) fn install_native_menu<R: tauri::Runtime>(
     let minimize = MenuItemBuilder::with_id("window.minimize", label("最小化窗口", "Minimize Window"));
     #[cfg(target_os = "macos")]
     let minimize = minimize.accelerator("Ctrl+Super+M");
-    let window_submenu = SubmenuBuilder::new(app, label("窗口", "Window"))
+    let window_submenu = SubmenuBuilder::with_id(app, WINDOW_SUBMENU_ID, label("窗口", "Window"))
         .item(&minimize.build(app)?)
         .maximize_with_text(label("缩放窗口", "Zoom"))
         .build()?;
 
-    let help_submenu = SubmenuBuilder::new(app, label("帮助", "Help"))
+    let help_submenu = SubmenuBuilder::with_id(app, HELP_SUBMENU_ID, label("帮助", "Help"))
         .text("help.shortcuts", dom_shortcut_caption(label("快捷键指南", "Keyboard Shortcuts"), "Ctrl+/"))
         .build()?;
 

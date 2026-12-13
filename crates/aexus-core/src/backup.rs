@@ -78,7 +78,9 @@ fn normalized_backup_path(path: &Path) -> PathBuf {
     {
         path.to_owned()
     } else {
-        path.with_extension("aexusbackup")
+        let mut os = path.as_os_str().to_owned();
+        os.push(".aexusbackup");
+        PathBuf::from(os)
     }
 }
 
@@ -90,7 +92,7 @@ pub fn export_library_backup(
     let path = normalized_backup_path(out_bundle_path);
     let final_path = package::destination(&path)?;
     let root = db.storage_root();
-    let root = std::fs::canonicalize(if root.as_os_str().is_empty() {
+    let root = crate::portable_path::canonicalize_portable(if root.as_os_str().is_empty() {
         Path::new(".")
     } else {
         &root
@@ -114,11 +116,21 @@ pub fn export_library_backup(
     let library = stage.path().join("Library");
     std::fs::create_dir(&library)?;
     let mut dst = Connection::open(library.join("library.sqlite"))?;
-    db.with_conn(|src| {
-        let backup = rusqlite::backup::Backup::new(src, &mut dst)?;
+    if db.db_path != Path::new(":memory:") {
+        let src = Connection::open_with_flags(
+            &db.db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        src.busy_timeout(std::time::Duration::from_millis(5_000))?;
+        let backup = rusqlite::backup::Backup::new(&src, &mut dst)?;
         backup.run_to_completion(256, std::time::Duration::from_millis(2), None)?;
-        Ok(())
-    })?;
+    } else {
+        db.with_conn(|src| {
+            let backup = rusqlite::backup::Backup::new(src, &mut dst)?;
+            backup.run_to_completion(256, std::time::Duration::from_millis(2), None)?;
+            Ok(())
+        })?;
+    }
     let inventory = portable::prepare(&mut dst, &root, &db.db_path, &library, mode)?;
     drop(dst);
     package::write_index(stage.path(), inventory)?;
@@ -141,7 +153,7 @@ pub fn inspect_library_backup_with_digest(bundle_path: &Path) -> Result<(BackupM
 /// not open, initialize, or migrate the database merely to identify the session.
 pub fn library_session_environment(database: &Path) -> Result<std::collections::BTreeMap<String, String>> {
     use sha2::{Digest, Sha256};
-    let path = database.canonicalize()?;
+    let path = crate::portable_path::canonicalize_portable(database)?;
     anyhow::ensure!(path.is_file(), "会话数据库不是普通文件");
     let path = path.to_str().ok_or_else(|| anyhow!("会话数据库路径不能表示为 UTF-8"))?;
     let suffix = hex::encode(&Sha256::digest(path.as_bytes())[..8]);
@@ -163,7 +175,7 @@ pub fn restore_backup_to_directory(bundle_path: &Path, target_dir: &Path) -> Res
 
 pub fn restore_backup_to_directory_if_package(bundle_path: &Path, target_dir: &Path, expected: Option<&str>) -> Result<PathBuf> {
     package::recover(bundle_path)?;
-    let src = std::fs::canonicalize(bundle_path)?;
+    let src = crate::portable_path::canonicalize_portable(bundle_path)?;
     let dest = package::destination(target_dir)?;
     anyhow::ensure!(
         !dest.starts_with(&src) && !src.starts_with(&dest),
@@ -200,7 +212,7 @@ pub fn inspect_backup_history(folder: &Path) -> Result<Vec<(PathBuf, Result<Back
                 .and_then(|s| s.to_str())
                 .is_some_and(|e| e.eq_ignore_ascii_case("aexusbackup"))
         {
-            let manifest = inspect_library_backup(&p);
+            let manifest = package::recover(&p).and_then(|()| package::inspect_summary(&p));
             items.push((p, manifest));
         }
     }

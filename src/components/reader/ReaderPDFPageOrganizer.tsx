@@ -1,5 +1,4 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { Check, ChevronDown, Copy } from "lucide-react";
 import type { AexusDocument } from "../../types/aexus";
 import { useText } from "../../store/i18n";
@@ -197,8 +196,8 @@ function OrganizerPage(props: ReaderPDFPageOrganizerProps) {
       <button type="button" data-control-id="reader.organizer.create" disabled={!canRequest} onClick={create}>
         {text("新建重组文档", "Create document")}</button>
     </footer>
-    {anchor && canAppend && createPortal(<ActionMenu anchor={anchor} close={() => setAnchor(null)}
+    {anchor && canAppend && <ActionMenu anchor={anchor} close={() => setAnchor(null)}
       items={targets.map(target => ({ title: target.title, actionKey: target.id,
-        run: () => onRequest?.({ mode: "append", targetDocumentID: target.id, rows: selected }) }))}/>, document.body)}
+        run: () => onRequest?.({ mode: "append", targetDocumentID: target.id, rows: selected }) }))}/>}
   </section>;
 }

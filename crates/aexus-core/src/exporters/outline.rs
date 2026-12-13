@@ -115,9 +115,7 @@ pub fn write_export(out: &Path, write: impl FnOnce(&mut std::fs::File) -> Result
     std::fs::create_dir_all(parent)?;
     let mut stage = tempfile::NamedTempFile::new_in(parent)?;
     write(stage.as_file_mut())?;
-    if let Ok(existing) = std::fs::metadata(out) {
-        stage.as_file().set_permissions(existing.permissions())?;
-    }
+    crate::portable_path::copy_permissions_best_effort(out, stage.as_file())?;
     stage.as_file().sync_all()?;
     let len = stage.as_file().metadata()?.len();
     stage.persist(out).with_context(|| format!("写入 {}", out.display()))?;

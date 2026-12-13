@@ -23,9 +23,13 @@ pub async fn set_setting<R: tauri::Runtime>(
     let changes_language = preference_key.eq_ignore_ascii_case("language")
         || PreferenceCatalog::storage_key("language")
             .is_some_and(|alias| preference_key.eq_ignore_ascii_case(alias));
+    let changes_theme = preference_key.eq_ignore_ascii_case("theme")
+        || PreferenceCatalog::storage_key("theme")
+            .is_some_and(|alias| preference_key.eq_ignore_ascii_case(alias));
     let rebuild = changes_language && !app.try_state::<crate::presentation::HostWindowMode>()
         .is_some_and(|mode| mode.headless);
-    db_work(state, move |db| {
+    let app_for_theme = app.clone();
+    let result = db_work(state, move |db| {
         if !rebuild {
             return PreferenceCatalog::set(db, &key, &validated).map_err(map_err);
         }
@@ -40,7 +44,18 @@ pub async fn set_setting<R: tauri::Runtime>(
             }
         }
         saved
-    }).await
+    }).await;
+    if changes_theme {
+        if let Ok(saved_theme) = &result {
+            if let (Some(preset), Some(window)) = (
+                aexus_core::ThemePreset::from_str_loose(saved_theme),
+                app_for_theme.get_webview_window("main"),
+            ) {
+                crate::apply_window_theme(&window, preset);
+            }
+        }
+    }
+    result
 }
 
 #[tauri::command]

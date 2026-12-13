@@ -10,7 +10,7 @@
   max-width: none;
   max-height: calc(100vh - 32px);
   overflow: auto;
-  font: 13px/1.45 system-ui, sans-serif;
+  font: 13px/1.45 var(--font-sans);
 }
 .ma-dialog::backdrop { background: rgba(0,0,0,.22); }
 .ma-dialog > header {
@@ -19,7 +19,7 @@
   align-items: center;
   padding: 12px 15px 8px;
 }
-.ma-dialog h2 { font: 650 15px/1.4 system-ui,sans-serif; margin: 0; }
+.ma-dialog h2 { font: 650 15px/1.4 var(--font-sans); margin: 0; }
 .ma-dialog button {
   display: inline-flex;
   align-items: center;
@@ -31,7 +31,7 @@
   background: transparent;
   border: 1px solid transparent;
   border-radius: 6px;
-  font: 500 12px/1.35 system-ui,sans-serif;
+  font: 500 12px/1.35 var(--font-sans);
   cursor: pointer;
 }
 .ma-dialog button:hover { background: var(--hover-fill); }
@@ -56,7 +56,7 @@
   overflow: auto;
 }
 .ma-layout aside button { display: block; text-align: start; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ma-layout aside button[aria-pressed="true"] { background: var(--selection-fill); color: var(--accent); }
+.ma-layout aside button[aria-pressed="true"] { background: var(--selection-fill); color: var(--primary-text); font-weight: 600; box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--accent) 42%, transparent); }
 .ma-layout aside .ma-new { display: flex; justify-content: flex-start; }
 .ma-form { min-width: 0; margin: 0; }
 .ma-body { display: flex; flex-direction: column; gap: 10px; max-height: min(440px, 52vh); overflow: auto; padding: 14px 16px; }
@@ -87,8 +87,9 @@
 .ma-dialog input[type="checkbox"], .ma-dialog input[type="range"] { accent-color: var(--accent); }
 .ma-reset { display: flex; align-items: center; justify-content: flex-end; font-size: 12px; gap: 4px; }
 .ma-form footer { display: flex; align-items: center; justify-content: flex-end; padding: 8px 14px; border-top: 1px solid var(--divider); }
-.ma-form .ma-delete { margin-right: auto; color: var(--status-danger); }
-.ma-form .ma-save { min-width: 64px; background: var(--accent); color: white; }
+.ma-form .ma-delete { margin-right: auto; color: var(--danger-text); }
+.ma-form .ma-save { min-width: 64px; background: var(--primary-btn-bg); color: var(--primary-btn-fg); }
+.ma-form .ma-save:hover:not(:disabled) { background: var(--primary-btn-bg); filter: brightness(1.07); }
 @media (max-width: 470px) {
   .ma-layout { grid-template-columns: minmax(0, 1fr); }
   .ma-layout aside { flex-direction: row; padding: 5px 8px; border-right: none; border-bottom: 1px solid var(--divider); }

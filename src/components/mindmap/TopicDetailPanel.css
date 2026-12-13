@@ -29,7 +29,8 @@
 .td-panel button:disabled { cursor:default; opacity:.45; }
 .td-panel button:hover:not(:disabled) { background:var(--selection-fill,var(--subtle-surface)); }
 .td-panel button:focus-visible,.td-panel :is(input,select,textarea,a):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-.td-panel button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); background:var(--selection-fill); }
+.td-panel button[aria-pressed=true] { color:var(--primary-text); font-weight:600; border-color:var(--accent); background:var(--selection-fill); }
+.td-panel button[aria-pressed=true] svg { color:var(--accent); }
 .td-panel header button { display:grid; place-items:center; border:0; width:26px; height:26px; padding:0; }
 .td-panel nav { display:flex; gap:3px; padding:0 10px 8px; overflow-x:auto; flex-shrink:0; border-bottom:1px solid var(--divider); }
 .td-panel nav button { display:flex; align-items:center; gap:4px; flex:0 0 auto; border-color:transparent; padding:5px 7px; font-size:11px; }
@@ -44,10 +45,10 @@
 .td-buttons, .td-selected { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
 .td-panel a { color:var(--accent); }
 .td-panel > footer { justify-content:flex-end; border-top:1px solid var(--divider); }
-.td-panel > footer .td-apply { background:var(--accent); color:white; border-color:transparent; }
-.td-panel > footer .td-apply:hover:not(:disabled) { background:var(--accent); filter:brightness(1.07); }
+.td-panel > footer .td-apply { background:var(--primary-btn-bg); color:var(--primary-btn-fg); border-color:transparent; }
+.td-panel > footer .td-apply:hover:not(:disabled) { background:var(--primary-btn-bg); filter:brightness(1.07); }
 .td-panel > p { margin:5px 15px 10px; color:var(--secondary-text); }
-.td-panel > p[role=alert] { color:var(--danger,var(--accent)); }
+.td-panel > p[role=alert] { color:var(--danger-text); }
 .td-dates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 .td-body input[type=range] { width:100%; accent-color:var(--accent); }
 .td-notes-preview,.td-photo,.td-equation { border:1px solid var(--divider); border-radius:8px; padding:12px; background:var(--window-bg); overflow:auto; }

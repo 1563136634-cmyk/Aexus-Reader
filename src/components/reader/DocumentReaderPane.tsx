@@ -7,14 +7,17 @@ import type { StudyTocImportRequest, StudyTocImportOptions, StudyTocImportReceip
 import { useReaderInkHistory } from "./useReaderInkHistory";
 import { selectPaneSettings } from "./readerSettings";
 import { editHistoryOwner } from "../../store/menuContext";
+import { hasPrimaryModifier } from "../common/ShortcutCatalog";
 import { hasInputFocus } from "../../store/desktopCommands";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ReaderComparisonContext } from "./readerComparison";
 import { CommonDialog } from "../common/CommonDialog";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc, isTauri } from "@tauri-apps/api/core";
+import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import type { ReactNode } from "react";
 import { Bookmark, BookOpen, FileText, Layers, List, Minus, Plus, X } from "lucide-react";
 import { api } from "../../api/tauri";
+import { invalidateEpubAssetCache } from "../../api/epubAssetCache";
 import { acquirePdfTileUrl } from "../../api/pdfRaster";
 import { finishPresentation } from "../../store/presentationAck";
 import { useText } from "../../store/i18n";
@@ -261,6 +264,9 @@ function ReaderSession(props:Props){
   useEffect(()=>{setFullPalette(false);setMoreExcerpt(false);},[pick?.id,draft]);
   useExcerptToolbar(root,hud,selectedExcerpt);
   const hudOpen = Boolean(pick || draft);
+  const excerptPendingRef = useRef(false);
+  excerptPendingRef.current = excerptPending;
+  const [navDirty, setNavDirty] = useState(false);
   useEffect(()=>{
     if(!hudOpen)return;
     const onOutsidePointerDown=(e:PointerEvent)=>{
@@ -302,6 +308,37 @@ function ReaderSession(props:Props){
     else if(Math.floor(index/2)!==Math.floor(page/2))go(index-index%2,false);
   });
   const epubOpened=useRef(false);
+  const markdownOpened=useRef(false);
+  const hasViewport = viewportWidth > 0;
+  useLayoutEffect(()=>{
+    const viewport=port.current;
+    if(!viewport || !contentReady || doc.format!=="markdown" || markdownOpened.current || !hasViewport) return;
+    if(viewport.clientHeight<=0 || viewport.offsetWidth<=0) return;
+    const savedProgress=doc.readingProgress;
+    if(props.jumpRequest || !(savedProgress > 0 && savedProgress < 1)) {
+      markdownOpened.current=true;
+      return;
+    }
+    let aliveRestore=true;
+    const cancelRestore=()=>{aliveRestore=false;markdownOpened.current=true;};
+    const applyScroll=()=>{
+      if(!aliveRestore||!port.current)return;
+      const maxScroll=Math.max(0,port.current.scrollHeight-port.current.clientHeight);
+      if(maxScroll>0){port.current.scrollTop=Math.round(savedProgress*maxScroll);markdownOpened.current=true;}
+    };
+    viewport.addEventListener("wheel",cancelRestore,{passive:true,once:true});
+    viewport.addEventListener("pointerdown",cancelRestore,{passive:true,once:true});
+    viewport.addEventListener("keydown",cancelRestore,{passive:true,once:true});
+    const raf = requestAnimationFrame(applyScroll);
+    void document.fonts.ready.then(()=>{if(aliveRestore)requestAnimationFrame(applyScroll);});
+    return()=>{
+      aliveRestore=false;
+      cancelAnimationFrame(raf);
+      viewport.removeEventListener("wheel",cancelRestore);
+      viewport.removeEventListener("pointerdown",cancelRestore);
+      viewport.removeEventListener("keydown",cancelRestore);
+    };
+  },[contentReady,doc.id,doc.format,hasViewport]);
   useLayoutEffect(()=>{
     const viewport=port.current;
     if(!viewport || !contentReady || (doc.format!=="pdf"&&doc.format!=="epub")) return;
@@ -326,15 +363,16 @@ function ReaderSession(props:Props){
     }
   },[spreadPage,continuousSpread,doc.format,zoom,viewportWidth]);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
-  const change=async(fn:(d:AexusDocument)=>AexusDocument)=>{
+  const change=async(fn:(d:AexusDocument)=>AexusDocument):Promise<boolean>=>{
     try{const updated=await editDocument(doc.id,fn);
       if(alive.current){setDoc(updated);props.onDocumentUpdated?.(updated);}
-    }catch(e){report(e);}
+      return true;
+    }catch(e){report(e);return false;}
   };
   useEffect(()=>{
     let current=true;if(!reload){setError("");setContentReady(doc.format==="pdf");}
     async function load(){
-      if(doc.format==="epub"){const value=await api.getEpubContent(doc.id);if(current)setEpub(value);}
+      if(doc.format==="epub"){if(reload>0)invalidateEpubAssetCache(doc.id);const value=await api.getEpubContent(doc.id);if(current)setEpub(value);}
       else if(doc.format==="markdown"){const value=await api.getMarkdownContent(doc.id);if(current)setSource(value);}
       else if(doc.format==="media"){if(!doc.filePath)throw new Error(t("媒体没有可读取的文件路径","The media file path is missing"));if(current)setSource(convertFileSrc(doc.filePath));}
       else if(doc.format==="image"){
@@ -365,18 +403,25 @@ function ReaderSession(props:Props){
     void load().catch(e=>{if(current)failRead(reload,e);});return()=>{current=false;};
   },[doc.id,study,reload,report]);
   const position=useRef<{page:number;progress:number;ms?:number;book?:ParsedEpub|null}|null>(null);
+  const droppedPositionRef=useRef(false);
   const timer=useRef<number|undefined>(undefined);
   const flush=useCallback(()=>{
     window.clearTimeout(timer.current);
     const value=position.current;position.current=null;
-    if(!value)return;
+    if(!value||droppedPositionRef.current)return;
     const location=value.book&&port.current?readEpubPosition(port.current,value.page,value.book):undefined;
     void savePosition(doc.id,value.page,location?.progress??value.progress,value.ms,location?.offset).catch(e=>toast(String(e)));
   },[doc.id,toast]);
   useLayoutEffect(()=>{
+    droppedPositionRef.current=false;
+    const drop=(event:Event)=>{
+      const id=(event as CustomEvent<{documentID?:string}>).detail?.documentID;
+      if(!id||id===doc.id){droppedPositionRef.current=true;window.clearTimeout(timer.current);position.current=null;}
+    };
     window.addEventListener("aexus-flush-position",flush);
-    return ()=>{window.removeEventListener("aexus-flush-position",flush);flush();};
-  },[flush]);
+    window.addEventListener("aexus-drop-position",drop);
+    return ()=>{window.removeEventListener("aexus-flush-position",flush);window.removeEventListener("aexus-drop-position",drop);flush();};
+  },[doc.id,flush]);
   const publishDocument=(updated:AexusDocument)=>{setDoc(updated);props.onDocumentUpdated?.(updated);};
   const {request:virtual,open:setVirtual,dirty:virtualDirty,bindings:virtualBindings}=useVirtualPageEditor({
     host:root,organizer,sourceID:doc.id,study,flush,beforeSave:props.beforeCreateExcerpt,refresh:props.onExcerptChanged,
@@ -414,9 +459,21 @@ function ReaderSession(props:Props){
   }
   function removeFold(id:string){const current=doc.pdfReadingFolds?.find(value=>value.id===id);if(current)void folds.remove(current);}
   const foldControls=<ReaderPDFFoldControls document={doc} page={page} scopeKey={foldScope} busy={busy} controls={folds} onEdit={openFoldEditor} exportActions={foldExport}/>;
-  function remember(p:number,ms?:number,duration?:number){
-    position.current={page:p,book:epub,progress:duration && ms!==undefined?Math.min(1,ms/duration):count>1?p/(count-1):1,ms};
+  function remember(p:number,ms?:number,duration?:number,explicitProgress?:number){
+    const computedProgress = explicitProgress !== undefined
+      ? Math.max(0, Math.min(1, explicitProgress))
+      : duration && ms!==undefined
+        ? Math.min(1,ms/duration)
+        : count>1 ? p/(count-1) : 1;
+    position.current={page:p,book:epub,progress:computedProgress,ms};
     window.clearTimeout(timer.current);timer.current=window.setTimeout(flush,360);
+  }
+  function rememberMarkdownScroll(){
+    const el=port.current;
+    if(!el||pairedReference)return;
+    const maxScroll=el.scrollHeight-el.clientHeight;
+    const fraction=maxScroll>0?Math.max(0,Math.min(1,el.scrollTop/maxScroll)):0;
+    remember(0,undefined,undefined,fraction);
   }
   function go(value:number,scroll=true,synchronize=true){
     if(scroll)cancelWheelZoom();
@@ -424,11 +481,11 @@ function ReaderSession(props:Props){
     const next=bounded(value,count);
     if(next!==page){
       if(synchronize && comparison && !comparison.navigate(doc.id,next))return;
-      selectionOwner.cancel();
+      if(!excerptPendingRef.current)selectionOwner.cancel();
       if(scroll && synchronize)readerControls.recordLocation();
       setFocus(null);setPage(next);
       if(!pairedReference)remember(next);
-      setDraft(null);setPick(null);
+      if(!excerptPendingRef.current){setDraft(null);setPick(null);}
     }
     if(scroll){
       if(mode==="continuous"){if(port.current)scrollToReaderSheet(port.current,next);}
@@ -571,7 +628,7 @@ function ReaderSession(props:Props){
     const token=selectionOwner.capture(),text=excerptContent(selection).trim();
     const copied=(message:string)=>{
       if(!alive.current||!selectionOwner.isScopeCurrent(token))return;
-      if(selectionOwner.isCurrent(token)&&selectionRef.current===selection)clearExcerptSelection();
+      if(!excerptPendingRef.current&&selectionOwner.isCurrent(token)&&selectionRef.current===selection)clearExcerptSelection();
       toast(message);
     };
     if(text){
@@ -590,6 +647,10 @@ function ReaderSession(props:Props){
       .then(()=>copied(t("已复制截图","Image copied"))).catch(report);
   }
   function addSelectedExcerpt(){
+    if(excerptPendingRef.current){
+      toast(t("请先保存或关闭当前摘录评论/识别编辑","Save or close the current excerpt comment or OCR draft first"));
+      return;
+    }
     const token=selectionOwner.capture();
     if(draft){
       void exclusive(async()=>{
@@ -648,6 +709,11 @@ function ReaderSession(props:Props){
       if(!value)return {documentID:doc.id,navigatorVisible:Boolean(root.current?.querySelector<HTMLElement>(".ar-reader-nav")?.offsetWidth),navigatorTab:tabs[navTab]};
       if(index<0 && !["true","on","1","false","off","0","toggle"].includes(value))throw new Error("Invalid sidebar value");
       const next=index>=0|| (value==="toggle"?!nav:["true","on","1"].includes(value));
+      const closingNav=navStateRef.current.nav && !next;
+      const switchingTab=index>=0 && index!==navStateRef.current.navTab;
+      if(navStateRef.current.navDirty && (closingNav || switchingTab)){
+        throw new Error("Finish or discard the unsaved TOC or bookmark note draft first");
+      }
       if(index>=0)setNavTab(index);setNav(next);
       await waitFor(()=>{
         const aside=root.current?.querySelector<HTMLElement>(".ar-reader-nav");
@@ -786,6 +852,7 @@ function ReaderSession(props:Props){
     if(!cmd || !port.current?.offsetWidth || (req.documentID && req.documentID!==doc.id) || (req.studySetID && req.studySetID!==study))return undefined;
     const route=useAexusStore.getState().route;if(route.kind!=="document" && route.kind!=="study")return undefined;
     if(busyRef.current||!loaded)throw new Error("Reader is busy");
+    if((cmd==="delete"||cmd==="recolor")&&excerptPendingRef.current)throw new Error("Finish or discard the current excerpt edit first");
     return (async()=>{
       const token=selectionOwner.capture(),ownsScope=()=>alive.current&&selectionOwner.isScopeCurrent(token);
       busyRef.current=true;setBusy(true);
@@ -857,10 +924,11 @@ function ReaderSession(props:Props){
     openSavedNote({id:crypto.randomUUID(),documentID:doc.id,studySetID:study,pageIndex:p,anchorY:y,anchorX:x,minimumHeight:96,strokes:[],displayMode:mode??((settings["reader.extended-note-mode"]??settings["reader.extended_note_mode"])==="margin"?"margin":"embedded"),sourceExcerptID,
       blocks:[{id:crypto.randomUUID(),kind:"markdown",content:"",drawingStrokes:[],createdAt:Date.now()}],revision:0,updatedAt:Date.now()});
   }
-  async function saveInk(a:PageAnnotation){
-    if(!loaded)return;
-    if(study&&settings["excerpt.bind-ink-to-card"]==="true"&&props.getFocusedTopicId)a={...a,linkedNodeID:props.getFocusedTopicId()};
-    await inkHistory.save(a);
+  async function saveInk(a:PageAnnotation):Promise<boolean>{
+    if(!loaded)return false;
+    const isExisting = ink.some(existing => existing.id === a.id);
+    if(!isExisting&&study&&settings["excerpt.bind-ink-to-card"]==="true"&&props.getFocusedTopicId)a={...a,linkedNodeID:props.getFocusedTopicId()};
+    return inkHistory.save(a);
   }
   const erase=inkHistory.remove;
   const notePageWidth=paperWidth>0?paperWidth:612;
@@ -885,17 +953,40 @@ function ReaderSession(props:Props){
   }
   function removeExcerpt(selected:Excerpt){
     const token=selectionOwner.capture();
-    void exclusive(async()=>{
-      if(props.beforeCreateExcerpt&&!await props.beforeCreateExcerpt())return;
-      requireCurrentSelection(token);
-      await api.deleteExcerpt(selected.id);
-      if(!alive.current||!selectionOwner.isScopeCurrent(token))return;
-      setExcerpts(rows=>rows.filter(row=>row.id!==selected.id));
-      if(pick?.id===selected.id&&selectionOwner.isCurrent(token))clearExcerptSelection();
-      await props.onExcerptChanged?.();
+    const hasLinkedNode = Boolean(selected.linkedNodeID);
+    const isVirtualDoc = Boolean(doc.virtualPDF);
+    const hasPendingEdit = excerptPendingRef.current && pick?.id === selected.id;
+    const confirmRemoval = async () => {
+      if (!hasLinkedNode && !isVirtualDoc && !hasPendingEdit) return true;
+      const msg = hasPendingEdit
+        ? t("当前摘录有未保存的评论或识别文字草稿，删除将同时永久移除该摘录与草稿。确定删除吗？",
+            "This excerpt has unsaved comment or OCR edits. Deleting will permanently remove both the excerpt and your draft. Delete?")
+        : hasLinkedNode
+          ? t("删除这条摘录将同时移除关联的脑图卡片与复习关联，且无法撤销。确定删除吗？",
+              "Deleting this excerpt will also remove its linked mind map card and review link. This cannot be undone. Delete?")
+          : t("确定永久删除这条摘录吗？此操作无法撤销。", "Permanently delete this excerpt? This cannot be undone.");
+      return confirmMarginAction(t("删除摘录", "Delete excerpt"), msg, t("删除", "Delete"));
+    };
+    void confirmRemoval().then(ok => {
+      if (!ok || !alive.current) return;
+      void exclusive(async()=>{
+        if(props.beforeCreateExcerpt&&!await props.beforeCreateExcerpt())return;
+        requireCurrentSelection(token);
+        await api.deleteExcerpt(selected.id);
+        if(!alive.current||!selectionOwner.isScopeCurrent(token))return;
+        setExcerpts(rows=>rows.filter(row=>row.id!==selected.id));
+        if(pick?.id===selected.id&&selectionOwner.isCurrent(token))clearExcerptSelection();
+        await props.onExcerptChanged?.();
+      });
     });
   }
+  function guardExcerptPending():boolean {
+    if(!excerptPendingRef.current)return true;
+    toast(t("请先保存或关闭当前摘录评论/识别编辑","Save or close the current excerpt comment or OCR draft first"));
+    return false;
+  }
   function extendSelectedExcerpt(){
+    if(!guardExcerptPending())return;
     const original=selectionRef.current;if(!original)return;
     if(doc.format!=="pdf"){setPageMargin(value=>value==="none"?"right":"none");return;}
     const token=selectionOwner.capture();
@@ -945,10 +1036,10 @@ function ReaderSession(props:Props){
       report(t("识别文字与现有填空位置不同，请保留填空原文后再保存","The recognized text changes an existing cloze. Preserve its marked text before saving."));
       return false;
     }
-    if(draft){setDraft({...draft,text});return true;}
     return saveExcerptPatch({text,ocrText:text});
   }
   function foldSelectedExcerpt() {
+    if(!guardExcerptPending())return;
     const selected=selectionRef.current;if(!selected||doc.format!=="pdf")return;
     const token=selectionOwner.capture(),region=excerptRegion(selected,port.current);
     if(!region){report(t("选区尚无可折叠的页面坐标","The selection has no foldable page coordinates"));return;}
@@ -961,6 +1052,7 @@ function ReaderSession(props:Props){
     }).catch(report);
   }
   function reorganizeSelectedExcerpt() {
+    if(!guardExcerptPending())return;
     const selected=selectionRef.current;if(!selected||doc.format!=="pdf")return;
     const pageIndex=excerptPage(selected),id="id" in selected?selected.id:undefined;
     setVirtual({mode:"create",selection:{documentID:doc.id,firstPage:pageIndex,lastPage:pageIndex,
@@ -968,13 +1060,14 @@ function ReaderSession(props:Props){
     clearExcerptSelection();
   }
   function insertExcerptContents() {
+    if(!guardExcerptPending())return;
     const selected=selectionRef.current;if(!selected||doc.format!=="pdf")return;
     const origin=selectionOwner.capture(),pageIndex=excerptPage(selected);
     const title=excerptContent(selected).split(/\r?\n/u)[0]?.trim()||t("章节 · P.","Chapter · P.")+(pageIndex+1);
     void tocEditing.insert(title,pageIndex,true).then(saved=>{
       if(!saved||!selectionOwner.isScopeCurrent(origin))return;
       if(selectionOwner.isCurrent(origin)){
-        setNavTab(0);setNav(true);
+        requestNavigator(true,0);
         if(selectionRef.current===selected)clearExcerptSelection();
       }
       toast(t("已加入目录：","Added to contents: ")+title);
@@ -1011,6 +1104,7 @@ function ReaderSession(props:Props){
     return {node,promoted,token};
   }
   function mergeSelectedExcerpt() {
+    if(!guardExcerptPending())return;
     const selected=selectionRef.current;if(!selected||!study)return;
     const token=selectionOwner.capture(),focused=props.getFocusedTopicId?.();
     void exclusive(async()=>{
@@ -1062,6 +1156,7 @@ function ReaderSession(props:Props){
     });
   }
   function titleFromSelectedExcerpt() {
+    if(!guardExcerptPending())return;
     const text=excerptContent(selectionRef.current);
     void exclusive(async()=>{
       const {node,promoted,token}=await ensureSelectedCard(true);
@@ -1077,6 +1172,7 @@ function ReaderSession(props:Props){
     });
   }
   function editSelectedCard() {
+    if(!guardExcerptPending())return;
     void exclusive(async()=>{
       const {node,token}=await ensureSelectedCard();requireCurrentSelection(token);
       clearExcerptSelection();
@@ -1084,6 +1180,7 @@ function ReaderSession(props:Props){
     });
   }
   function lookupSelectedExcerpt(anchor: DOMRect | null) {
+    if(!guardExcerptPending())return;
     const selected=selectionRef.current,token=selectionOwner.capture();
     void exclusive(async()=>{
       const term=excerptContent(selected);
@@ -1103,6 +1200,7 @@ function ReaderSession(props:Props){
     });
   }
   function researchSelectedExcerpt(search=false) {
+    if(!guardExcerptPending())return;
     const selected=selectionRef.current,query=excerptContent(selected).trim();if(!query)return;
     const token=selectionOwner.capture();
     void exclusive(async()=>{
@@ -1111,15 +1209,83 @@ function ReaderSession(props:Props){
       if(alive.current&&selectionOwner.isCurrent(token)&&selectionRef.current===selected)clearExcerptSelection();
     });
   }
-  const bookmarkAt=(index=page)=>void change(d=>({...d,bookmarks:d.bookmarks.includes(index)?d.bookmarks.filter(p=>p!==index):[...d.bookmarks,index].sort((a,b)=>a-b)}));
+  const dirtyBookmarkPageRef=useRef<number|null>(null);
+  const handleDirtyBookmarkPage=useCallback((p:number|null)=>{dirtyBookmarkPageRef.current=p;},[]);
+  const bookmarkAt=(index=page)=>{
+    const apply=()=>change(d=>({...d,bookmarks:d.bookmarks.includes(index)?d.bookmarks.filter(p=>p!==index):[...d.bookmarks,index].sort((a,b)=>a-b)}));
+    if(doc.bookmarks.includes(index) && dirtyBookmarkPageRef.current===index){
+      void confirmMarginAction(
+        t("放弃未保存的书签备注","Discard unsaved bookmark note"),
+        t("该书签备注有未保存的草稿，移除书签将会放弃修改。确定继续？","This bookmark note has unsaved changes. Removing the bookmark will discard them. Continue?"),
+        t("放弃并移除","Discard & remove")
+      ).then(async ok=>{if(ok&&alive.current){const removed=await apply();if(removed&&alive.current){dirtyBookmarkPageRef.current=null;setNavDirty(false);}}});
+      return;
+    }
+    void apply();
+  };
   const bookmark=()=>bookmarkAt(page);
   const locateInk=(annotation:PageAnnotation)=>{go(annotation.pageIndex);showSource(annotation.pageIndex,[annotation.rect],performance.now(),undefined,undefined,annotation.colorIndex,true,annotation.id);};
   const organizePage=(index:number)=>setVirtual({mode:doc.virtualPDF?"edit":"create",selection:{documentID:doc.id,firstPage:index,lastPage:index,kind:"pages"}});
   function pickExisting(ex:Excerpt){
+    if(excerptPendingRef.current && pick?.id !== ex.id){
+      toast(t("请先保存或关闭当前摘录编辑","Save or discard the current excerpt edit first"));
+      return;
+    }
     // The user already hit a visible highlight. Only navigation should scroll and pulse its source.
     selectionOwner.cancel();setActive(ex.id);setPick(ex);setDraft(null);
   }
-  function select(ex:Excerpt){go(ex.pageIndex);showSource(ex.pageIndex,ex.rects,performance.now(),ex.id,ex.mediaRange,ex.colorIndex);setPick(ex);setDraft(null);}
+  function select(ex:Excerpt){
+    if(excerptPendingRef.current && pick?.id !== ex.id){
+      toast(t("请先保存或关闭当前摘录编辑","Save or discard the current excerpt edit first"));
+      return;
+    }
+    go(ex.pageIndex);showSource(ex.pageIndex,ex.rects,performance.now(),ex.id,ex.mediaRange,ex.colorIndex);setPick(ex);setDraft(null);
+  }
+  async function confirmMarginAction(title:string,message:string,okLabel:string){
+    if(isTauri())return confirmDialog(message,{title,kind:"warning",okLabel,cancelLabel:t("取消","Cancel")});
+    return window.confirm(message);
+  }
+  function deleteMarginNote(target:PdfExtendedNote){
+    void confirmMarginAction(t("删除页边笔记","Delete margin note"),
+      t("确定永久删除这条页边笔记吗？删除后无法撤销。","Permanently delete this margin note? This cannot be undone."),
+      t("删除","Delete")).then(ok=>{
+      if(!ok||!alive.current)return;
+      void exclusive(async()=>{
+        await api.deleteExtendedNote(target.id,target.revision);
+        if(alive.current){setNotes(ns=>ns.filter(x=>x.id!==target.id));if(note?.id===target.id)setNote(null);}
+      });
+    });
+  }
+  function closeMarginNote(){
+    if(!note)return;
+    if(!editedNote){setNote(null);return;}
+    void confirmMarginAction(t("放弃未保存的页边笔记","Discard unsaved margin note"),
+      t("当前页边笔记有未保存的编辑，关闭将会丢失。确定放弃吗？","This margin note has unsaved changes that will be lost. Discard changes?"),
+      t("放弃","Discard")).then(ok=>{if(ok&&alive.current)setNote(null);});
+  }
+  const navStateRef=useRef({nav,navTab,navDirty});
+  navStateRef.current={nav,navTab,navDirty};
+  const requestNavigator=useCallback((nextOpen:boolean|((prev:boolean)=>boolean),nextTab?:number)=>{
+    const cur=navStateRef.current;
+    const resolvedOpen=typeof nextOpen==="function"?nextOpen(cur.nav):nextOpen;
+    const switchingTab=nextTab!==undefined && nextTab!==cur.navTab;
+    const closing=cur.nav && !resolvedOpen;
+    const apply=()=>{
+      setMenu(null);
+      if(closing || switchingTab)setNavDirty(false);
+      if(nextTab!==undefined)setNavTab(nextTab);
+      setNav(resolvedOpen);
+    };
+    if(cur.navDirty && (closing || switchingTab)){
+      void confirmMarginAction(
+        t("放弃未保存的编辑","Discard unsaved edits"),
+        t("当前导航面板有未保存的目录或书签备注草稿，继续将会放弃修改。确定继续？","You have an unsaved TOC or bookmark note draft in the navigator. Continuing will discard it. Continue?"),
+        t("放弃","Discard")
+      ).then(ok=>{if(ok&&alive.current)apply();});
+      return;
+    }
+    apply();
+  },[t]);
   function openLinkedCard(ex:Excerpt) {
     if(ex.linkedNodeID)void props.onNavigateTopic?.(ex.linkedNodeID,false);
   }
@@ -1128,14 +1294,14 @@ function ReaderSession(props:Props){
     return <ReaderSheet key={p} doc={doc} index={p} previewedFolds={folds.previewed} selectionOwner={selectionOwner} epubSpread={doc.format==="epub"&&mode==="spread"} textMargin={textMargin} pageMargin={pageMargin} contentGeneration={reload} rowsGeneration={rowsGeneration} study={study} tool={spacePan?"hand":toolMode} color={color} penWidth={penWidth}
       layerId={activeLayerID} referenceLayerId={referenceLayerID} bindsTextboxes={activeInkLayers?.bindsTextboxes ?? false} annotations={inkByPage.get(p) ?? emptyPage} excerpts={excerptsByPage.get(p) ?? emptyPage}
       notes={notesByPage.get(p) ?? emptyPage} onEditNote={editNote}
-      onDeleteNote={n=>void exclusive(async()=>{await api.deleteExtendedNote(n.id,n.revision);if(alive.current){setNotes(ns=>ns.filter(x=>x.id!==n.id));if(note?.id===n.id)setNote(null);}})}
+      onDeleteNote={deleteMarginNote}
       onDeleteExcerpt={removeExcerpt}
       onOpenCard={openLinkedCard}
-      onRatio={(_,w)=>{if(p===page)setPaperWidth(w);}} activeExcerpt={active} onPick={pickExisting} onDraft={(d,token)=>{if(loaded&&selectionOwner.isCurrent(token)){setPick(null);setDraft(d);if(settings["excerpt.continuous"]==="true"&&["rectImage","lassoImage","ocrText"].includes(d.kind))void commitDraft(d,color,token);}}} onTextbox={value=>{if(canOpenEditor())setTextbox(value);}} onInk={saveInk} onErase={erase}
+      onRatio={(_,w)=>{if(p===page)setPaperWidth(w);}} activeExcerpt={active} onPick={pickExisting} onDraft={(d,token)=>{if(loaded&&selectionOwner.isCurrent(token)){if(excerptPendingRef.current){toast(t("请先保存或关闭当前摘录编辑","Save or discard the current excerpt edit first"));return;}setPick(null);setDraft(d);if(settings["excerpt.continuous"]==="true"&&["rectImage","lassoImage","ocrText"].includes(d.kind))void commitDraft(d,color,token);}}} onTextbox={value=>{if(canOpenEditor())setTextbox(value);}} onInk={saveInk} onErase={erase}
       onNote={openNote} onError={report} imageUrl={doc.format==="image"?source:undefined}
       focus={focus?.page===p?focus:undefined} activePage={p===page} continuous={continuous}
       onExpand={id=>folds.preview(id,false)}>
-      {(doc.format==="markdown"||doc.format==="epub") && <ReaderArticle smartCrop={doc.format==="epub"&&doc.smartCropEnabled} source={doc.format==="markdown"?source:epub?.chapters[p]?.html||epub?.chapters[p]?.plainText||""}
+      {(doc.format==="markdown"||doc.format==="epub") && <ReaderArticle documentId={doc.id} smartCrop={doc.format==="epub"&&doc.smartCropEnabled} source={doc.format==="markdown"?source:epub?.chapters[p]?.html||epub?.chapters[p]?.plainText||""}
         markdown={doc.format==="markdown"} plainText={doc.format==="markdown"&&/\.txt$/i.test(doc.filePath)} fontSize={textSize*zoom} lineHeight={leading}
         family={family} margin={margin} paragraphSpacing={paragraphSpacing} justified={justified} chapters={epub?.chapters} index={p} onNavigate={(to,id)=>{
           if(to===p && id && doc.format==="markdown"){jumpToHeading(id);return;}
@@ -1166,7 +1332,7 @@ function ReaderSession(props:Props){
   useEffect(()=>{
     if(props.role==="reference"||doc.format==="media")return;
     const key=(event:KeyboardEvent)=>{
-      if(event.defaultPrevented||event.isComposing||event.keyCode===229||event.altKey||event.shiftKey||!(useAexusStore.getState().platform==="macos"?event.metaKey:event.ctrlKey)||event.key.toLowerCase()!=="f")return;
+      if(event.defaultPrevented||event.isComposing||event.keyCode===229||event.altKey||event.shiftKey||!hasPrimaryModifier(event,useAexusStore.getState().platform)||event.key.toLowerCase()!=="f")return;
       const target=event.target as Element|null;
       if(!root.current?.offsetWidth||!port.current?.offsetWidth||target?.closest('dialog[open],[role="dialog"],[aria-modal="true"],[role="menu"]'))return;
       if(hasInputFocus(target)&&!target?.closest(".ar-find-bar"))return;
@@ -1181,18 +1347,18 @@ function ReaderSession(props:Props){
     const receive=(event:Event)=>{
       const detail=(event as CustomEvent<{documentID:string;isPresented?:boolean}>).detail;
       if(props.role==="reference"||props.immersive||detail?.documentID!==doc.id||!root.current?.isConnected||!port.current?.offsetWidth)return;
-      setMenu(null);setNav(value=>typeof detail.isPresented==="boolean"?detail.isPresented:!value);
+      requestNavigator(value=>typeof detail.isPresented==="boolean"?detail.isPresented:!value);
     };
     window.addEventListener("aexus-reader-navigator",receive);
     return()=>window.removeEventListener("aexus-reader-navigator",receive);
-  },[doc.id,props.role,props.immersive]);
+  },[doc.id,props.role,props.immersive,requestNavigator]);
   const excerptKeyHandler=useRef<(event:KeyboardEvent)=>void>(()=>{});
   excerptKeyHandler.current=event=>{
     if(props.role==="reference"||!port.current?.offsetWidth||busyRef.current||virtual||excerptPending||event.repeat||
       event.defaultPrevented||event.isComposing||event.keyCode===229||event.altKey||hasInputFocus(event.target))return;
     const route=useAexusStore.getState().route;
     if(route.kind==="study"&&event.target instanceof Element&&!root.current?.contains(event.target))return;
-    const mod=useAexusStore.getState().platform==="macos"?event.metaKey:event.ctrlKey;
+    const mod=hasPrimaryModifier(event,useAexusStore.getState().platform);
     if(!mod)return;
     const key=event.key.toLowerCase(),selected=selectionRef.current;
     if(!event.shiftKey&&key==="e"&&selected){
@@ -1227,18 +1393,20 @@ function ReaderSession(props:Props){
       return;
     }
     if((e.ctrlKey||e.metaKey)&&hasInputFocus(e.target))return;
-    if((e.ctrlKey||e.metaKey) && !e.shiftKey && ["[","]"].includes(e.key)){
+    const platform = useAexusStore.getState().platform;
+    const mod = hasPrimaryModifier(e, platform);
+    if(mod && !e.shiftKey && ["[","]"].includes(e.key)){
       e.preventDefault();if(e.key==="["?readerControls.canGoBack:readerControls.canGoForward)void readerControls.run("history",e.key==="["?"back":"forward").catch(report);return;
     }
-    if((e.ctrlKey||e.metaKey)&&!e.shiftKey && e.key.toLowerCase()==="g" && !props.immersive && doc.format!=="media"){
+    if(mod && !e.shiftKey && e.key.toLowerCase()==="g" && !props.immersive && doc.format!=="media"){
       const target=e.target as Element;
       if(target.closest(".ar-jump")){e.preventDefault();return;}
       if(e.repeat||target.closest('input,textarea,select,[contenteditable="true"],[role="menu"],[role="dialog"]'))return;
       e.preventDefault();setMenu("jump");return;
     }
-    if(useAexusStore.getState().platform==="macos"?e.metaKey:e.ctrlKey) {
-      const redo=e.key.toLowerCase()==="z"&&e.shiftKey || useAexusStore.getState().platform!=="macos"&&e.key.toLowerCase()==="y";
-      if(redo || e.key.toLowerCase()==="z") {e.preventDefault();if(redo?inkHistory.canRedo:inkHistory.canUndo)void (redo?inkHistory.redo():inkHistory.undo());return;}
+    if(mod) {
+      const redo=e.key.toLowerCase()==="z"&&e.shiftKey || platform!=="macos"&&!e.shiftKey&&e.key.toLowerCase()==="y";
+      if(redo || (!e.shiftKey && e.key.toLowerCase()==="z")) {e.preventDefault();if(redo?inkHistory.canRedo:inkHistory.canUndo)void (redo?inkHistory.redo():inkHistory.undo());return;}
     }
     if(e.ctrlKey||e.metaKey)return;
     if(e.key==="Escape"){
@@ -1253,15 +1421,17 @@ function ReaderSession(props:Props){
       if(surfaces.some(surface=>surface&&!surface.matches(".ar-excerpt-hud")&&!ownsMenu(surface)))return;
       if(menu&&!surfaces.some(surface=>surface?.matches(".ar-excerpt-hud"))){e.preventDefault();e.stopPropagation();setMenu(null);return;}
       if(moreExcerpt||fullPalette){e.preventDefault();e.stopPropagation();setMoreExcerpt(false);setFullPalette(false);return;}
+      if(note){e.preventDefault();e.stopPropagation();closeMarginNote();return;}
       // Editors and nested dialogs retain their own dismissal and draft lifecycle.
-      if(excerptPending||note||textbox||virtual||fold?.scope===foldScope)return;
+      if(excerptPending||textbox||virtual||fold?.scope===foldScope)return;
       // A plain Escape belongs to the workspace's immersive exit command.
       if(props.immersive&&!busyRef.current&&!pick&&!draft&&clipStart===null&&!window.getSelection()?.toString())return;
       e.preventDefault();e.stopPropagation();foldRequest.current++;
       if(busyRef.current)selectionOwner.cancel();else clearExcerptSelection();
       return;
     }
-    if((e.target as Element).closest("input,textarea,button,select,video,[contenteditable=true],[role=dialog],[role=menu]"))return;
+    if((e.target as Element).closest("input,textarea,button,select,video,audio,[contenteditable=true],[role=dialog],[role=menu]"))return;
+    if(doc.format==="media")return;
     if(doc.format==="markdown"||doc.format==="epub"){
       const selected=Boolean(window.getSelection()?.toString());
       if(mode==="continuous" && !e.shiftKey && !selected && (e.key==="ArrowDown"||e.key==="ArrowUp")){
@@ -1327,11 +1497,11 @@ function ReaderSession(props:Props){
     navigatorOpen:nav,navigatorTab:navTab,penOpen:menu==="pen",displayOpen:menu==="display",findOpen,
     canUndoInk:inkHistory.canUndo,canRedoInk:inkHistory.canRedo,undoInk:()=>void inkHistory.undo(),redoInk:()=>void inkHistory.redo(),
     resetRecall:()=>window.dispatchEvent(new CustomEvent("aexus-reader-recall-reset",{detail:{documentID:doc.id}})),setPenOpen:open=>setMenu(open?"pen":null),
-    toggleNavigator:()=>{setMenu(null);setNav(value=>!value);},
-    selectNavigatorTab:index=>{setMenu(null);setNavTab(index);setNav(true);},
+    toggleNavigator:()=>requestNavigator(value=>!value),
+    selectNavigatorTab:index=>requestNavigator(true,index),
     togglePen:()=>popup("pen"),toggleDisplay:()=>popup("display"),openPageJump:()=>popup("jump"),openFind:()=>findActions.current.open(),
   };
-  const unsavedReaderEdit=Boolean(editedNote||excerptPending||busy||inkHistory.pending||fold?.scope===foldScope||editedTextbox||clipStart!==null);
+  const unsavedReaderEdit=Boolean(editedNote||excerptPending||navDirty||busy||inkHistory.pending||fold?.scope===foldScope||editedTextbox||clipStart!==null);
   const pendingOutsideVirtual=unsavedReaderEdit||!!draft;
   const surface=useReaderOrganizerSurface({host:organizer,root,port,navTab,setTab:setNavTab,showNavigator:()=>setNav(true),
     prepare:()=>{
@@ -1342,7 +1512,7 @@ function ReaderSession(props:Props){
       }
       setMenu(null);setFindOpen(false);clearExcerptSelection();flush();return true;
     }});
-  const finder=nav && <ReaderNavigator onExpandOrganizer={props.immersive?undefined:surface.expand} removeExcerpt={removeExcerpt} openCard={openLinkedCard} doc={doc} standalone={directDocument} tab={navTab} setTab={setNavTab} toc={toc} tocBusy={busy} tocScope={tocScope} tocEditing={tocEditing} tocChapters={tocChapters} tocImport={props.onImportTOC&&study?tocImport:undefined} foldControls={foldControls} page={page}
+  const finder=nav && <ReaderNavigator onDirtyChange={setNavDirty} onDirtyBookmarkPage={handleDirtyBookmarkPage} onExpandOrganizer={props.immersive?undefined:surface.expand} removeExcerpt={removeExcerpt} openCard={openLinkedCard} doc={doc} standalone={directDocument} tab={navTab} setTab={setNavTab} toc={toc} tocBusy={busy} tocScope={tocScope} tocEditing={tocEditing} tocChapters={tocChapters} tocImport={props.onImportTOC&&study?tocImport:undefined} foldControls={foldControls} page={page}
         excerpts={excerpts} ink={visibleInk} inkLayers={activeInkLayers} notes={notes} go={go} pick={select} toggleBookmark={bookmarkAt} locateInk={locateInk} reorganize={organizePage} layers={layerControls}
         editNote={editNote} addFold={()=>openFoldEditor()}
         removeFold={removeFold}/>;
@@ -1355,7 +1525,7 @@ function ReaderSession(props:Props){
     data-reader-annotation-count={ink.length} data-reader-note-count={notes.length} className={"ar-reader"+(props.role==="reference"?" ar-reader-reference":"")} tabIndex={0} onKeyDown={keyDown} aria-label={t("文档阅读器","Document reader")}>
     {!props.immersive && (!props.directToolbar||props.headerCenter) && <header className={"ar-reader-header"+(props.headerToolbar?" ar-study-header":"")}>
       {props.headerToolbar ? props.headerToolbar(toolbarActions) : <>
-        {!props.directToolbar && <><button type="button" title={t("文档导航","Document navigator")} aria-expanded={nav} onClick={()=>setNav(!nav)}><List size={16}/></button>
+        {!props.directToolbar && <><button type="button" title={t("文档导航","Document navigator")} aria-expanded={nav} onClick={()=>requestNavigator(value=>!value)}><List size={16}/></button>
         <button className="ar-menu-trigger" title={t("阅读显示","Reader display")} aria-expanded={menu==="display"} onClick={()=>popup("display")}><BookOpen size={15}/></button></>}
         <div className="ar-reader-tabs">{props.headerCenter??<span title={doc.title}><FileText size={13}/>{doc.title}</span>}</div>
         {props.headerRightExtra}
@@ -1386,7 +1556,7 @@ function ReaderSession(props:Props){
           void leaveNotebookFor({kind:"document",documentId:ref.documentID,initialPage:ref.pageIndex});
         }}>{t("打开来源页","Open source page")}</button>}
         <button onClick={bookmark}><Bookmark size={14}/>{doc.bookmarks.includes(page)?t("移除书签","Remove bookmark"):t("添加书签","Add bookmark")}</button>
-        <button onClick={()=>setMenu("pen")}><Layers size={14}/>{t("画笔及图层","Pen and layers")}</button>
+        {doc.format!=="media" && <button onClick={()=>setMenu("pen")}><Layers size={14}/>{t("画笔及图层","Pen and layers")}</button>}
     </div>}
     {menu==="pen" && <ReaderPenBox doc={doc} page={page} canUndo={inkHistory.canUndo} undo={()=>void inkHistory.undo()}
       tool={toolMode} tools={supportedReaderTools(doc.format)} color={color} onTool={props.onToolChange} onColor={props.onSelectColor}
@@ -1401,10 +1571,10 @@ function ReaderSession(props:Props){
       retryRows={()=>{setError("");setReload(n=>n+1);}} onReturn={surface.collapse}
       onOpen={(selections,target)=>setVirtual({mode:target?"append":"create",selections,target})}/>}
     <div className="ar-reader-body">
-      {nav && (props.immersive ? <div className="ar-immersive-finder" role="dialog" aria-label={t("书页查找", "Page finder")} onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();setNav(false);}}}><button type="button" aria-label={t("关闭书页查找", "Close page finder")} onClick={()=>setNav(false)}><X size={12}/></button>{finder}</div> : finder)}
+      {nav && (props.immersive ? <div className="ar-immersive-finder" role="dialog" aria-label={t("书页查找", "Page finder")} onKeyDown={e=>{if(e.key==="Escape"&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();e.stopPropagation();requestNavigator(false);}}}><button type="button" aria-label={t("关闭书页查找", "Close page finder")} onClick={()=>requestNavigator(false)}><X size={12}/></button>{finder}</div> : finder)}
       <div className="ar-reader-viewport-column" data-pdf-viewport={doc.format==="pdf"}>
       <div className="ar-reader-surface">
-      <div className="ar-reader-scroll" ref={port} tabIndex={0} onScroll={epub&&!pairedReference?()=>remember(page):undefined} data-space-pan={spacePan||undefined}
+      <div className="ar-reader-scroll" ref={port} tabIndex={0} onScroll={epub&&!pairedReference?()=>remember(page):doc.format==="markdown"&&!pairedReference?rememberMarkdownScroll:undefined} data-space-pan={spacePan||undefined}
         onKeyUp={e=>{if(e.key===" ")setSpacePan(false);}} onBlur={()=>setSpacePan(false)} style={{filter:Number(settings["reader.brightness"]??1)<1?"brightness("+Math.max(.25,Number(settings["reader.brightness"]))+")":undefined}}>
         {!contentReady && !error && <div className="ar-reader-message" role="status">{t("正在打开文档…","Opening document…")}</div>}
         {contentReady && count===0 && <div className="ar-reader-message">{t("这份文档没有可阅读的页面","This document contains no pages")}</div>}
@@ -1422,7 +1592,7 @@ function ReaderSession(props:Props){
             onSeeked={e=>{const el=e.currentTarget,range=clipPlayback.current;if(range && (el.currentTime*1000<range.startMs-50 || el.currentTime*1000>range.endMs+50))clipPlayback.current=null;if(el.duration)remember(0,Math.round(el.currentTime*1000),el.duration*1000);}}/>
           <div><button disabled={!mediaDuration} onClick={()=>setClipStart(Math.round((media.current?.currentTime??0)*1000))}>{t("标记起点","Mark start")} {clipStart!==null?formatTime(clipStart):""}</button>
             {clipStart!==null&&<button type="button" disabled={busy||excerptPending} onClick={clearExcerptSelection}>{t("取消标记","Cancel mark")}</button>}
-            <button disabled={clipStart===null||!loaded} onClick={()=>{const end=Math.round((media.current?.currentTime??0)*1000);if(clipStart===null)return;
+            <button disabled={clipStart===null||!loaded||busy} onClick={()=>{if(!guardExcerptPending())return;const end=Math.round((media.current?.currentTime??0)*1000);if(clipStart===null)return;
               if(end<=clipStart){report(t("终点必须晚于起点","The clip must end after its start"));return;}
               selectionOwner.begin();setPick(null);
               setDraft({kind:"mediaClip",page:0,text:doc.title+" · "+formatTime(clipStart)+"–"+formatTime(end),rects:[],mediaRange:{startMs:clipStart,endMs:end}});
@@ -1441,7 +1611,7 @@ function ReaderSession(props:Props){
       {!surface.expanded && progressRail}
       </div>
       {note && <aside className="ar-note-editor" role="dialog" aria-label={t("页边笔记","Margin note")}>
-        <div className="ar-pop-head"><strong>{t("页边笔记","Margin note")} · {note.pageIndex+1}</strong><button title={t("关闭","Close")} onClick={()=>setNote(null)}><X size={14}/></button></div>
+        <div className="ar-pop-head"><strong>{t("页边笔记","Margin note")} · {note.pageIndex+1}</strong><button title={t("关闭","Close")} onClick={closeMarginNote}><X size={14}/></button></div>
         <NotePaper key={note.id} note={note} widthPt={noteEditorWidth} disabled={busy} update={edit=>setNote(current=>current && current.id===note.id?edit(current):current)}/>
         {conflict?.id===note.id && <div className="ar-note-conflict" role="status">
           <p>{conflict.latest?t("另一个窗口已修改笔记；此处保留了你的编辑。","The note changed in another window. Your edits are preserved here."):
@@ -1463,7 +1633,7 @@ function ReaderSession(props:Props){
             throw error;
           }
         })}>{t("保存笔记","Save note")}</button>
-        {notes.some(n=>n.id===note.id) && <button disabled={busy || conflict?.id===note.id} onClick={()=>void exclusive(async()=>{await api.deleteExtendedNote(note.id,note.revision);if(alive.current){setNotes(ns=>ns.filter(n=>n.id!==note.id));setNote(null);}})}>{t("删除笔记","Delete note")}</button>}
+        {notes.some(n=>n.id===note.id) && <button disabled={busy || conflict?.id===note.id} onClick={()=>deleteMarginNote(note)}>{t("删除笔记","Delete note")}</button>}
       </aside>}
     </div>
     {!surface.expanded && (pick||draft) && <section ref={hud} className="ar-reader-pop ar-excerpt-hud" role="dialog" aria-label={t("摘录","Excerpt")}
@@ -1472,15 +1642,23 @@ function ReaderSession(props:Props){
       <ReaderExcerptActions ref={excerptActions} excerpt={pick} text={excerptContent(selectedExcerpt)} selectionOwner={selectionOwner}
         selectionKey={selectedExcerpt?JSON.stringify([excerptPage(selectedExcerpt),selectedExcerpt.kind,selectedExcerpt.rects,selectedExcerpt.mediaRange??null]):""} pdf={doc.format==="pdf"} direct={directDocument} color={pick?.colorIndex??color} busy={busy}
         fullPalette={fullPalette} more={moreExcerpt} onDismissMore={()=>setMoreExcerpt(false)} onPalette={()=>{setFullPalette(value=>!value);setMoreExcerpt(false);}} onMore={()=>{setMoreExcerpt(value=>!value);setFullPalette(false);}}
-        onColor={index=>{props.onSelectColor?.(index);if(draft)void commitDraft(draft,index);else void saveExcerptPatch({colorIndex:index});}}
+        onColor={index=>{
+          if(draft && excerptPendingRef.current){
+            toast(t("请先保存或关闭当前摘录评论/识别编辑","Save or close the current excerpt comment or OCR draft first"));
+            return;
+          }
+          props.onSelectColor?.(index);
+          if(draft)void commitDraft(draft,index);else void saveExcerptPatch({colorIndex:index});
+        }}
         onCopy={copySelectedExcerpt} onExcerpt={addSelectedExcerpt}
-        onExtend={extendSelectedExcerpt} onRemove={()=>{if(pick)removeExcerpt(pick);}} onSave={saveExcerptPatch} onClose={clearExcerptSelection} onPending={setExcerptPending}
+        onExtend={extendSelectedExcerpt} onRemove={()=>{if(pick)removeExcerpt(pick);}} onSave={saveExcerptPatch} onClose={()=>{if(!guardExcerptPending())return;clearExcerptSelection();}} onPending={setExcerptPending}
         menu={{margin:pageMargin,setMargin:setPageMargin,merge:study?mergeSelectedExcerpt:undefined,title:titleFromSelectedExcerpt,
           fold:foldSelectedExcerpt,canFold:Boolean(selectedExcerpt?.rects.length),reorganize:reorganizeSelectedExcerpt,insertContents:insertExcerptContents,
           recognize:recognizeSelectedExcerpt,canRecognize:["pdf","image"].includes(doc.format)&&Boolean(selectedExcerpt?.rects.length),
           applyText:applyRecognizedText,editCard:editSelectedCard,lookup:lookupSelectedExcerpt,search:()=>researchSelectedExcerpt(true),
           speak:()=>speech.toggle(excerptContent(selectionRef.current)),canSpeak:speech.supported,research:()=>researchSelectedExcerpt(),
           extras:pick?.mediaRange?[{id:"play",title:t("播放片段","Play clip"),run:()=>{
+            if(!guardExcerptPending())return;
             const el=media.current,range=pick.mediaRange;if(!el||!range)return;clipPlayback.current=range;
             el.currentTime=range.startMs/1000;void el.play().catch(report);clearExcerptSelection();
           }}]:[]}}/>
@@ -1490,8 +1668,22 @@ function ReaderSession(props:Props){
       <header className="ax-head"><h2>{definition.title}</h2><button type="button" className="ax-icon" aria-label={t("关闭","Close")} onClick={()=>setDefinition(null)}><X size={15}/></button></header>
       <p className="ar-lookup-definition">{definition.body}</p>
     </CommonDialog>}
-    {textbox && <form className="ar-reader-pop ar-reader-settings" role="dialog" aria-label={t("文本框批注","Text annotation")} onSubmit={e=>{e.preventDefault();if(!textbox.textContent?.trim())return;void exclusive(async()=>{if(await inkHistory.save(textbox) && alive.current)setTextbox(null);});}}>
-      <label>{t("文本框批注","Text annotation")}<textarea autoFocus required value={textbox.textContent??""} onChange={e=>setTextbox({...textbox,textContent:e.target.value})}/></label><div><button type="button" disabled={busy} onClick={()=>setTextbox(null)}>{t("取消","Cancel")}</button><button disabled={busy||!textbox.textContent?.trim()}>{t("保存","Save")}</button></div></form>}
+    {textbox && <form className="ar-reader-pop ar-reader-settings ar-textbox-editor" role="dialog" aria-label={t("文本框批注","Text annotation")} onKeyDown={e=>{
+      if(e.key==="Escape"&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229&&!busy){
+        e.preventDefault();e.stopPropagation();
+        if(editedTextbox){
+          void confirmMarginAction(t("放弃文本框批注","Discard text annotation"),t("当前文本框有未保存的内容，确定放弃吗？","This text annotation has unsaved text. Discard it?"),t("放弃","Discard"))
+            .then(ok=>{if(ok&&alive.current)setTextbox(null);});
+        }else setTextbox(null);
+      }
+    }} onSubmit={e=>{e.preventDefault();if(!textbox.textContent?.trim())return;void exclusive(async()=>{if(await saveInk(textbox) && alive.current)setTextbox(null);});}}>
+      <label className="ar-textbox-field"><span>{t("文本框批注","Text annotation")}</span><textarea autoFocus required readOnly={busy} rows={3} value={textbox.textContent??""} onChange={e=>setTextbox({...textbox,textContent:e.target.value})}/></label>
+      <div className="ar-textbox-actions"><button type="button" disabled={busy} onClick={()=>{
+        if(editedTextbox){
+          void confirmMarginAction(t("放弃文本框批注","Discard text annotation"),t("当前文本框有未保存的内容，确定放弃吗？","This text annotation has unsaved text. Discard it?"),t("放弃","Discard"))
+            .then(ok=>{if(ok&&alive.current)setTextbox(null);});
+        }else setTextbox(null);
+      }}>{t("取消","Cancel")}</button><button className="ar-primary-btn" disabled={busy||!textbox.textContent?.trim()}>{t("保存","Save")}</button></div></form>}
     {virtual && <VirtualPages key={virtual.id} doc={doc} page={page} mode={virtual.mode} study={study}
       target={virtual.target} selection={virtual.selection} selections={virtual.selections} {...virtualBindings}/>}
     {fold&&fold.scope===foldScope&&<ReaderPDFFoldEditor key={fold.session.key} scopeKey={foldScope}

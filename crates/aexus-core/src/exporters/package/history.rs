@@ -186,14 +186,14 @@ pub(super) fn read_indices(
 ) -> Result<Vec<HistoryEntry>> {
     if let Some(path) = manifest["versionHistoryPath"].as_str() {
         ensure!(
-            path == "History/index.json" && stage.join(path).is_file(),
+            path == "History/index.json" && crate::portable_path::join_portable(stage, path).is_file(),
             "学习包原生版本清单无效"
         );
     }
     let mut entries = Vec::new();
     let mut ids = BTreeSet::new();
     for &(path, native) in indices {
-        let file = stage.join(path);
+        let file = crate::portable_path::join_portable(stage, path);
         if !file.exists() {
             continue;
         }

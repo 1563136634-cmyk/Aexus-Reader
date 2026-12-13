@@ -57,7 +57,12 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
     void setSetting(key,String(value)).catch(error => showToast(String(error)));
   }
   const setSidebar = (value: boolean) => { if(value !== sidebar) changeVisibility("reader.library-visible",value); };
-  const setImmersive = (value: boolean) => { if(value !== immersive) changeVisibility("reader.immersive",value); };
+  const setImmersive = (value: boolean): boolean => {
+    if (value === immersive) return true;
+    if (!canLeaveReader()) return false;
+    changeVisibility("reader.immersive", value);
+    return true;
+  };
   const [surface, setSurface] = useState<"picker" | "appearance" | "attach" | "pdf-export" | null>(null);
   const [tool, setTool] = useState<ReaderToolMode>("selectText");
   const [color, setColor] = useState(1);
@@ -130,21 +135,22 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
   },[documentId,tabCount,showTabs,immersive,ready]);
   const leave = (section: "documents" | "versions") => leaveNotebookFor({kind:"library",section});
   const goHome = () => void leave("documents");
-  const openDoc = (id: string) => {
+  const openDoc = (id: string): boolean => {
     setSurface(null);
-    if (id === documentId || !byId.has(id) || !canLeaveReader()) return;
+    if (id === documentId || !byId.has(id) || !canLeaveReader()) return false;
     setOpenIds(ids => ids.includes(id) ? ids : [...ids, id]);
     setRoute({ kind: "document", documentId: id });
+    return true;
   };
-  function closeTab(id: string) {
+  function closeTab(id: string): Promise<void> {
     const ids = getStandaloneReaderTabIDs();
     const index = ids.indexOf(id);
-    if (index < 0 || (id === documentId && !canLeaveReader())) return;
+    if (index < 0 || (id === documentId && !canLeaveReader())) return Promise.resolve();
     const next = ids.filter(v => v !== id);
     setOpenIds(next);
-    if (id !== documentId) return;
-    if (next.length) openDoc(next[Math.min(index, next.length - 1)]);
-    else goHome();
+    if (id !== documentId) return Promise.resolve();
+    if (next.length) { openDoc(next[Math.min(index, next.length - 1)]); return Promise.resolve(); }
+    return leave("documents");
   }
 
   const importFiles = useCallback(async () => {
@@ -209,6 +215,7 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
     const id=doc.id;
     setSurface(null);
     if (immersive) {
+      if (!canLeaveReader()) return;
       try {await setSetting("reader.immersive","false");}
       catch(error) {showToast(String(error));return;}
     }
@@ -234,6 +241,7 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
     const reader=root.current?.querySelector<HTMLElement>('.ar-reader[data-reader-role="primary"]');
     const isPresented=immersive || reader?.dataset.navigatorEnabled!=="true";
     if (immersive) {
+      if (!canLeaveReader()) return;
       try {await setSetting("reader.immersive","false");}
       catch(error) {showToast(String(error));return;}
     }
@@ -259,8 +267,8 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
 
   const toggleRecallMask=useCallback(()=>{
     const enabled=useAexusStore.getState().settings["excerpt.recall-mask"]!=="true";
-    void setSetting("excerpt.recall-mask",String(enabled)).then(()=>{
-      showToast(enabled?t("已开启荧光笔遮挡回忆模式","Recall mask enabled"):t("已关闭荧光笔遮挡回忆模式","Recall mask disabled"));
+    void setSetting("excerpt.recall-mask",String(enabled)).then(ok=>{
+      if(ok)showToast(enabled?t("已开启荧光笔遮挡回忆模式","Recall mask enabled"):t("已关闭荧光笔遮挡回忆模式","Recall mask disabled"));
     }).catch(error=>showToast(String(error)));
   },[setSetting,showToast,t]);
 
@@ -268,7 +276,14 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
     function nativeAction(ev: Event) {
       const id = (ev as CustomEvent<string>).detail;
       if (window.document.querySelector("dialog[open]")) return;
-      if (id === "view.toggle_sidebar") { setImmersive(false); setSidebar(!sidebar); }
+      if (id === "view.toggle_sidebar") {
+        if (immersive) {
+          if (!setImmersive(false)) return;
+          setSidebar(true);
+        } else {
+          setSidebar(!sidebar);
+        }
+      }
       if (id === "file.import_docs") void importFiles();
       if (id === "export.pdf" && useAexusStore.getState().route.kind === "document") {
         if (doc?.format === "pdf") setSurface("pdf-export");
@@ -287,7 +302,12 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
       pendingAppearance.current = request;
       setAppearanceRequest(request);
       if (request.isPresented) {
-        setImmersive(false);
+        if (!setImmersive(false)) {
+          pendingAppearance.current = null;
+          setAppearanceRequest(null);
+          finishPresentation(request, false, "Finish the current reader edit before leaving immersive mode");
+          return;
+        }
         setSurface("appearance");
       } else {
         setSurface(current => current === "appearance" ? null : current);
@@ -400,7 +420,10 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
     }
     if (target && target !== documentId) throw new Error("Open the requested document first");
     const openResearch = async () => {
-      if (immersive) await setSetting("reader.immersive","false");
+      if (immersive) {
+        if (!canLeaveReader()) throw new Error("Finish the current reader edit first");
+        await setSetting("reader.immersive","false");
+      }
       assertLiveDocument(request,host,documentId);
       if (!research) await setSetting("reader.inspector-visible","true");
       await confirmReaderChrome(request,host,documentId,() => {
@@ -431,7 +454,10 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
     if (immersive && command !== "reader.immersive") throw new Error("Exit immersive reading before changing hidden controls");
     const next = request.args.value === undefined ? option.current : readerBoolean(request.args.value,option.current);
     return (async () => {
-      if (next !== option.current) await setSetting(option.key,String(next));
+      if (next !== option.current) {
+        if (command === "reader.immersive" && !canLeaveReader()) throw new Error("Finish the current reader edit first");
+        await setSetting(option.key,String(next));
+      }
       await confirmReaderChrome(request,host,documentId,() => {
         const control = host.querySelector<HTMLElement>(option.selector);
         return Boolean(control?.getClientRects().length) === next;
@@ -452,6 +478,7 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
   }
   function toggleResearch() {
     const next=immersive || !research, query=selectedTerm.current;
+    if (immersive && !canLeaveReader()) return;
     void (async()=>{
       if (immersive) await setSetting("reader.immersive","false");
       if (mountedDocument.current!==documentId || !root.current?.isConnected) return;
@@ -545,7 +572,7 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
       {sidebar && !immersive && <DocumentBrowser {...browserProps} kind="sidebar" onClose={() => setSidebar(false)} />}
       <main className="doc-ws-stage">
         <DocumentReaderPane key={doc.id} organizer={organizer} document={doc} studySetId="" toolMode={activeTool}
-          onToolChange={setTool} onExcerptCreated={()=>setExcerptRevision(v=>v+1)} activeColorIndex={color} onSelectColor={setColor}
+          onToolChange={setTool} onExcerptCreated={()=>setExcerptRevision(v=>v+1)} onExcerptChanged={()=>setExcerptRevision(v=>v+1)} activeColorIndex={color} onSelectColor={setColor}
           initialPage={initialPage ?? (researchLocation.current?.docId===documentId ? researchLocation.current.pageIndex : tabPages.current.get(documentId))}
           onPageCommitted={rememberPage} jumpRequest={jump?.documentId === documentId ? jump : null} immersive={immersive}
           onDocumentUpdated={() => { void refreshLibrary().catch(err => showToast(String(err))); }}
@@ -578,8 +605,7 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
         onJump={(id,pageIndex,excerptId)=>{
           if (!docs.some(d=>d.id === id)) {showToast(t("找不到原文文档","Source document unavailable"));return;}
           if (id === documentId) {setJump({documentId:id,pageIndex,excerptId,nonce:++pageNonce.current});return;}
-          researchLocation.current={docId:id,pageIndex,excerptId};
-          openDoc(id);
+          if (openDoc(id)) researchLocation.current={docId:id,pageIndex,excerptId};
         }}/>}
     </div>
     {surface === "picker" && <DocumentBrowser {...browserProps} kind="picker" onClose={() => setSurface(null)} />}

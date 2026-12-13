@@ -1,6 +1,6 @@
-.mm-host,.mm-workspace,.mm-detail{display:flex;flex-direction:column;position:relative;flex:1 1 0%;min-width:0;min-height:0;width:100%;height:100%;color:var(--primary-text);background:var(--mindmap-bg,var(--window-bg));font:13px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+.mm-host,.mm-workspace,.mm-detail{display:flex;flex-direction:column;position:relative;flex:1 1 0%;min-width:0;min-height:0;width:100%;height:100%;color:var(--primary-text);background:var(--mindmap-bg,var(--window-bg));font:13px var(--font-sans)}
 .mm-workspace{isolation:isolate;overflow:hidden;outline:none;container-type:inline-size;container-name:mindmap-workspace}
-.mm-workspace.mm-zen{position:fixed;inset:0;z-index:999;width:100vw;height:100vh}
+.mm-workspace.mm-zen{position:fixed;inset:0;z-index:820;width:100vw;height:100vh}
 .mm-body,.mm-content{display:flex;flex:1;position:relative;min-height:0;min-width:0;overflow:hidden}
 /* SwiftUI places both the editor edge and its divider on the current display's pixel grid. */
 @supports (flex-basis: round(nearest, 42%, 1px)) {
@@ -13,14 +13,17 @@
 .mm-surface{position:relative;min-width:0;min-height:0;flex:1;height:100%}
 .mm-bar,.mm-tools,.mm-sheetbar{display:flex;align-items:center;flex-shrink:0;min-width:0;gap:4px;background:var(--toolbar-bg);border-block-end:1px solid var(--divider)}
 .mm-bar{height:34px;padding-inline:7px;overflow-x:auto;scrollbar-width:none}
+.mm-bar::-webkit-scrollbar{display:none}
 .study-shell .mm-workspace>.mm-bar{background:var(--doc-tab-bg);padding-inline:8px}
+.mm-workspace.mm-zen[data-platform="macos"]>.mm-bar,.study-shell .mm-workspace.mm-zen[data-platform="macos"]>.mm-bar{padding-left:78px}
 .mm-workspace>.mm-bar,.mm-workspace>.mm-sheetbar{border-block:0}
 .mm-workspace-rule{flex:none;height:var(--mm-rule-height,var(--hairline,.5px));background:var(--divider)}
 .mm-bar button,.mm-mode,.mm-sheetbar button,.mm-tools button,.mm-pop button,.mm-error button,.mm-menu button,.mm-tree-row button,.mm-searchbox button,.mm-detail button{font:inherit;color:inherit;line-height:1.2;border-radius:5px;cursor:pointer}
 .mm-bar button,.mm-sheetbar button,.mm-tree-row button{display:inline-flex;align-items:center;justify-content:center;gap:4px;background:transparent;white-space:nowrap;border:0;min-width:24px;min-height:24px;padding:3px 5px}
 .mm-bar button,.mm-mode{font-weight:550;font-size:12px}
 .mm-bar button:hover,.mm-sheetbar button:hover,.mm-tree-row button:hover,.mm-menu button:hover,.mm-searchbox button:hover{background:var(--subtle-surface,var(--divider))}
-.mm-bar button[aria-pressed=true],.mm-tools button[aria-pressed=true]{color:var(--accent);background:var(--selection-fill)}
+.mm-bar button[aria-pressed=true],.mm-tools button[aria-pressed=true]{color:var(--primary-text);background:var(--selection-fill)}
+.mm-bar button[aria-pressed=true] svg,.mm-tools button[aria-pressed=true] svg{color:var(--accent)}
 .mm-spacer{flex:1;min-width:0}
 .mm-mode select,.mm-tools select,.mm-tools input,.mm-pop input,.mm-sheetbar input{border:1px solid var(--divider);background:var(--card-bg);color:inherit;border-radius:5px;min-width:0;padding:3px 5px;font:inherit}
 .mm-mode{position:relative;flex:none;font-size:11.5px;font-weight:500}
@@ -31,7 +34,8 @@
 .mm-bar .mm-excerpt-picker{transition:background-color 110ms ease-out,box-shadow 110ms ease-out,color 110ms ease-out}
 .mm-mode select:hover,.mm-bar .mm-excerpt-picker:hover{background:var(--hover-fill)}
 .mm-excerpt-controls{display:flex;align-items:center;gap:3px;flex:none}
-.mm-bar .mm-excerpt-picker[data-active=true]{color:var(--accent);font-weight:600;background:var(--selection-fill);box-shadow:inset 0 0 0 var(--hairline,.5px) color-mix(in srgb,var(--accent) 45%,transparent)}
+.mm-bar .mm-excerpt-picker[data-active=true]{color:var(--primary-text);font-weight:600;background:var(--selection-fill);box-shadow:inset 0 0 0 var(--hairline,.5px) color-mix(in srgb,var(--accent) 45%,transparent)}
+.mm-bar .mm-excerpt-picker[data-active=true] svg{color:var(--accent)}
 .mm-bar .mm-excerpt-clear,.mm-bar .mm-excerpt-clear:hover{min-width:20px;width:20px;height:24px;padding:0;background:transparent;color:var(--secondary-text)}
 @media(prefers-reduced-motion:reduce){.mm-mode select,.mm-bar .mm-excerpt-picker{transition:none}}
 .mm-mode-segments,.mm-toolbar-history,.mm-toolbar-annotations,.mm-toolbar-markers{display:none}
@@ -48,6 +52,7 @@
 @container mindmap-workspace (max-width:459px){.mm-bar>button>span{display:none}}
 .mm-sheetbar,.mm-foot{height:34px;border:0;border-top:1px solid var(--divider);background:var(--toolbar-bg);padding:0 10px;color:var(--secondary-text)}
 .mm-sheetbar>div{display:flex;align-items:center;gap:3px;overflow:auto;flex:1;scrollbar-width:none}
+.mm-sheetbar>div::-webkit-scrollbar{display:none}
 .mm-sheetbar button{max-width:185px;display:block;overflow:hidden;text-overflow:ellipsis;font-size:12px}
 .mm-sheetbar button[aria-current=true]{background:var(--card-bg);color:var(--primary-text);box-shadow:inset 0 0 0 1px var(--divider);font-weight:600}
 .mm-sheetbar small{white-space:nowrap;font-size:11px}.mm-sheetbar input{width:105px}

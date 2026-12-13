@@ -2,7 +2,11 @@ import type { Flashcard } from "../../types/aexus";
 import { splitClozes, type ClozePart } from "../common/clozeText";
 
 export function headingKey(text: string): string {
-  return text.trim().replace(/(?:(?:\.\.\.|…)\s*)+$/u, "").replace(/\s+/gu, " ").toLocaleLowerCase();
+  return text.trim()
+    .replace(/\s*\(\d+\/\d+\)\s*$/u, "")
+    .replace(/(?:(?:\.\.\.|…)\s*)+$/u, "")
+    .replace(/\s+/gu, " ")
+    .toLocaleLowerCase();
 }
 
 export function headingDuplicates(heading: string, body: string): boolean {
@@ -39,7 +43,17 @@ export function clozeHeading(card: Flashcard, parts: ClozePart[], revealed: bool
   const body = parts.map(part => part.text).join("");
   const masked = parts.map(part => part.group === undefined ? part.text : "[…]").join("");
   if (!card.frontTitle || headingDuplicates(card.frontTitle, body) || headingDuplicates(card.frontTitle, masked)) return "";
-  if (!revealed) return card.frontTitle;
+  if (!revealed) {
+    const titleLower = card.frontTitle.toLocaleLowerCase();
+    const maskedLower = masked.toLocaleLowerCase();
+    const leaksHidden = parts.some(part => {
+      if (part.group === undefined) return false;
+      const ans = part.text.trim().toLocaleLowerCase();
+      return ans.length >= 2 && titleLower.includes(ans) && !maskedLower.includes(ans);
+    });
+    if (leaksHidden) return "";
+    return card.frontTitle;
+  }
   if (card.frontTitle.includes("{{")) return plain(card.frontTitle);
   if (card.frontTitle.includes("[…]") || card.frontTitle.includes("[...]")) return body.split("\n")[0] || body;
   return card.frontTitle;

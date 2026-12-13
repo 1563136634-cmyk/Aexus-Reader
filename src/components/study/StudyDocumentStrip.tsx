@@ -12,6 +12,7 @@ import { isDarkTheme } from "../../types/themePresets";
 import type { DirectReaderActions } from "../reader/DocumentReaderPane";
 import { DocumentCover } from "../library/ShelfItem";
 import { ReaderGlyph, type ReaderGlyphKind } from "../common/ReaderGlyph";
+import { shortcutKeyLabel } from "../common/ShortcutCatalog";
 import { Popup } from "./StudyControls";
 import { ReaderPopoverMenu } from "./StudyPopoverPanels";
 
@@ -88,16 +89,16 @@ function AttachedNotebookControl({ document, study, referenceID, onShow, onClose
           id: "unlink",
           title: t("解除附属关系", "Unlink notebook"),
           items: [
-            { id: "keep", title: t("解除并保留笔记本", "Unlink and keep notebook"), icon: "notebook", disabled: busy, onClick: () => void perform(async () => { await refresh(await api.unbindAttachedNotebook(study.id, pair, false), false); if (referenceID === otherID) onClose(); }) },
-            { id: "trash", title: t("解除并移入回收站", "Unlink and move to Trash"), icon: "trash", destructive: true, disabled: busy, onClick: () => void perform(async () => { await refresh(await api.unbindAttachedNotebook(study.id, pair, true), false); if (referenceID === otherID) onClose(); }) },
-            { id: "cancel", title: t("取消", "Cancel"), disabled: busy, onClick: () => setUnlink(false) },
+            { id: "keep", title: t("解除并保留笔记本", "Unlink and keep notebook"), icon: "notebook", disabled: busy, keepOpen: true, onClick: () => void perform(async () => { await refresh(await api.unbindAttachedNotebook(study.id, pair, false), false); if (referenceID === otherID) onClose(); }) },
+            { id: "trash", title: t("解除并移入回收站", "Unlink and move to Trash"), icon: "trash", destructive: true, disabled: busy, keepOpen: true, onClick: () => void perform(async () => { await refresh(await api.unbindAttachedNotebook(study.id, pair, true), false); if (referenceID === otherID) onClose(); }) },
+            { id: "cancel", title: t("取消", "Cancel"), disabled: busy, keepOpen: true, onClick: () => setUnlink(false) },
           ],
         }] : pair ? [{
           id: "attached",
           title: t("附属笔记本", "Attached notebook"),
           items: [
             { id: "toggle", title: referenceID === otherID ? t("关闭附属笔记本", "Close attached notebook") : t("打开附属笔记本", "Open attached notebook"), icon: "notebook", disabled: busy, onClick: () => { if (referenceID === otherID) onClose(); else onShow(pair.sourceDocumentID, pair.notebookDocumentID); } },
-            { id: "export", title: t("导出笔记本 PDF…", "Export notebook PDF…"), icon: "singleDocument", disabled: busy, onClick: () => void perform(() => exportPdf(pair)) },
+            { id: "export", title: t("导出笔记本 PDF…", "Export notebook PDF…"), icon: "singleDocument", disabled: busy, keepOpen: true, onClick: () => void perform(() => exportPdf(pair)) },
           ],
         }, {
           id: "danger",
@@ -108,8 +109,8 @@ function AttachedNotebookControl({ document, study, referenceID, onShow, onClose
           id: "create",
           title: t("附属笔记本", "Attached notebook"),
           items: [
-            { id: "new", title: t("新建附属笔记本", "New attached notebook"), icon: "plus", disabled: busy, onClick: () => void perform(async () => refresh(await api.createAttachedNotebook(study.id, document.id), true)) },
-            ...(reference?.format === "pdf" ? [{ id: "bind", title: t("保存当前对照为附属笔记本", "Save comparison as attached notebook"), icon: "notebook" as const, disabled: busy, onClick: () => void perform(bind) }] : []),
+            { id: "new", title: t("新建附属笔记本", "New attached notebook"), icon: "plus", disabled: busy, keepOpen: true, onClick: () => void perform(async () => refresh(await api.createAttachedNotebook(study.id, document.id), true)) },
+            ...(reference?.format === "pdf" ? [{ id: "bind", title: t("保存当前对照为附属笔记本", "Save comparison as attached notebook"), icon: "notebook" as const, disabled: busy, keepOpen: true, onClick: () => void perform(bind) }] : []),
           ],
         }]}
       />
@@ -200,7 +201,7 @@ export function StudyDocumentStrip({ document, study, tabs, extra, actions, refe
                   id: "toggle-nav",
                   title: actions.navigatorOpen ? t("隐藏页面查找器", "Hide page finder") : t("显示页面查找器", "Show page finder"),
                   icon: "sidebar",
-                  shortcut: "⌘0",
+                  shortcut: shortcutKeyLabel("Mod+0", useAexusStore.getState().platform === "macos"),
                   onClick: actions.toggleNavigator,
                 },
                 {
@@ -213,7 +214,7 @@ export function StudyDocumentStrip({ document, study, tabs, extra, actions, refe
                   id: "jump",
                   title: t("跳转到页码…", "Go to page…"),
                   icon: "jumpSource",
-                  shortcut: "⌘G",
+                  shortcut: shortcutKeyLabel("Mod+G", useAexusStore.getState().platform === "macos"),
                   onClick: actions.openPageJump,
                 },
               ],

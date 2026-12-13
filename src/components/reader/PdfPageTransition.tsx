@@ -99,12 +99,16 @@ export class PdfPageTransition extends Component<PdfTransitionProps> {
     }
     this.onFrame();
   }
+  private holdTimer: number | null = null;
   private hold(){
     if(!this.canvas||!this.port||!this.host.current)return;
     this.canvas.hidden=false;this.canvas.dataset.pdfTransition="holding";
     this.port.dataset.pdfTransition="holding";this.host.current.inert=true;
+    if(this.holdTimer!==null)window.clearTimeout(this.holdTimer);
+    this.holdTimer=window.setTimeout(()=>{this.holdTimer=null;this.clear();},9000);
   }
   private clear(){
+    if(this.holdTimer!==null){window.clearTimeout(this.holdTimer);this.holdTimer=null;}
     this.pending?.abort();this.pending=null;
     if(this.canvas){this.canvas.remove();this.canvas.width=0;this.canvas.height=0;this.canvas=null;}
     if(this.port)delete this.port.dataset.pdfTransition;
@@ -155,7 +159,7 @@ export class PdfPageTransition extends Component<PdfTransitionProps> {
       this.clear();
       port.dispatchEvent(new Event("aexus-pdf-painted",{bubbles:true}));
     }).catch(()=>{
-      if(!controller.signal.aborted&&this.canvas===canvas){this.pending=null;this.hold();}
+      if(!controller.signal.aborted&&this.canvas===canvas){this.clear();}
     });
   };
   render(){

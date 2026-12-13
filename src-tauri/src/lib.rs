@@ -56,6 +56,9 @@ fn register_routed_commands<R: tauri::Runtime>(builder: tauri::Builder<R>, mode:
             topic_file_link::open_topic_file_link,
             topic_file_link::topic_file_url,
             commands::reader::import_document,
+            commands::reader::create_drop_stage,
+            commands::reader::append_drop_stage_chunk,
+            commands::reader::cleanup_staged_drop,
             commands::reader::create_blank_notebook,
             commands::notebooks::create_attached_notebook,
             commands::notebooks::bind_attached_notebook,
@@ -78,6 +81,8 @@ fn register_routed_commands<R: tauri::Runtime>(builder: tauri::Builder<R>, mode:
             commands::review::apply_review_batch,
             commands::review::delete_review_card,
             commands::review::set_flashcard_due_date,
+            commands::review::schedule_review_deck_due_today,
+            commands::review::list_library_review_summaries,
             commands::review::reset_review_deck,
             commands::review::delete_review_deck,
             commands::mindmap::encode_mindmap_file,
@@ -96,6 +101,8 @@ fn register_routed_commands<R: tauri::Runtime>(builder: tauri::Builder<R>, mode:
             commands::reader::render_pdf_page,
             commands::reader::render_pdf_page_bytes,
             commands::reader::get_pdf_page_text,
+            commands::reader::get_pdf_pages_text_batch,
+            commands::reader::get_epub_asset_bytes,
             commands::reader::get_pdf_text_spans,
             commands::reader::get_document_search_index,
             commands::reader::get_source_toc,
@@ -129,6 +136,7 @@ fn register_routed_commands<R: tauri::Runtime>(builder: tauri::Builder<R>, mode:
             commands::excerpts::list_annotations,
             commands::excerpts::save_annotation,
             commands::excerpts::delete_annotation,
+            commands::excerpts::apply_annotation_history_step,
             commands::excerpts::list_extended_notes,
             commands::excerpts::save_extended_note,
             commands::excerpts::delete_extended_note,
@@ -230,10 +238,20 @@ fn register_routed_commands<R: tauri::Runtime>(builder: tauri::Builder<R>, mode:
         .manage(fold_export::FoldExportJobs::default())
         .manage(system_accent::SystemAccentObservers::default())
         .manage(presentation::ControlListener::default())
-        .on_page_load(fold_export::page_load)
+        .on_page_load(|webview, payload| {
+            fold_export::page_load(webview, payload);
+            if webview.label() == "main"
+                && payload.event() == tauri::webview::PageLoadEvent::Started
+            {
+                research::close_all(webview.app_handle());
+            }
+        })
         .on_window_event(|window, event| {
             fold_export::on_window_event(window, event);
             system_accent::on_window_event(window, event);
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                research::close_all(window.app_handle());
+            }
         })
         .invoke_handler(move |invoke| {
         if hidden && invoke.message.command() == "research_web" {
@@ -260,8 +278,67 @@ pub fn run() {
     }
 }
 
+fn cleanup_stale_drop_stages() {
+    let temp = std::env::temp_dir();
+    let Ok(entries) = std::fs::read_dir(&temp) else {
+        return;
+    };
+    let max_age = std::time::Duration::from_secs(3600);
+    let now = std::time::SystemTime::now();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if !name_str.starts_with("aexus-drop-") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_dir() {
+            continue;
+        }
+        let is_stale = meta
+            .modified()
+            .ok()
+            .and_then(|mtime| now.duration_since(mtime).ok())
+            .is_some_and(|age| age >= max_age);
+        if is_stale {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+pub(crate) fn apply_window_theme<R: tauri::Runtime>(
+    window: &tauri::WebviewWindow<R>,
+    preset: aexus_core::ThemePreset,
+) {
+    let palette = aexus_core::theme_palette(preset);
+    let native_theme = if palette.is_dark {
+        tauri::Theme::Dark
+    } else {
+        tauri::Theme::Light
+    };
+    let _ = window.set_theme(Some(native_theme));
+    if let Some(hex) = palette.window_background.strip_prefix('#') {
+        if hex.len() == 6 {
+            if let (Ok(r), Ok(g), Ok(b)) = (
+                u8::from_str_radix(&hex[0..2], 16),
+                u8::from_str_radix(&hex[2..4], 16),
+                u8::from_str_radix(&hex[4..6], 16),
+            ) {
+                let _ = window.set_background_color(Some(tauri::window::Color(r, g, b, 255)));
+            }
+        }
+    }
+}
+
 fn run_desktop() -> anyhow::Result<i32> {
     let mut launch = headless::Launch::read()?;
+    let _ = std::thread::Builder::new()
+        .name("aexus-drop-cleanup".into())
+        .spawn(cleanup_stale_drop_stages);
     // Warm the existing PDF owner while the library loads; actual PDF work still verifies it.
     let _ = std::thread::Builder::new().name("aexus-pdfium-warmup".into())
         .spawn(aexus_core::pdf_engine::pdfium_available);
@@ -341,7 +418,24 @@ fn routed_builder(
 ) -> tauri::Builder<tauri::Wry> {
     let hidden = mode.hidden;
     let headless = mode.headless;
-    let builder = register_routed_commands(tauri::Builder::default(), mode).plugin(tauri_plugin_fs::init());
+    let nav_guard = tauri::plugin::Builder::<tauri::Wry, ()>::new("main-nav-guard")
+        .on_navigation(|webview, url| {
+            if webview.label() != "main" {
+                return true;
+            }
+            match url.scheme() {
+                "tauri" | "about" | "blob" | "data" => true,
+                "http" | "https" => matches!(
+                    url.host_str(),
+                    Some("tauri.localhost" | "localhost" | "127.0.0.1" | "[::1]")
+                ),
+                _ => false,
+            }
+        })
+        .build();
+    let builder = register_routed_commands(tauri::Builder::default(), mode)
+        .plugin(nav_guard)
+        .plugin(tauri_plugin_fs::init());
     let builder = if headless { builder } else { builder.plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_shell::init()) };
     builder.setup(move |app| {
             if let Some(directory) = profile_directory {
@@ -354,8 +448,14 @@ fn routed_builder(
                 let language = aexus_core::PreferenceCatalog::get(&app.state::<AppState>().db, "language")?.unwrap_or_else(|| "zh-CN".into());
                 install_native_menu(app.handle(), &language)?;
             }
-            #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {
+                let preset = aexus_core::PreferenceCatalog::get(&app.state::<AppState>().db, "theme")
+                    .ok()
+                    .flatten()
+                    .and_then(|raw| aexus_core::ThemePreset::from_str_loose(&raw))
+                    .unwrap_or_default();
+                apply_window_theme(&window, preset);
+                #[cfg(target_os = "macos")]
                 window_chrome_layout::install(&window)?;
             }
             if let Err(error) = presentation::install(app,endpoint.as_deref()) {

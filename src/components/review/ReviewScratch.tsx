@@ -3,6 +3,7 @@ import { TextCursor } from "lucide-react";
 import { ReaderGlyph } from "../common/ReaderGlyph";
 import { ReviewToolbarGlyph } from "./ReviewToolbarGlyph";
 import { useAexusStore } from "../../store/useAexusStore";
+import { hasPrimaryModifier } from "../common/ShortcutCatalog";
 import type { Translate } from "./ReviewContent";
 
 type Point = { x: number; y: number };
@@ -104,12 +105,18 @@ export function Scratch({ session, cardId, t, close }: {
     const resize = () => {
       const width = Math.round(c.clientWidth * devicePixelRatio), height = Math.round(c.clientHeight * devicePixelRatio);
       if (width !== c.width || height !== c.height) { c.width = width; c.height = height; }
-      paint(c, draft.strokes);
+      const g = active.current;
+      if (g) {
+        g.width = Math.max(1, c.clientWidth);
+        g.height = Math.max(1, c.clientHeight);
+        paint(c, g.erase ? g.strokes : draft.strokes, g.erase ? undefined : g.points);
+      } else {
+        paint(c, draft.strokes);
+      }
     };
     const observer = new ResizeObserver(resize);
     observer.observe(c);
     resize();
-    active.current = null;
     return () => observer.disconnect();
   }, [draft.strokes, theme]);
 
@@ -127,10 +134,14 @@ export function Scratch({ session, cardId, t, close }: {
   useLayoutEffect(() => {
     if (typing) return;
     const keyboard = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "z" ||
-        document.querySelector("input:focus,textarea:focus,select:focus,[contenteditable=true]:focus,[role=dialog],[role=menu]")) return;
+      const platform = useAexusStore.getState().platform;
+      const key = e.key.toLowerCase();
+      const isRedoY = platform !== "macos" && key === "y" && !e.shiftKey;
+      const isUndoOrRedoZ = key === "z";
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || !hasPrimaryModifier(e, platform) || e.altKey || (!isUndoOrRedoZ && !isRedoY) ||
+        document.querySelector('dialog[open],[aria-modal="true"],input:focus,textarea:focus,select:focus,[contenteditable]:not([contenteditable="false"]):focus,[role="textbox"]:focus,[role=dialog],[role=menu]')) return;
       e.preventDefault();
-      undoStep(e.shiftKey);
+      undoStep(isRedoY || e.shiftKey);
     };
     document.addEventListener("keydown", keyboard);
     return () => document.removeEventListener("keydown", keyboard);

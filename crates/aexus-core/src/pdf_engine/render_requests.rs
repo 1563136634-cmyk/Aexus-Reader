@@ -47,6 +47,7 @@ impl Flight {
 }
 
 /// The owner publishes the actual PDFium page dimensions as soon as it opens the page.
+#[derive(Clone)]
 pub(super) struct Geometry(Option<Arc<Flight>>);
 
 impl Geometry {

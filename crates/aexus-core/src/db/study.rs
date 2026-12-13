@@ -83,6 +83,84 @@ impl AexusDatabase {
         })
     }
 
+    pub fn resolve_card_owner(
+        &self,
+        candidates: &[String],
+        document_id: Option<&str>,
+        node_id: &str,
+    ) -> Result<Option<String>> {
+        if candidates.is_empty() || node_id.is_empty() {
+            return Ok(None);
+        }
+        let same_id = |a: &str, b: &str| {
+            a == b
+                || (uuid::Uuid::parse_str(a).is_ok()
+                    && uuid::Uuid::parse_str(b).is_ok()
+                    && a.eq_ignore_ascii_case(b))
+        };
+        let matches_topic = |topic: &aexus_mind::Topic| {
+            [
+                Some(topic.id.as_str()),
+                topic.foreign_id.as_deref(),
+                topic.extras.get("aexus.margin.legacyNodeID").and_then(serde_json::Value::as_str),
+                topic.extras.get("aexusLegacyNodeID").and_then(serde_json::Value::as_str),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|id| same_id(id, node_id))
+        };
+        self.with_conn(|conn| {
+            let candidates_json = serde_json::to_string(candidates)?;
+            let mut stmt = conn.prepare(
+                "SELECT study_set_id, payload_json FROM flashcards
+                 WHERE study_set_id IN (SELECT value FROM json_each(?1))",
+            )?;
+            let mut owners = std::collections::HashSet::new();
+            let rows = stmt.query_map([&candidates_json], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (study_id, raw) = row?;
+                if owners.contains(&study_id) {
+                    continue;
+                }
+                let card: aexus_review::Flashcard = serde_json::from_str(&raw)?;
+                if (document_id.is_none() || card.document_id.as_deref() == document_id)
+                    && [
+                        Some(card.id.as_str()),
+                        card.source_node_id.as_deref(),
+                        card.source_excerpt_id.as_deref(),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .any(|id| same_id(id, node_id))
+                {
+                    owners.insert(study_id);
+                }
+            }
+            if let Some(id) = candidates.iter().find(|id| owners.contains(*id)) {
+                return Ok(Some(id.clone()));
+            }
+            for id in candidates {
+                if let Some((_, book)) = super::rows::read_text_workbook(conn, id)? {
+                    if book.topics().any(|(_, topic)| matches_topic(topic)) {
+                        return Ok(Some(id.clone()));
+                    }
+                    continue;
+                }
+                let node_rows = query_payloads::<crate::MindMapNode>(
+                    conn,
+                    "SELECT payload_json FROM mindmap_nodes WHERE study_set_id=?1",
+                    [id.as_str()],
+                )?;
+                if node_rows.iter().any(|n| same_id(&n.id, node_id)) {
+                    return Ok(Some(id.clone()));
+                }
+            }
+            Ok(None)
+        })
+    }
+
     pub fn save_study_workbook(
         &self,
         study_set_id: &str,
@@ -174,6 +252,43 @@ impl AexusDatabase {
         self.with_conn(|conn| {
             conn.execute("DELETE FROM page_annotations WHERE id = ?1", params![id])?;
             Ok(())
+        })
+    }
+
+    /// Atomically verifies that a single annotation matches `expected` and applies `desired`
+    /// (insert/update or delete) in one transaction without loading the document's other strokes.
+    pub fn apply_annotation_history_step(
+        &self,
+        id: &str,
+        expected: Option<&PageAnnotation>,
+        desired: Option<&PageAnnotation>,
+    ) -> Result<Option<PageAnnotation>> {
+        self.with_transaction(|conn| {
+            let current: Option<PageAnnotation> = conn
+                .query_row(
+                    "SELECT payload_json FROM page_annotations WHERE id = ?1",
+                    params![id],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?
+                .map(|raw| serde_json::from_str::<PageAnnotation>(&raw))
+                .transpose()?;
+            let current_val = current.as_ref().map(serde_json::to_value).transpose()?;
+            let expected_val = expected.map(serde_json::to_value).transpose()?;
+            anyhow::ensure!(
+                current_val == expected_val,
+                "annotation conflict: modified outside this editor"
+            );
+            match desired {
+                Some(ann) => {
+                    write_annotation(conn, ann)?;
+                    Ok(Some(ann.clone()))
+                }
+                None => {
+                    conn.execute("DELETE FROM page_annotations WHERE id = ?1", params![id])?;
+                    Ok(None)
+                }
+            }
         })
     }
 

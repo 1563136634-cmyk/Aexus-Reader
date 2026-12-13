@@ -1,6 +1,6 @@
 .sgo-panel {
   position: fixed;
-  z-index: 32;
+  z-index: 1400;
   box-sizing: border-box;
   width: min(260px, calc(100vw - 8px));
   max-height: calc(100vh - 8px);
@@ -11,7 +11,7 @@
   border: 1px solid var(--card-border);
   border-radius: 10px;
   box-shadow: var(--shadow-card), 0 8px 24px rgba(0,0,0,.16);
-  font: 12px/1.25 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font: 12px/1.25 var(--font-sans);
   text-align: start;
 }
 .sgo-panel:focus { outline: none; }

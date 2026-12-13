@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDot, EyeOff, GitBranch,
   Grid2X2, Layers, LayoutGrid, ListTree, MoreHorizontal, Network, Pencil, Plus, SquarePlus, Workflow, X, type LucideIcon } from "lucide-react";
 import { useAexusStore } from "../../store/useAexusStore";
@@ -16,6 +17,7 @@ export type StudyGraphLayoutStyle="treeRight"|"framework"|"treeDown"|"radial"|"f
 type Effect=void|boolean|Promise<void|boolean>;
 interface Props {
   panel:StudyGraphPanel; workbook:Workbook; sheet:Sheet; selectedIds:string[]; grid:boolean; mode:string;
+  workspaceHost?:RefObject<HTMLDivElement|null>;
   layoutStyle?:string; cardOpen:boolean; focusedBranch?:boolean; onExitFocus?():Effect;
   onClose():void; onPanel:(panel:StudyGraphPanel)=>void;
   onApply:(expected:Workbook,plan:StudyGraphPlan)=>Effect;
@@ -62,7 +64,7 @@ export function StudyGraphOptions(props:Props) {
   const realRow=panel!==rowOptions||!!chosenOwner&&!mainRow;
   useLayoutEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   useLayoutEffect(()=>{
-    const el=root.current,host=el?.closest<HTMLElement>(".mm-workspace");
+    const el=root.current,host=props.workspaceHost?.current??el?.closest<HTMLElement>(".mm-workspace");
     if(!el||!host)return;
     // The transient menu item is gone when its panel mounts. Anchor and return focus to More.
     const trigger=host.querySelector<HTMLButtonElement>('[data-study-graph-trigger="more"]');
@@ -124,7 +126,7 @@ export function StudyGraphOptions(props:Props) {
     <button type="button" disabled={busy} title={t("脑图操作","Map actions")} aria-label={label+" · "+t("操作","Actions")}
       onClick={()=>openRow(owner)}><MoreHorizontal size={15}/></button></div>;
 
-  return <section ref={root} role="dialog" aria-label={title} aria-busy={busy} tabIndex={-1} className={"sgo-panel "+(panel===hierarchy?"sgo-hierarchy":panel===rowOptions?"sgo-row-options":"")}
+  return createPortal(<section ref={root} role="dialog" aria-label={title} aria-busy={busy} tabIndex={-1} className={"sgo-panel "+(panel===hierarchy?"sgo-hierarchy":panel===rowOptions?"sgo-row-options":"")}
     data-map-study-scene={realRow?panel:undefined} data-study-graph-panel={panel} data-owner-id={panel===rowOptions&&!mainRow?chosenOwner?.topic.id:undefined}
     onKeyDown={e=>{
       if(e.nativeEvent.isComposing||inFlight.current)return;
@@ -174,5 +176,5 @@ export function StudyGraphOptions(props:Props) {
         {item(ArrowLeft,"返回上级脑图","Return to parent map",()=>visit(chosenOwner.parent,chosenOwner.topic.id))}<hr/>
         {item(GitBranch,"恢复为分支","Restore as branch",()=>apply(restoreStudyBranch(workbook,chosenOwner)))}</>:
         <p role="status">{t("此学习集还没有子脑图。","This study set has no child map yet.")}</p>)}
-  </section>;
+  </section>, document.body);
 }

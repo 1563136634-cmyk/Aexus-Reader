@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.4] - 2026-12-13
+
+- **In-App One-Click Updater (macOS & Windows)**: Added signed one-click software update (`检查更新` / `一键更新并重启`) inside Library Settings and the native menu bar (`检查更新…`), pulling verified `latest.json` releases directly from GitHub with live download progress, Ed25519 signature verification, macOS read-only DMG detection, SQLite WAL checkpointing before restart, and full preservation of user libraries in `AexusReader/reader.sqlite`.
+- **Release Pipeline**: Updated GitHub Actions `Release` workflow to automatically sign and publish `Aexus-Reader-macOS-arm64.app.tar.gz`, `Aexus-Reader-Windows-x64-setup.exe`, `.sig` files, and `latest.json`.
+
 ## [1.0.3] - 2026-12-13
 
 - **Cross-Platform Windows & macOS Reliability**: Added shared portable path handling (`\\?\` verbatim stripping, exFAT/FAT32/SMB atomic publication & file identity fallbacks, Windows forbidden filename/device-name sanitization, and binary chunked HTML5 drag-and-drop staging).

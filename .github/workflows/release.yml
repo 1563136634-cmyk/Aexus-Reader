@@ -89,6 +89,9 @@ jobs:
           Copy-Item target/release/aexus-reader.exe,target/release/aexus-mind.exe src-tauri/resources/cli/
       - name: Build the x64 NSIS installer
         shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
           $config = @{ bundle = @{ resources = @{
             'resources/pdfium/pdfium.dll' = 'resources/pdfium/pdfium.dll'
@@ -104,9 +107,12 @@ jobs:
         run: |
           $setup = @(Get-ChildItem target/release/bundle/nsis -Filter '*-setup.exe' -File)
           if ($setup.Count -ne 1) { throw "Expected one NSIS installer, found $($setup.Count)" }
+          $sig = "$($setup[0].FullName).sig"
+          if (!(Test-Path -LiteralPath $sig -PathType Leaf)) { throw "Missing updater signature: $sig" }
           $stage = New-Item -ItemType Directory -Force windows-release
           $name = 'Aexus-Reader-Windows-x64-setup.exe'
           Copy-Item -LiteralPath $setup[0].FullName -Destination (Join-Path $stage $name)
+          Copy-Item -LiteralPath $sig -Destination (Join-Path $stage "$name.sig")
           $install = Join-Path $env:RUNNER_TEMP 'aexus-installed'
           $process = Start-Process -FilePath $setup[0].FullName -ArgumentList @('/S', "/D=$install") -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "NSIS exited with $($process.ExitCode)" }
@@ -178,6 +184,7 @@ jobs:
           name: windows-release-assets
           path: |
             windows-release/Aexus-Reader-Windows-x64-setup.exe
+            windows-release/Aexus-Reader-Windows-x64-setup.exe.sig
             windows-release/SHA256SUMS-Windows-x64.txt
           if-no-files-found: error
 
@@ -214,8 +221,11 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo test -p aexus-core --locked --test pdfium_bundle -- --ignored
       - run: cargo test -p aexus-core --locked --lib -- --ignored
-      - name: Stage the CLI and native PDFium, then build the macOS DMG
-        run: npx --no-install tauri build --target aarch64-apple-darwin --bundles dmg --ci
+      - name: Stage the CLI and native PDFium, then build the macOS DMG and updater archive
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: npx --no-install tauri build --target aarch64-apple-darwin --bundles app,dmg --ci
       - name: Mount and verify the macOS DMG without opening a window
         shell: bash
         run: |
@@ -225,8 +235,14 @@ jobs:
           shopt -s nullglob
           images=(target/aarch64-apple-darwin/release/bundle/dmg/*.dmg)
           test "${#images[@]}" -eq 1
+          tarballs=(target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz)
+          test "${#tarballs[@]}" -eq 1
+          test -s "${tarballs[0]}.sig"
           name=Aexus-Reader-macOS-arm64.dmg
+          tar_name=Aexus-Reader-macOS-arm64.app.tar.gz
           cp "${images[0]}" "$stage/$name"
+          cp "${tarballs[0]}" "$stage/$tar_name"
+          cp "${tarballs[0]}.sig" "$stage/$tar_name.sig"
           hdiutil verify "$stage/$name"
           mount=$(mktemp -d "$RUNNER_TEMP/aexus-mount.XXXXXX")
           mounted=false
@@ -245,6 +261,8 @@ jobs:
           name: macos-release-assets
           path: |
             macos-release/Aexus-Reader-macOS-arm64.dmg
+            macos-release/Aexus-Reader-macOS-arm64.app.tar.gz
+            macos-release/Aexus-Reader-macOS-arm64.app.tar.gz.sig
             macos-release/SHA256SUMS-macOS-arm64.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -294,13 +312,51 @@ jobs:
             verify_manifest "Aexus-Reader-macOS-arm64.dmg" "SHA256SUMS-macOS-arm64.txt"
             files+=(Aexus-Reader-macOS-arm64.dmg SHA256SUMS-macOS-arm64.txt)
           fi
+          if [ -f "Aexus-Reader-macOS-arm64.app.tar.gz" ] && [ -s "Aexus-Reader-macOS-arm64.app.tar.gz.sig" ]; then
+            files+=(Aexus-Reader-macOS-arm64.app.tar.gz Aexus-Reader-macOS-arm64.app.tar.gz.sig)
+          fi
           if [ -f "Aexus-Reader-Windows-x64-setup.exe" ]; then
             verify_manifest "Aexus-Reader-Windows-x64-setup.exe" "SHA256SUMS-Windows-x64.txt"
             files+=(Aexus-Reader-Windows-x64-setup.exe SHA256SUMS-Windows-x64.txt)
           fi
+          if [ -s "Aexus-Reader-Windows-x64-setup.exe.sig" ]; then
+            files+=(Aexus-Reader-Windows-x64-setup.exe.sig)
+          fi
           if [ -f "Aexus-Reader-macOS-arm64.dmg" ] && [ -f "Aexus-Reader-Windows-x64-setup.exe" ]; then
             sha256sum Aexus-Reader-macOS-arm64.dmg Aexus-Reader-Windows-x64-setup.exe > SHA256SUMS.txt
             files+=(SHA256SUMS.txt)
+          fi
+          if [ -s "Aexus-Reader-macOS-arm64.app.tar.gz.sig" ] || [ -s "Aexus-Reader-Windows-x64-setup.exe.sig" ]; then
+            TAG="$TAG" GH_REPO="$GH_REPO" node -e '
+              const fs = require("fs");
+              const tag = process.env.TAG;
+              const repo = process.env.GH_REPO;
+              const version = tag.replace(/^v/, "");
+              const base = `https://github.com/${repo}/releases/download/${tag}`;
+              const platforms = {};
+              if (fs.existsSync("Aexus-Reader-macOS-arm64.app.tar.gz") && fs.existsSync("Aexus-Reader-macOS-arm64.app.tar.gz.sig")) {
+                platforms["darwin-aarch64"] = {
+                  signature: fs.readFileSync("Aexus-Reader-macOS-arm64.app.tar.gz.sig", "utf8").trim(),
+                  url: `${base}/Aexus-Reader-macOS-arm64.app.tar.gz`
+                };
+              }
+              if (fs.existsSync("Aexus-Reader-Windows-x64-setup.exe") && fs.existsSync("Aexus-Reader-Windows-x64-setup.exe.sig")) {
+                platforms["windows-x86_64"] = {
+                  signature: fs.readFileSync("Aexus-Reader-Windows-x64-setup.exe.sig", "utf8").trim(),
+                  url: `${base}/Aexus-Reader-Windows-x64-setup.exe`
+                };
+              }
+              if (!Object.keys(platforms).length) throw new Error("No signed updater platforms available");
+              const manifest = {
+                version,
+                notes: `Aexus Reader ${tag} (macOS & Windows)`,
+                pub_date: new Date().toISOString(),
+                platforms
+              };
+              fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2) + "\n");
+            '
+            cat latest.json
+            files+=(latest.json)
           fi
           NOTES="$(cat <<EOF
           ## Aexus Reader ${TAG} (macOS & Windows)

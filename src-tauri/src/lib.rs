@@ -19,6 +19,7 @@ mod presentation;
 mod menu_context;
 mod native_menu;
 mod native_context_menu;
+mod updater;
 
 use aexus_core::showcase::seed_demo_workspace_if_empty;
 use aexus_core::AexusDatabase;
@@ -39,6 +40,9 @@ fn register_routed_commands<R: tauri::Runtime>(builder: tauri::Builder<R>, mode:
     let handler: Box<dyn Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync> = Box::new(tauri::generate_handler![
             menu_context::set_menu_context,
             native_context_menu::popup_native_context_menu,
+            updater::get_app_version,
+            updater::check_app_update,
+            updater::install_app_update,
             system_accent::get_system_accent_color,
             research::research_web,
             research::research_dictionary,
@@ -436,7 +440,14 @@ fn routed_builder(
     let builder = register_routed_commands(tauri::Builder::default(), mode)
         .plugin(nav_guard)
         .plugin(tauri_plugin_fs::init());
-    let builder = if headless { builder } else { builder.plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_shell::init()) };
+    let builder = if headless {
+        builder
+    } else {
+        builder
+            .plugin(tauri_plugin_dialog::init())
+            .plugin(tauri_plugin_shell::init())
+            .plugin(tauri_plugin_updater::Builder::new().build())
+    };
     builder.setup(move |app| {
             if let Some(directory) = profile_directory {
                 let config = app.config().app.windows.iter().find(|w| w.label == "main")
@@ -497,5 +508,6 @@ fn routed_builder(
             let command = if id == "file.export_document_pdf" { "export.pdf" } else { id };
             let _ = app.emit("aexus://menu", command);
         })
+        .manage(updater::UpdaterState::default())
         .manage(AppState { db: Arc::new(db) })
 }

@@ -22,6 +22,7 @@ pub(crate) fn install_native_menu<R: tauri::Runtime>(
     #[cfg(target_os = "macos")]
     let app_submenu = SubmenuBuilder::new(app, "Aexus Reader")
         .about(None)
+        .text("help.check_updates", label("检查更新…", "Check for Updates…"))
         .separator()
         .services()
         .separator()
@@ -154,6 +155,8 @@ pub(crate) fn install_native_menu<R: tauri::Runtime>(
 
     let help_submenu = SubmenuBuilder::with_id(app, HELP_SUBMENU_ID, label("帮助", "Help"))
         .text("help.shortcuts", dom_shortcut_caption(label("快捷键指南", "Keyboard Shortcuts"), "Ctrl+/"))
+        .separator()
+        .text("help.check_updates", label("检查更新…", "Check for Updates…"))
         .build()?;
 
     let builder = MenuBuilder::new(app);

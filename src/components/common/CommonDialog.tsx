@@ -3,7 +3,7 @@ import "./common.css";
 
 interface DialogProps {
   title: string;
-  variant: "search" | "shortcuts" | "theme-left" | "theme-right" | "reader-translation";
+  variant: "search" | "shortcuts" | "theme-left" | "theme-right" | "reader-translation" | "updater";
   appearanceExpanded?: boolean;
   position?: {left:number;top:number;maxHeight?:number};
   onDismiss: () => void;

@@ -21,6 +21,7 @@ tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-shell = "2"
+tauri-plugin-updater = "2"
 aexus-core = { path = "../crates/aexus-core" }
 aexus-mind = { path = "../crates/aexus-mind" }
 aexus-review = { path = "../crates/aexus-review" }

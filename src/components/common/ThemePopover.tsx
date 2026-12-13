@@ -4,6 +4,7 @@ import { useAexusStore, useAexusFields } from "../../store/useAexusStore";
 import { useText } from "../../store/i18n";
 import { THEME_OPTIONS } from "../../types/aexus";
 import { CommonDialog } from "./CommonDialog";
+import { AppUpdateControl } from "./AppUpdatePanel";
 import { ReadingAppearancePanel, type ReadingAppearanceBindings } from "./ReadingAppearancePanel";
 
 interface Props {
@@ -71,6 +72,8 @@ function LibrarySettings({ onClose, anchor = "left" }: Props) {
       <button className="ax-library-setting-row" onClick={()=>{onClose();setShowShortcuts(true);}}>
         <BookText size={15.5} strokeWidth={1.55}/><span>{t("快捷键列表","Keyboard shortcuts")}</span><kbd>{platform==="macos"||platform==="darwin"?"⌘/":"Ctrl+/"}</kbd>
       </button>
+      <hr/>
+      <AppUpdateControl compact/>
       {error&&<div role="alert" className="ax-error">{t("保存失败","Could not save")} · {error}</div>}
     </div>
   </CommonDialog>;

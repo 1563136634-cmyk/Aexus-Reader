@@ -73,6 +73,7 @@ interface AexusStore {
   historyOrigin: Extract<AppRoute,{kind:"study"|"document"}> | null;
   showOmniSearch: boolean;
   showShortcuts: boolean;
+  showUpdater: boolean;
   toastMessage: string | null;
   toastId: number;
   backupNeedsReload: boolean;
@@ -88,6 +89,7 @@ interface AexusStore {
   setActiveTag: (tag: string | null) => void;
   setShowOmniSearch: (v: boolean) => void;
   setShowShortcuts: (v: boolean) => void;
+  setShowUpdater: (v: boolean) => void;
   setBackupNeedsReload: (v: boolean) => void;
   setBackupScheduleUnsaved: (v: boolean) => void;
   setReviewUnsaved: (v: boolean) => void;
@@ -224,6 +226,7 @@ export const useAexusStore = create<AexusStore>((set, get) => ({
   historyOrigin: null,
   showOmniSearch: false,
   showShortcuts: false,
+  showUpdater: false,
   toastMessage: null,
   toastId: 0,
 
@@ -340,12 +343,13 @@ export const useAexusStore = create<AexusStore>((set, get) => ({
     }
     const historyOrigin = route.kind === "library" && route.section === "versions" &&
       (current.kind === "document" || current.kind === "study") ? current : null;
-    set({ route, historyOrigin, showOmniSearch: false, showShortcuts: false });
+    set({ route, historyOrigin, showOmniSearch: false, showShortcuts: false, showUpdater: false });
   },
   setActiveFolderId: (id) => set({ activeFolderId: id, activeTag: null }),
   setActiveTag: (tag) => set({ activeTag: tag, activeFolderId: null }),
-  setShowOmniSearch: (value) => set({ showOmniSearch: value, ...(value && { showShortcuts: false }) }),
-  setShowShortcuts: (value) => set({ showShortcuts: value, ...(value && { showOmniSearch: false }) }),
+  setShowOmniSearch: (value) => set({ showOmniSearch: value, ...(value && { showShortcuts: false, showUpdater: false }) }),
+  setShowShortcuts: (value) => set({ showShortcuts: value, ...(value && { showOmniSearch: false, showUpdater: false }) }),
+  setShowUpdater: (value) => set({ showUpdater: value, ...(value && { showOmniSearch: false, showShortcuts: false }) }),
   setBackupNeedsReload: (value) => set({ backupNeedsReload: value }),
   setBackupScheduleUnsaved: (value) => set({ backupScheduleUnsaved: value }),
   setReviewUnsaved: (value) => set({ reviewUnsaved: value }),

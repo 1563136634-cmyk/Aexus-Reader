@@ -482,5 +482,16 @@ export const api = {
   getSkeletonPreviews: () => invoke<SkeletonPreview[]>("get_skeleton_previews"),
   getSetting: (key: string) => invoke<string | null>("get_setting", { key }),
   setSetting: (key: string, value: string) => invoke<string>("set_setting", { key, value }),
+  getAppVersion: () => invoke<string>("get_app_version"),
+  checkAppUpdate: () =>
+    invoke<{
+      currentVersion: string;
+      available: boolean;
+      version: string | null;
+      date: string | null;
+      body: string | null;
+      releaseUrl: string;
+    }>("check_app_update"),
+  installAppUpdate: () => invoke<void>("install_app_update"),
   readMediaBase64,
 };

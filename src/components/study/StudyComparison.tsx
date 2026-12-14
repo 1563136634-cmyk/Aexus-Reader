@@ -26,13 +26,14 @@ interface Props {
   onToolChange:(tool:ReaderToolMode)=>void;onSelectColor:(color:number)=>void;
   onExcerptChanged?:()=>void|Promise<void>;onDocumentUpdated?:(document:AexusDocument)=>void;
   committedExcerpts?:ReadonlyMap<string,Excerpt>;
+  committedExcerptsReady?:boolean;
   mapBindings:Pick<ComponentProps<typeof DocumentReaderPane>,"autoAddToMindMap"|"beforeCreateExcerpt"|"getFocusedTopicId"|"getInsertionTarget"|"targetParentTopicId"|"sheetIndex"|"onImportTOC">;
   onNavigateTopic:(documentID:string,nodeID:string,edit?:boolean,ownsSelection?:()=>boolean)=>void|Promise<void>;
   children:(initialPage?:number)=>ReactNode;
 }
 
 export function StudyComparison({study,documents,primary,referenceID,onReferenceChange,tool,color,
-  onToolChange,onSelectColor,onExcerptChanged,onDocumentUpdated,committedExcerpts,mapBindings,onNavigateTopic,children}:Props) {
+  onToolChange,onSelectColor,onExcerptChanged,onDocumentUpdated,committedExcerpts,committedExcerptsReady,mapBindings,onNavigateTopic,children}:Props) {
   const t=useText(),immersive=useAexusStore(s=>s.settings["reader.immersive"]==="true");
   const [ratio,setRatio]=useState(.5);
   const host=useRef<HTMLDivElement>(null),drag=useRef<number|null>(null);
@@ -91,7 +92,7 @@ export function StudyComparison({study,documents,primary,referenceID,onReference
       onPointerMove={e=>{const box=host.current?.getBoundingClientRect();if(drag.current===e.pointerId&&box&&box.width>1)setRatio(bound((e.clientX-box.left-.5)/(box.width-1)));}}
       onPointerUp={()=>{drag.current=null;}} onLostPointerCapture={()=>{drag.current=null;}}/>
       <section className="study-reference" data-reference-document-id={reference.id} aria-label={t("对照文档","Reference document")}>
-        <DocumentReaderPane key={reference.id} role="reference" initialPage={pair ? undefined : positions.current.get(reference.id)} document={reference} studySetId={study.id} committedExcerpts={committedExcerpts}
+        <DocumentReaderPane key={reference.id} role="reference" initialPage={pair ? undefined : positions.current.get(reference.id)} document={reference} studySetId={study.id} committedExcerpts={committedExcerpts} committedExcerptsReady={committedExcerptsReady}
           {...mapBindings} onNavigateTopic={(nodeID,edit,ownsSelection)=>onNavigateTopic(reference.id,nodeID,edit,ownsSelection)}
           toolMode={allowed.includes(tool)?tool:(allowed[0]??"hand")} activeColorIndex={color} immersive={immersive}
           onToolChange={onToolChange} onSelectColor={onSelectColor} onExcerptChanged={onExcerptChanged}

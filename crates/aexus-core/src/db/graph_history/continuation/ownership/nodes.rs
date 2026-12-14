@@ -1,4 +1,4 @@
-use super::{at, native, native_conflict, node_id, Protection, BASE, DETAILS, LEGACY_NODE};
+use super::{at, json_eq, native, native_conflict, node_id, Protection, BASE, DETAILS, LEGACY_NODE};
 use crate::db::graph_history::continuation::{invalid, model};
 use anyhow::Result;
 use rusqlite::Connection;
@@ -31,7 +31,7 @@ fn known(actual: &Value, expected: &Value) -> bool {
         }),
         (Value::Array(actual), Value::Array(expected)) =>
             actual.len() == expected.len() && actual.iter().zip(expected).all(|(a, b)| known(a, b)),
-        _ => actual == expected,
+        _ => json_eq(actual, expected),
     }
 }
 
@@ -93,15 +93,15 @@ pub(super) fn plan(
                     // caller merely copied them. The mirror skips a field equal to the
                     // stored portable value, so the SQL value must already agree then.
                     let current = field(portable, key_name);
-                    if current != old && current != wanted
-                        || current == wanted && row.as_ref().is_some_and(|row| {
+                    if !json_eq(&current, &old) && !json_eq(&current, &wanted)
+                        || json_eq(&current, &wanted) && row.as_ref().is_some_and(|row| {
                             !row.get(key_name).is_some_and(|actual| known(actual, &wanted))
                         })
                     {
                         return Err(native_conflict("mindmap_nodes", key));
                     }
                 }
-                if old != wanted && row.as_ref().is_some_and(|row| {
+                if !json_eq(&old, &wanted) && row.as_ref().is_some_and(|row| {
                     !row.get(key_name).is_some_and(|actual| known(actual, &old) || known(actual, &wanted))
                 }) {
                     return Err(native_conflict("mindmap_nodes", key));
@@ -110,7 +110,7 @@ pub(super) fn plan(
         }
         if row.is_none() && before.is_some_and(|value| at(value, &["extras", LEGACY_NODE]).is_some())
             && before.zip(next).is_some_and(|(before, next)| {
-                FIELDS.iter().any(|field_name| field(before, field_name) != field(next, field_name))
+                FIELDS.iter().any(|field_name| !json_eq(&field(before, field_name), &field(next, field_name)))
             })
         {
             return Err(native_conflict("mindmap_nodes", key));

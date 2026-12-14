@@ -28,6 +28,7 @@ import { resolveCanvasPaint } from "./GraphSurfacePalette";
 import { imageCorners, placedImage, resizedImage } from "./GraphSurfaceImages";
 import { applyCanvasWheel, benchmarkCanvasFrames, inspectCanvasGeometry, performCanvasLive, type CanvasBenchmark, type CanvasBenchmarkOptions, type CanvasKeys, type CanvasLiveAction, type CanvasLiveState, type CanvasSceneGeometry } from "./MapCanvasLive";
 import { StandaloneOwnerContext } from "../../store/standaloneOwner";
+import { hasInputFocus, hasModalFocus } from "../../store/desktopCommands";
 import { useAexusStore } from "../../store/useAexusStore";
 import { hasPrimaryModifier } from "../common/ShortcutCatalog";
 import { frameOpacity, frameTransition, GraphSurfaceMotion } from "./GraphSurfaceMotion";
@@ -1157,6 +1158,22 @@ export function GraphSurface(props:GraphSurfaceProps) {
     if(!canInteract()||e.defaultPrevented||e.nativeEvent.keyCode===229)return;
     if(!e.nativeEvent.isComposing&&performKey(e,"dom")){e.preventDefault();e.stopPropagation();}
   }
+  const selectAllTopicsRef = useRef<() => void>(() => {});
+  selectAllTopicsRef.current = () => {
+    if (readOnly || !canInteract() || hasModalFocus() || hasInputFocus()) return;
+    if (!canvas.current?.offsetWidth) return;
+    const active = presentedIndex();
+    const node = selectedTopicId ? active.byId.get(selectedTopicId) : undefined;
+    choose(Array.from(active.byId.keys()), node?.id);
+  };
+  useEffect(() => {
+    const onMenu = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== "edit.select_all") return;
+      selectAllTopicsRef.current();
+    };
+    window.addEventListener("aexus-menu-action", onMenu);
+    return () => window.removeEventListener("aexus-menu-action", onMenu);
+  }, []);
   function systemClipboard(event:ClipboardEvent<HTMLCanvasElement>,operation:BranchOperation){
     if(event.defaultPrevented||!canInteract()||editing.current||annotations.editing()||menu||zoomMenu||
       (readOnly&&operation!=="copy")||document.activeElement!==event.currentTarget)return;

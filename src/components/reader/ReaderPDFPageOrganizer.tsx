@@ -1,7 +1,8 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronDown, Copy } from "lucide-react";
 import type { AexusDocument } from "../../types/aexus";
 import { useText } from "../../store/i18n";
+import { hasInputFocus, hasModalFocus } from "../../store/desktopCommands";
 import { ActionMenu } from "../common/ActionMenu";
 import { orderedReaderOrganizerSelection, readerOrganizerTabs, selectReaderOrganizerRows,
   type ReaderOrganizerRow, type ReaderOrganizerSelect, type ReaderOrganizerSelection, type ReaderOrganizerTab } from "./readerOrganizerRows";
@@ -120,6 +121,19 @@ function OrganizerPage(props: ReaderPDFPageOrganizerProps) {
     const index = Math.max(0, Math.min(rows.length - 1, next ?? focused));
     choose(index, event.shiftKey ? mod ? "extend-add" : "extend" : event.key === " " ? "toggle" : mod ? "focus" : "replace");
   }
+  const selectAllRef = useRef<() => void>(() => {});
+  selectAllRef.current = () => {
+    if (busy || !rows.length || !list.current?.offsetWidth || hasModalFocus() || hasInputFocus()) return;
+    choose(focused, "all");
+  };
+  useEffect(() => {
+    const onMenu = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== "edit.select_all") return;
+      selectAllRef.current();
+    };
+    window.addEventListener("aexus-menu-action", onMenu);
+    return () => window.removeEventListener("aexus-menu-action", onMenu);
+  }, []);
   function create() {
     if (canRequest) onRequest?.({ mode: "create", rows: selected });
   }

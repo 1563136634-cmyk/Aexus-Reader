@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.6] - 2026-12-14
+
+- **True Bidirectional Mind Map ↔ Document Deletion (with Instant Undo & Zero Popups)**: Deleting a mind map node now immediately deletes its linked document excerpt highlight (and pressing `Cmd+Z` / `Ctrl+Z` restores both the mind map card and document highlight together). Deleting an excerpt from the reader HUD also deletes immediately with no confirmation dialog.
+- **Smooth In-Place Mind Map Node Deletion Animation**: Fixed mind map deletion animation so deleted nodes and edges fade out cleanly in place without drifting sideways toward parent nodes, and selection moves to the nearest surviving sibling or parent instead of yanking the camera back to root.
+- **Fixed Main Mind Map Card Deletion Conflict**: Fixed false `RowConflict` ("备份草稿并加载新版本") errors when deleting cards after JS integer/float roundtrips, legacy partial `nodeDetails`, or merged-excerpt deletions, and added bounded revision-conflict rebasing in `WorkbookSession`.
+- **Study Set Lasso Selector & Freehand Contour Preservation**: Enabled unified Freehand / Rectangle Lasso (`自由套索摘录` / `矩形套索摘录`) across PDF, Markdown, EPUB, DOCX, TXT, and immersive Study mode; freehand lasso preserves the exact drawn contour silhouette (transparent outside the curve) inside rectangular mind map cards, with fast `cropDomPage` rendering (crisp KaTeX, list bullets/ordinals, code blocks, tables, and dark-theme EPUB backgrounds).
+- **Cross-Platform Scoped `Select All` (`Cmd+A` / `Ctrl+A`)**: Replaced macOS native `PredefinedMenuItem::select_all` with deterministic scoped `edit.select_all` routing so pasting complex Markdown into notes (`LiveCodeEditor`, `NotePaper`, `StudyCardRich`, `TopicDetailsSheet`, `TopicDetailPanel`) selects 100% of the note without stopping early or leaking behind modals.
+- **Decoupled In-App Updater**: Decoupled software updates from workspace/editor state, added `Cache-Control: no-cache` fresh release checks, checkpointed SQLite WAL prior to platform installation/restart, guarded modal dismissal while installing, and preserved multi-platform entries in `latest.json`.
+
 ## [1.0.5] - 2026-12-13
 
 - **Freehand & Rectangle Lasso Selector**: Clicking the lasso tool in the study toolbar, document toolbar, or pen box now opens a mode selector popover allowing instant switching between **自由套索摘录 (Freehand Lasso)** and **矩形套索摘录 (Rectangle Lasso)**.

@@ -63,7 +63,11 @@ fn override_endpoint() -> Result<Option<tauri::Url>, String> {
 fn build_updater<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<tauri_plugin_updater::Updater, String> {
-    let mut builder = app.updater_builder().timeout(Duration::from_secs(30));
+    let mut builder = app
+        .updater_builder()
+        .timeout(Duration::from_secs(30))
+        .header("Cache-Control", "no-cache")
+        .map_err(|e| format!("无法配置更新请求头：{e}"))?;
     if let Some(endpoint) = override_endpoint()? {
         builder = builder
             .endpoints(vec![endpoint])
@@ -174,17 +178,18 @@ pub async fn install_app_update<R: Runtime>(app: AppHandle<R>) -> Result<(), Str
         }
     }
 
+    // Always query the latest release manifest fresh on install (falling back to cached
+    // metadata only if the fresh manifest check transiently fails) so users always jump
+    // directly to the newest published version regardless of intermediate releases.
     let cached = lock_pending(&state).take();
-    let update = match cached {
-        Some(u) => u,
-        None => {
-            let updater = build_updater(&app)?;
-            updater
-                .check()
-                .await
-                .map_err(|e| format!("获取更新包信息失败：{e}"))?
-                .ok_or_else(|| "当前已是最新版本。".to_owned())?
-        }
+    let updater = build_updater(&app)?;
+    let update = match updater.check().await {
+        Ok(Some(fresh)) => fresh,
+        Ok(None) => return Err("当前已是最新版本。".to_owned()),
+        Err(fresh_err) => match cached {
+            Some(fallback) => fallback,
+            None => return Err(format!("获取最新版本信息失败：{fresh_err}")),
+        },
     };
 
     let _ = app.emit(
@@ -231,6 +236,13 @@ pub async fn install_app_update<R: Runtime>(app: AppHandle<R>) -> Result<(), Str
                 }
             },
             move || {
+                // Flush SQLite WAL before platform install replaces or exits the process
+                // (especially on Windows NSIS passive installs where execution does not return).
+                if let Some(app_state) = app_for_finish.try_state::<crate::AppState>() {
+                    let _ = app_state
+                        .db
+                        .with_conn(|conn| Ok(conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?));
+                }
                 let _ = app_for_finish.emit(
                     "aexus://update-progress",
                     UpdateProgressEvent {

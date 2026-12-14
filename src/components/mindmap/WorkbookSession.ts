@@ -284,12 +284,33 @@ export class WorkbookSession {
       while (this.edits.pending) {
         if (!lease.active() || this.state.blocked) return false;
         const job = this.edits.head;
-        const revision = this.state.revision;
+        const startRevision = this.state.revision;
+        let revision = startRevision;
         job.dispatched = true;
-        const saved = await dispatchEdit(scope, this.ledger, revision, job);
+        let saved: RecordedWorkbookCommit | null = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            saved = await dispatchEdit(scope, this.ledger, revision, job);
+            break;
+          } catch (reason) {
+            // If an in-app Reader action (e.g. excerpt capture/color/delete) advanced the
+            // study revision while our autosave was queued, rebase up to 3 times against the
+            // latest revision without mutating this.base/state.revision mid-flight.
+            if (attempt < 2 && rejectedByCore(reason) && reason.code === "revisionConflict" && lease.active() && !this.state.blocked) {
+              const remote = await api.getStudyWorkbook(this.id);
+              if (!lease.active() || this.state.blocked || !Number.isSafeInteger(remote.revision) || remote.revision <= revision) {
+                throw reason;
+              }
+              revision = remote.revision;
+              continue;
+            }
+            throw reason;
+          }
+        }
+        if (!saved) throw new Error("Unable to save workbook edit.");
         verifyCommit(saved, revision, job.intent ? "workbook" : "setActiveSheet");
         try {
-          if (!lease.active() || this.state.blocked || this.state.revision !== revision)
+          if (!lease.active() || this.state.blocked || this.state.revision !== startRevision)
             throw new Error("The editor changed while saving the study.");
           this.edits.confirm(job, this.ledger, saved);
         } catch (reason) {

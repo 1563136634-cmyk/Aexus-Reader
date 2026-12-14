@@ -1,7 +1,7 @@
-use super::{at, endpoints, native_conflict, node_id, DETAILS, LINK_RECORD};
+use super::{at, endpoints, json_eq, native_conflict, node_id, DETAILS, LINK_RECORD};
 use anyhow::Result;
 use rusqlite::Connection;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// An old projection can remember a fresh linkRecord while its typed label/style
 /// still describe an older row. The native writer copies these fields as a group.
@@ -14,19 +14,18 @@ pub(super) fn existing(
     let (left, right): (String, String) = conn.prepare_cached(
         "SELECT source_node_id,target_node_id FROM cross_links WHERE id=?1",
     )?.query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    if link.get(LINK_RECORD) != Some(actual)
+    let actual_color = actual.get("colorIndex").filter(|v| !v.is_null()).cloned().unwrap_or_else(|| json!(8));
+    if !link.get(LINK_RECORD).is_some_and(|value| json_eq(value, actual))
         || actual["sourceNodeID"].as_str() != Some(left.as_str())
         || actual["targetNodeID"].as_str() != Some(right.as_str())
         || node_id(source)? != left || node_id(target)? != right
         || link["title"].as_str() != Some(actual["label"].as_str().unwrap_or_default())
-        || link.get("aexus.margin.colorIndex").is_some_and(|value| {
-            value.as_i64() != Some(actual["colorIndex"].as_i64().unwrap_or(8))
-        })
+        || link.get("aexus.margin.colorIndex").is_some_and(|value| !json_eq(value, &actual_color))
     {
         return Err(conflict());
     }
     for key in ["lineStyle", "lineShape", "lineWidth", "lineColor", "startArrow", "endArrow"] {
-        if link[key] == actual[key] { continue; }
+        if json_eq(&link[key], &actual[key]) { continue; }
         // The relation model decodes lineWidth as f64; legacy JSON may use integers.
         if key == "lineWidth" && link[key].as_f64().is_some_and(|n| actual[key].as_f64() == Some(n)) {
             continue;

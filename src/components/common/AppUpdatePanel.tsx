@@ -5,7 +5,6 @@ import { open as openExternal } from "@tauri-apps/plugin-shell";
 import { CheckCircle2, Download, ExternalLink, RefreshCw, X } from "lucide-react";
 import { api } from "../../api/tauri";
 import { useText } from "../../store/i18n";
-import { prepareNotebookDeparture } from "../../store/useNotebookSession";
 import { useAexusStore } from "../../store/useAexusStore";
 import { CommonDialog } from "./CommonDialog";
 
@@ -39,7 +38,7 @@ function openReleasePage(url: string) {
   }
 }
 
-export function AppUpdateControl({ autoCheck = false, compact = false }: { autoCheck?: boolean; compact?: boolean }) {
+export function AppUpdateControl({ autoCheck = false, compact = false, onInstallingChange }: { autoCheck?: boolean; compact?: boolean; onInstallingChange?: (installing: boolean) => void }) {
   const t = useText();
   const [currentVersion, setCurrentVersion] = useState("");
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -82,29 +81,18 @@ export function AppUpdateControl({ autoCheck = false, compact = false }: { autoC
   }, [t]);
 
   useEffect(() => {
+    onInstallingChange?.(phase.kind === "installing");
+  }, [phase.kind, onInstallingChange]);
+
+  useEffect(() => {
     if (autoCheck) void checkForUpdates();
   }, [autoCheck, checkForUpdates]);
 
   const installUpdate = useCallback(async (info: UpdateInfo) => {
     if (busyRef.current) return;
-    const state = useAexusStore.getState();
-    if (state.backupNeedsReload) {
-      setPhase({ kind: "error", info, message: t("恢复备份后请先重新载入资料库，再执行软件更新。", "Reload the library after backup restoration before updating.") });
-      return;
-    }
-    if (state.backupScheduleUnsaved) {
-      setPhase({ kind: "error", info, message: t("请先保存或放弃本机备份计划的修改，再执行一键更新。", "Save or discard your backup schedule changes before updating.") });
-      return;
-    }
-    if (state.reviewUnsaved) {
-      setPhase({ kind: "error", info, message: t("请先保存或关闭当前复习表单编辑，再执行一键更新。", "Save or close the current review editor before updating.") });
-      return;
-    }
-    if (state.route.kind === "study" || state.route.kind === "document") {
-      const ok = await prepareNotebookDeparture();
-      if (!ok || !aliveRef.current) return;
-    }
-
+    // Software updates are intentionally decoupled from workspace/mindmap/editor state
+    // so an editor error or pending state can never prevent installing the latest release.
+    // Rust's updater safely checkpoints SQLite WAL before restarting.
     busyRef.current = true;
     setPhase({
       kind: "installing",
@@ -131,7 +119,7 @@ export function AppUpdateControl({ autoCheck = false, compact = false }: { autoC
       stopListening?.();
       busyRef.current = false;
     }
-  }, [t]);
+  }, []);
 
   const isWorking = phase.kind === "checking" || phase.kind === "installing";
 
@@ -267,13 +255,17 @@ export function AppUpdateControl({ autoCheck = false, compact = false }: { autoC
 export function AppUpdateModal() {
   const showUpdater = useAexusStore(s => s.showUpdater);
   const setShowUpdater = useAexusStore(s => s.setShowUpdater);
+  const [installing, setInstalling] = useState(false);
   const t = useText();
   if (!showUpdater) return null;
+  const dismiss = () => {
+    if (!installing) setShowUpdater(false);
+  };
   return (
     <CommonDialog
       title={t("检查更新", "Software Update")}
       variant="updater"
-      onDismiss={() => setShowUpdater(false)}
+      onDismiss={dismiss}
     >
       <div className="ax-head">
         <h2>{t("软件更新", "Software Update")}</h2>
@@ -281,13 +273,14 @@ export function AppUpdateModal() {
           type="button"
           className="ax-icon"
           aria-label={t("关闭", "Close")}
-          onClick={() => setShowUpdater(false)}
+          disabled={installing}
+          onClick={dismiss}
         >
           <X size={15} />
         </button>
       </div>
       <div className="ax-updater-modal-body">
-        <AppUpdateControl autoCheck />
+        <AppUpdateControl autoCheck onInstallingChange={setInstalling} />
       </div>
     </CommonDialog>
   );

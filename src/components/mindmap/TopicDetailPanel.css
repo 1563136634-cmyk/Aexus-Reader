@@ -52,6 +52,13 @@
 .td-dates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 .td-body input[type=range] { width:100%; accent-color:var(--accent); }
 .td-notes-preview,.td-photo,.td-equation { border:1px solid var(--divider); border-radius:8px; padding:12px; background:var(--window-bg); overflow:auto; }
+.td-notes-preview, .td-notes-preview * { -webkit-user-select:text; user-select:text; }
+.td-notes-preview:focus { outline:none; }
+.td-notes-preview:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.td-notes-preview hr { border:0; border-top:1px solid var(--divider); margin:8px 0; }
+.td-notes-preview table { width:100%; border-collapse:collapse; margin:6px 0; font-size:11.5px; }
+.td-notes-preview th,.td-notes-preview td { border:1px solid var(--divider); padding:4px 6px; text-align:start; }
+.td-notes-preview th { background:var(--subtle-surface); font-weight:600; }
 .td-notes-preview:empty { display:none; }
 .td-notes-preview :is(p,h4,blockquote,pre) { margin:4px 0; overflow-wrap:anywhere; }
 .td-notes-preview pre { white-space:pre-wrap; }

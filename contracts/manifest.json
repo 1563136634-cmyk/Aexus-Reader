@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "algorithm": "sha256",
   "inputs": {
-    "Cargo.lock": "3bd0bbd711fb220b9a4df01a631e002c6e038f34c5efe5929ba626c3cd5c5764",
-    "Cargo.toml": "45ac7b96defed1257c5757eb477b399b966c995bd50313d345c34368a6725184",
+    "Cargo.lock": "91b1fd32f9df9729a26fb952590013ebb1b2efac81441e975aa38d22f04591d6",
+    "Cargo.toml": "5620ec78d9785cb497a634f85104700657cbb68682b3c3496aa13e8751c67dce",
     "crates/aexus-core/Cargo.toml": "599fdbe43a146d94c7dcf874643842c10bf727e13214e27d3ad996653dd3cc9e",
     "crates/aexus-core/examples/export_ui_contracts.rs": "d7a2b007092f5bd75c60c432c20dfedd37050b68ee6fca517c386d2e778d0869",
     "crates/aexus-core/src/models/theme.rs": "50f803f6597d7b97329fd00b074cc4dcca8f97f0f26187e461b1addda31aef7e",

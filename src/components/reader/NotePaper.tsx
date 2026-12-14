@@ -104,7 +104,9 @@ export function NotePaper({note,widthPt,update,onOpen,disabled=false}:{note:Pape
         {!collapsed && <div className="ar-note-blocks">{note.blocks.map(b=>{
           if(b.kind==="image"||b.kind==="drawing")return <div key={b.id}><NoteResource block={b}/>{b.imagePath&&b.content&&<p>{b.content}</p>}</div>;
           if(editing && tool==="text")return <textarea key={b.id} value={b.content} disabled={disabled} aria-label={t("笔记正文","Note text")}
-            rows={Math.max(1,b.content.split("\n").length)} onChange={e=>{const content=e.target.value;update?.(n=>({...n,blocks:n.blocks.map(x=>x.id===b.id?{...x,content}:x)}));}}/>;
+            rows={Math.max(2,Math.min(18,b.content.split("\n").length))}
+            onKeyDown={e=>{if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==="a"){e.stopPropagation();e.currentTarget.select();e.preventDefault();}}}
+            onChange={e=>{const content=e.target.value;update?.(n=>({...n,blocks:n.blocks.map(x=>x.id===b.id?{...x,content}:x)}));}}/>;
           if(b.kind==="markdown"||b.kind==="latex")return <ReaderArticle key={b.id} source={b.kind==="latex"?"$$"+b.content+"$$":b.content} markdown fontSize={13} lineHeight={1.4}
             index={0} onNavigate={()=>{}}/>;
           return <p key={b.id}>{b.content}</p>;

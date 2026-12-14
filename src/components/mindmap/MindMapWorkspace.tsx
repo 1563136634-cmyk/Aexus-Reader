@@ -822,8 +822,18 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
     // Native menus return after the right-click selection has been committed.
     const active=activeSelection.current;
     if(!sheet||!canRemoveSelection(true))return;
+    const removed=new Set(active.ids);
+    const leadRow=entries(sheet).find(row=>row.topic.id===active.ids[0]);
+    let nextSelection=sheet.root.id;
+    if(leadRow?.parent){
+      const siblings=leadRow.parent.children;
+      const idx=siblings.findIndex(c=>c.id===leadRow.topic.id);
+      const survivor=siblings.slice(idx+1).find(c=>!removed.has(c.id))
+        ?? siblings.slice(0,idx).reverse().find(c=>!removed.has(c.id));
+      nextSelection=survivor?.id ?? (removed.has(leadRow.parent.id)?sheet.root.id:leadRow.parent.id);
+    }
     edit(s=>removeBranches(s,active.ids),["删除主题","Delete Topic"]);
-    select([sheet.root.id]);
+    select([nextSelection]);
   }
   function jump(id:string){
     const n=byId.get(id)?.topic;

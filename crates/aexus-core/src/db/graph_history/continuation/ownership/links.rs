@@ -1,5 +1,6 @@
 use super::{
-    at, native, native_conflict, node_id, record_id, Protection, DETAILS, LEGACY_LINK, LINK_RECORD,
+    at, json_eq, native, native_conflict, node_id, record_id, Protection, DETAILS, LEGACY_LINK,
+    LINK_RECORD,
 };
 use crate::db::graph_history::continuation::{invalid, model};
 use anyhow::Result;
@@ -99,7 +100,14 @@ pub(super) fn plan(
         if before.is_none() && now.is_none() && actual.is_some() {
             return Err(native_conflict("cross_links", key));
         }
-        let touched = before.map(business).transpose()? != next.map(business).transpose()?
+        let before_business = before.map(business).transpose()?;
+        let next_business = next.map(business).transpose()?;
+        let same_business = match (before_business.as_ref(), next_business.as_ref()) {
+            (Some(a), Some(b)) => json_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        let touched = !same_business
             || source_places.get(id.as_str()) != next_places.get(id.as_str());
         if let Some(actual) = actual.as_ref() {
             if touched { guard::existing(conn, key, current, now, actual)?; }

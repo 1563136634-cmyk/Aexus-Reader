@@ -83,7 +83,12 @@ export function ReaderImmersiveChrome({ documents, document, actions, tool, supp
         {button(t("回忆模式", "Recall mode"), "document.immersive.mode.recall", <Brain size={20}/>, ()=>void changeMode("recall"), mode==="recall")}{divider}
         {mode==="reading" && <>{themeButton}
           {button(t("标题摘录", "Title excerpt"), "document.immersive.titleLink", <MessageSquare size={20}/>, ()=>onTool(tool==="selectText"?"hand":"selectText"), tool==="selectText", !supportedTools.includes("selectText"))}
-          {button(t("框选摘录", "Rectangle excerpt"), "document.immersive.excerpt", <StudyReaderGlyph kind="marqueeSelect" size={20}/>, ()=>onTool(tool==="rectExcerpt"?"hand":"rectExcerpt"), tool==="rectExcerpt", !supportedTools.includes("rectExcerpt"))}
+          <button type="button" aria-label={t("套索摘录（自由 / 矩形）", "Lasso excerpt (freehand / rectangle)")} title={t("套索摘录（点击选择自由套索或矩形套索）", "Lasso excerpt (click to choose freehand or rectangle)")}
+            data-control-id="document.immersive.excerpt" aria-pressed={tool==="lassoExcerpt"||tool==="rectExcerpt"} aria-haspopup="menu" disabled={!supportedTools.includes("lassoExcerpt")}
+            onClick={e=>showMenu(e,[
+              {title:t("自由套索摘录","Freehand Lasso"),checked:tool==="lassoExcerpt",run:()=>onTool("lassoExcerpt")},
+              {title:t("矩形套索摘录","Rectangle Lasso"),checked:tool==="rectExcerpt",run:()=>onTool("rectExcerpt")},
+            ])}>{tool==="rectExcerpt"?<StudyReaderGlyph kind="marqueeSelect" size={20}/>:<ReaderGlyph kind="lasso" size={20}/>}</button>
         </>}
         {mode==="writing" && <><button type="button" aria-label={t("选择摘录或手写工具", "Choose excerpt or drawing tool")} data-control-id="document.immersive.writing.tools" onClick={e=>showMenu(e,[
           ...toolsForReader.filter(([kind])=>supportedTools.includes(kind)).map(([kind,,zh,en])=>({title:t(zh,en),checked:tool===kind,run:()=>onTool(kind)})),{title:t("阅读设置…","Reader settings…"),run:onAppearance}

@@ -211,7 +211,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
   const titleDraft = useRef(study.title);
   const excerptIntent = useRef(0);
   const picker = useStudyExcerptPicker(study.id, stage);
-  const { excerpts, exError, exLoading, loadExcerpts, excerptFilter } = picker;
+  const { excerpts, excerptsLoaded, exError, exLoading, loadExcerpts, excerptFilter } = picker;
   loadExcerptsRef.current = loadExcerpts;
   const [sideTab, setSideTab] = useState<"documents" | "excerpts">("documents");
   const horizontal = orientation.startsWith("left");
@@ -1059,7 +1059,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       {
         id: "lassoExcerpt",
         title: t("自由套索摘录", "Freehand Lasso"),
-        subtitle: t("自由画图圈选，自动裁成矩形图形节点", "Draw freely, auto-crop into a rectangular image node"),
+        subtitle: t("自由勾画轮廓，保留真实形状放入矩形卡片", "Draw any freehand shape inside a rectangular card"),
         icon: "lasso",
         selected: currentTool === "lassoExcerpt",
         onClick: () => activateTool("lassoExcerpt"),
@@ -1067,7 +1067,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       {
         id: "rectExcerpt",
         title: t("矩形套索摘录", "Rectangle Lasso"),
-        subtitle: t("拖拽矩形框选，直接生成矩形图形节点", "Drag a rectangle to create an image node"),
+        subtitle: t("拖拽矩形框选，直接生成矩形图形卡片", "Drag a rectangle to create a rectangular image card"),
         icon: <StudyReaderGlyph kind="marqueeSelect"/>,
         selected: currentTool === "rectExcerpt",
         onClick: () => activateTool("rectExcerpt"),
@@ -1081,6 +1081,25 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       <button type="button" title={t("返回文库","Library")} onClick={() => action(() => routeAway({kind:"library",section:"studySets"}))}><ReaderGlyph kind="home" size={16}/></button>
       <button type="button" title={t("学习集导航","Study navigator")} aria-pressed={nav} onClick={() => action(async () => { if (await setImmersive(false)) showNav(true); })}><ReaderGlyph kind="sidebar" size={16}/></button>
       {doc && <button type="button" title={t("书页查找与目录","Page finder")} onClick={() => action(requestNavigator)}><ReaderGlyph kind="contents" size={16}/></button>}
+      {doc && allowedTools.includes("selectText") && <button type="button" title={t("文本选择","Text selection")} aria-pressed={currentTool === "selectText"} onClick={() => activateTool("selectText")}><StudyReaderGlyph kind="textCursor"/></button>}
+      {doc && (allowedTools.includes("lassoExcerpt") || allowedTools.includes("rectExcerpt")) && (
+        <button
+          type="button"
+          className="study-lasso-trigger"
+          title={t("套索摘录（点击切换自由套索 / 矩形套索）","Lasso excerpt (click to switch freehand / rectangle)")}
+          aria-label={currentTool === "rectExcerpt" ? t("矩形套索摘录", "Rectangle lasso") : t("自由套索摘录", "Freehand lasso")}
+          aria-pressed={currentTool === "lassoExcerpt" || currentTool === "rectExcerpt"}
+          aria-haspopup="dialog"
+          aria-expanded={menu?.kind === "lasso"}
+          onClick={e => {
+            if (currentTool !== "lassoExcerpt" && currentTool !== "rectExcerpt") activateTool("lassoExcerpt");
+            openMenu("lasso", e.currentTarget);
+          }}
+        >
+          {currentTool === "rectExcerpt" ? <StudyReaderGlyph kind="marqueeSelect"/> : <ReaderGlyph kind="lasso" size={16}/>}
+          <StudyReaderGlyph kind="chevronDown"/>
+        </button>
+      )}
       <i aria-hidden="true"/>
       <button type="button" title={isOutlineActive ? t("切换到脑图","Mind Map") : t("切换到大纲","Outline")} onClick={() => action(async () => { if (await setImmersive(false)) await setMode(isOutlineActive ? "splitDocAndMindMap" : "splitDocAndOutline"); })}><ReaderGlyph kind={isOutlineActive ? "mindMapTree" : "outline"} size={16}/></button>
       <button type="button" title={t("全局搜索","Search")} onClick={() => setShowOmniSearch(true)}><ReaderGlyph kind="search" size={16}/></button>
@@ -1108,16 +1127,17 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       <Control controlId="study.view.map" label={t("显示脑图","Show mind map")} active={hasMap} onClick={() => action(() => setMode(hasMap ? "docOnly" : prefersOutline.current ? "splitDocAndOutline" : "splitDocAndMindMap"))}>{t("脑图","Map")}</Control>
       {trigger("link",t("双向联动","Source linking"),<StudyReaderGlyph kind="crossLink"/>,link !== "none" ? "is-active":"")}
       <i/>{!!allowedTools.length&&trigger("auto",t("自动摘录设置","Automatic excerpt settings"),<StudyReaderGlyph kind="automaticExcerpt"/>)}
-      {toolsForReader.filter(([id]) => allowedTools.includes(id)).map(([id,icon,zh,en]) =>
+      {toolsForReader.filter(([id]) => id !== "rectExcerpt" && allowedTools.includes(id)).map(([id,icon,zh,en]) =>
         id === "lassoExcerpt"
-          ? <button key={id} type="button" className="study-control study-reader-tool study-menu-trigger"
-              title={t("套索摘录（点击选择自由套索或矩形套索）","Lasso excerpt (click to choose freehand or rectangle)")}
-              aria-label={t(zh,en)} aria-pressed={currentTool==="lassoExcerpt"}
+          ? <button key={id} type="button" className="study-control study-reader-tool study-menu-trigger study-lasso-trigger"
+              title={t("套索摘录（点击切换自由套索 / 矩形套索）","Lasso excerpt (click to switch freehand / rectangle)")}
+              aria-label={currentTool === "rectExcerpt" ? t("矩形套索摘录", "Rectangle lasso") : t(zh,en)}
+              aria-pressed={currentTool==="lassoExcerpt" || currentTool==="rectExcerpt"}
               aria-haspopup="dialog" aria-expanded={menu?.kind==="lasso"} disabled={!doc}
               onClick={e => {
                 if (currentTool !== "lassoExcerpt" && currentTool !== "rectExcerpt") activateTool("lassoExcerpt");
                 openMenu("lasso", e.currentTarget);
-              }}>{icon}</button>
+              }}>{currentTool === "rectExcerpt" ? <StudyReaderGlyph kind="marqueeSelect"/> : icon}<StudyReaderGlyph kind="chevronDown"/></button>
           : <Control key={id} label={t(zh,en)} active={currentTool===id} readerTool disabled={!doc} onClick={() => activateTool(id)}>{icon}</Control>)}
       <span onContextMenu={e => {
         if (!canUseNativeContextMenu()) return;
@@ -1168,10 +1188,10 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
         {hasDoc && hasMap && <StudySplitDivider key={orientation} horizontal={horizontal} drag={drag} ratio={ratio} begin={noteIntent} save={saveRatio}/>}
         <div className="study-doc" style={docStyle}>
           {doc ? <StudyComparison study={study} documents={linkedDocs} primary={doc} referenceID={referenceID} onReferenceChange={selectReference}
-            tool={currentTool} color={color} committedExcerpts={committedExcerpts} onToolChange={setTool} onSelectColor={setColor}
+            tool={currentTool} color={color} committedExcerpts={committedExcerpts} committedExcerptsReady={excerptsLoaded} onToolChange={setTool} onSelectColor={setColor}
             mapBindings={readerMapBindings} onNavigateTopic={navigateFromDoc} onExcerptChanged={refreshReaderExcerpts}
             onDocumentUpdated={()=>{void refreshLibrary().catch(report);}}>
-            {restoredPage => <DocumentReaderPane initialPage={restoredPage} key={doc.id} organizer={organizer} document={doc} studySetId={study.id} committedExcerpts={committedExcerpts} toolMode={currentTool} onToolChange={setTool} immersive={immersive} activeColorIndex={color}
+            {restoredPage => <DocumentReaderPane initialPage={restoredPage} key={doc.id} organizer={organizer} document={doc} studySetId={study.id} committedExcerpts={committedExcerpts} committedExcerptsReady={excerptsLoaded} toolMode={currentTool} onToolChange={setTool} immersive={immersive} activeColorIndex={color}
             {...readerMapBindings}
             headerToolbar={actions => organizer.expanded ? <div className="study-docbar">{docTabs}{docExtras}</div> : <StudyDocumentStrip document={doc} study={study} tabs={docTabs} extra={docExtras} actions={actions}
               referenceID={referenceID} toggleComparison={()=>action(toggleComparison)} closeComparison={()=>selectReference(null)}
@@ -1180,10 +1200,15 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
             onNavigateTopic={(nodeID,edit,ownsSelection)=>navigateFromDoc(doc.id,nodeID,edit,ownsSelection)}
             onExcerptCreated={async (ex,node,ownsSelection) => {
               const ownerStage=stage.current;
-              await loadExcerpts();
               const linked=node ?? ex.linkedNodeID;
+              const [,reloaded]=await Promise.all([
+                loadExcerpts(),
+                linked && ownerStage?.isConnected && stage.current===ownerStage && ownsStudy()
+                  ? mind.current?.reload()
+                  : Promise.resolve(true),
+              ]);
               if (!linked || !ownerStage?.isConnected || stage.current!==ownerStage || !ownsStudy()) return;
-              if (!await mind.current?.reload()) throw new Error(t("未能刷新学习集脑图","The study workbook could not be refreshed"));
+              if (reloaded===false) throw new Error(t("未能刷新学习集脑图","The study workbook could not be refreshed"));
               if (ownsSelection?.() && ownerStage.isConnected && stage.current===ownerStage && ownsStudy()) focusFromDoc(linked);
             }}
             onExcerptChanged={refreshReaderExcerpts}

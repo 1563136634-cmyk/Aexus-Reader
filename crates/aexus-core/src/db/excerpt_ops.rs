@@ -60,14 +60,42 @@ fn delete_one(conn: &Connection, id: &str) -> Result<()> {
                     changed = true;
                     if primary && tid != root_id && topic.children.is_empty() && topic.excerpt_id().is_none() {
                         sheet.remove_topic(&tid);
-                    } else if primary {
-                        if let Some(next_id) = topic.excerpt_id().map(str::to_owned) {
-                            let raw: Option<String> = conn.query_row("SELECT payload_json FROM excerpts WHERE id=?1 AND study_set_id=?2",
-                                params![next_id, ex.study_set_id], |r| r.get(0)).optional()?;
-                            if let Some(raw) = raw {
-                                let next: Excerpt = serde_json::from_str(&raw)?;
-                                topic.set_source_metadata(Some(&next.id),Some(&next.document_id),Some(next.page_index),Some(next.color_index));
+                    } else {
+                        let mut promoted: Option<Excerpt> = None;
+                        if primary {
+                            if let Some(next_id) = topic.excerpt_id().map(str::to_owned) {
+                                let raw: Option<String> = conn.query_row("SELECT payload_json FROM excerpts WHERE id=?1 AND study_set_id=?2",
+                                    params![next_id, ex.study_set_id], |r| r.get(0)).optional()?;
+                                if let Some(raw) = raw {
+                                    let next: Excerpt = serde_json::from_str(&raw)?;
+                                    topic.set_source_metadata(Some(&next.id),Some(&next.document_id),Some(next.page_index),Some(next.color_index));
+                                    promoted = Some(next);
+                                }
                             }
+                        }
+                        // Keep rich nodeDetails synchronized with mindmap_nodes so later
+                        // card edits/deletions never hit RowConflict on stale source fields.
+                        if let Some(details) = topic.extras.get_mut("aexus.margin.nodeDetails").and_then(Value::as_object_mut) {
+                            let mut merged = details.get("mergedExcerptIDs")
+                                .and_then(Value::as_array)
+                                .cloned()
+                                .unwrap_or_default();
+                            merged.retain(|v| v.as_str() != Some(id));
+                            if primary {
+                                if let Some(next) = promoted.as_ref() {
+                                    merged.retain(|v| v.as_str() != Some(next.id.as_str()));
+                                    details.insert("excerptID".into(), Value::String(next.id.clone()));
+                                    details.insert("documentID".into(), Value::String(next.document_id.clone()));
+                                    details.insert("pageIndex".into(), Value::from(next.page_index));
+                                    details.insert(
+                                        "highlightRect".into(),
+                                        next.rects.first().and_then(|r| serde_json::to_value(r).ok()).unwrap_or(Value::Null),
+                                    );
+                                } else {
+                                    details.insert("excerptID".into(), Value::Null);
+                                }
+                            }
+                            details.insert("mergedExcerptIDs".into(), Value::Array(merged));
                         }
                     }
                 }

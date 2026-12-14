@@ -17,7 +17,7 @@ import { useAexusStore } from "../../store/useAexusStore";
 import { HIGHLIGHT_PALETTE } from "../../types/aexus";
 import { isDarkTheme } from "../../types/themePresets";
 import type { AexusDocument, CodablePoint, CodableRect, Excerpt, PageAnnotation, PdfExtendedNote, PdfRenderedTile, PdfTextSpan, ReaderToolMode, ThemePreset } from "../../types/aexus";
-import { atPointer, bounds, cropPage, pageRect, rasterPoint, pdfHighlightRuns, projectQuotes, selectionIn } from "./pageGeometry";
+import { atPointer, bounds, cropDomPage, cropPage, hasUsableOutline, pageRect, rasterPoint, pdfHighlightRuns, projectQuotes, selectionIn } from "./pageGeometry";
 
 export interface ExcerptDraft {
   page: number;
@@ -243,26 +243,14 @@ export function ReaderPage(props: PageProps) {
       return;
     }
     const lasso = mode === "lassoExcerpt", hl = mode === "highlighter";
-    if (rectEl) {
-      if (lasso) {
-        const box = svgRect(bounds(pts));
-        rectEl.setAttribute("class", "ar-region ar-region-lasso-bounds");
-        rectEl.setAttribute("x", String(box.x));
-        rectEl.setAttribute("y", String(box.y));
-        rectEl.setAttribute("width", String(box.width));
-        rectEl.setAttribute("height", String(box.height));
-        rectEl.style.display = "";
-      } else {
-        rectEl.style.display = "none";
-      }
-    }
+    if (rectEl) rectEl.style.display = "none";
     if (pathEl) {
-      // Freehand lasso draws an open, un-filled path tracking the user's cursor naturally
-      // alongside its live rectangular bounding-box preview (never a closed pie/fan wedge).
+      // Freehand lasso draws a clean open dashed contour tracking the cursor naturally
+      // (no pie/fan wedge fill, no misleading rectangle frame while drawing freehand).
       pathEl.setAttribute("d", smoothInkPath(pts, false));
       pathEl.setAttribute("fill", "none");
       pathEl.setAttribute("stroke", lasso ? "var(--accent)" : hl ? readerHighlight(props.color, theme) : palette(props.color).cardHeader);
-      pathEl.setAttribute("stroke-width", String(lasso ? 1.8 : props.penWidth * (isPdf && size.w && tile ? size.w / w : 1)));
+      pathEl.setAttribute("stroke-width", String(lasso ? 2 : props.penWidth * (isPdf && size.w && tile ? size.w / w : 1)));
       pathEl.setAttribute("opacity", String(lasso ? 0.95 : hl ? 1 : opacity));
       pathEl.setAttribute("stroke-linecap", hl ? "butt" : "round");
       pathEl.setAttribute("stroke-linejoin", "round");
@@ -313,7 +301,7 @@ export function ReaderPage(props: PageProps) {
       if(hit) props.onErase(hit.id);
       return;
     }
-    if(!raster && ["rectExcerpt","lassoExcerpt","ocrBox"].includes(tool)) return;
+    if(!raster && tool==="ocrBox") return;
     gesture.current={id:e.pointerId,tool:action,points:[p],client:{x:e.clientX,y:e.clientY},scroll:{x:scroll?.scrollLeft||0,y:scroll?.scrollTop||0},selection};
     e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault();
     updateLivePreview([p], action);
@@ -382,18 +370,24 @@ export function ReaderPage(props: PageProps) {
         if(!owns())return;
         if(!result.text.trim())throw new Error(t("所选区域没有识别出文字","No text was found in this region"));
         draftSink.current({kind:"ocrText",rects:[rect],text:result.text,page:index},g.selection);
-      } else if(image.current) {
-        // Both rectangle and freehand lasso capture a crisp rectangular image node
-        // from the selection's bounding box so diagrams/figures render cleanly in the mind map.
-        const label=g.tool==="lassoExcerpt"?t("套索摘录","Lasso excerpt"):t("区域摘录","Region excerpt");
-        const imagePngBase64=cropPage(image.current,rect);
-        let text=label+" · "+doc.title+" · p."+(index+1);
-        if(autoOcr&&(g.tool==="lassoExcerpt"||g.tool==="rectExcerpt")){
+      } else if(image.current || paper.current) {
+        // Freehand lasso preserves the exact freehand contour shape (transparent outside the curve)
+        // inside a rectangular mind map card; rectangle lasso crops the exact rectangle.
+        const isLasso = g.tool === "lassoExcerpt";
+        if (isLasso && !hasUsableOutline(points)) return;
+        const label = isLasso ? t("套索摘录","Lasso excerpt") : t("区域摘录","Region excerpt");
+        const outline = isLasso ? points : undefined;
+        const imagePngBase64 = image.current
+          ? cropPage(image.current, rect, outline)
+          : await cropDomPage(paper.current!, rect, outline);
+        if (!owns()) return;
+        let text = label+" · "+doc.title+" · p."+(index+1);
+        if(raster && autoOcr && (g.tool==="lassoExcerpt"||g.tool==="rectExcerpt")){
           const result=await api.runOcrOnRegion(sourceId,sourcePage,rect).catch(()=>null);
           if(!owns())return;
           if(result?.text.trim()) text=result.text.trim();
         }
-        draftSink.current({kind:g.tool==="lassoExcerpt"?"lassoImage":"rectImage",rects:[rect],text,page:index,imagePngBase64},g.selection);
+        draftSink.current({kind:isLasso?"lassoImage":"rectImage",rects:[rect],text,page:index,imagePngBase64},g.selection);
       }
     }catch(error){if(owns())onError(error);}
   }

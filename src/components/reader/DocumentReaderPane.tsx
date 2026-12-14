@@ -77,6 +77,7 @@ interface Props {
   document:AexusDocument; studySetId:string; toolMode:ReaderToolMode; activeColorIndex:number;
   initialPage?:number; jumpRequest?:{pageIndex:number;excerptId?:string;rects?:CodableRect[];mediaRange?:{startMs:number;endMs:number}|null;sourceDocumentId?:string;nonce:number}|null;
   committedExcerpts?:ReadonlyMap<string,Excerpt>;
+  committedExcerptsReady?:boolean;
   onExcerptChanged?:()=>void | Promise<void>;
   onExcerptCreated?:(item:Excerpt,linkedTopicId?:string|null,ownsSelection?:()=>boolean)=>void | Promise<void>;
   onToolChange?:(tool:ReaderToolMode)=>void;
@@ -96,9 +97,9 @@ interface Props {
 }
 export function supportedReaderTools(format:AexusDocument["format"]):ReaderToolMode[]{
   if(format==="media")return [];
-  const tools:ReaderToolMode[]=["hand","selectText","pen","highlighter","eraser","shapeRect","shapeArrow","textbox"];
+  const tools:ReaderToolMode[]=["hand","selectText","rectExcerpt","lassoExcerpt","pen","highlighter","eraser","shapeRect","shapeArrow","textbox"];
   if(format==="pdf")tools.push("extendNote");
-  return format==="pdf"||format==="image"?[...tools,"rectExcerpt","lassoExcerpt","ocrBox"]:tools;
+  return format==="pdf"||format==="image"?[...tools,"ocrBox"]:tools;
 }
 export function DocumentReaderPane(props:Props) {
   return <ReaderSession key={(props.role??"primary")+"|"+props.studySetId+"|"+props.document.id} {...props}/>;
@@ -168,6 +169,12 @@ function ReaderSession(props:Props){
   const [draft,setDraft]=useState<ExcerptDraft|null>(null),[storedPick,setPick]=useState<Excerpt|null>(null);
   const [definition,setDefinition]=useState<{title:string;body:string;position:{left:number;top:number}}|null>(null);
   const excerpts=useMemo(()=>props.committedExcerpts ? storedExcerpts.map(row=>currentExcerpt(row,props.committedExcerpts)) : storedExcerpts,[storedExcerpts,props.committedExcerpts]);
+  useEffect(()=>{
+    if(!study || !props.committedExcerpts || !props.committedExcerptsReady)return;
+    const fresh=Array.from(props.committedExcerpts.values()).filter(row=>row.documentID===doc.id);
+    setExcerpts(fresh);
+    setPick(current=>current && props.committedExcerpts!.has(current.id) ? current : null);
+  },[study,doc.id,props.committedExcerpts,props.committedExcerptsReady]);
   const excerptsByPage = useMemo(() => groupByPage(excerpts), [excerpts]);
   const notesByPage = useMemo(() => groupByPage(notes), [notes]);
   const currentStudy = useAexusStore(s => s.studySets.find(st => st.id === study));
@@ -899,6 +906,7 @@ function ReaderSession(props:Props){
               }
             }
           }else{
+            if(props.beforeCreateExcerpt&&!await props.beforeCreateExcerpt())throw new Error("Pending map edit prevented color update");
             check();changed=await api.updateExcerpt({...saved,colorIndex:idx});
             if(ownsScope()){
               setExcerpts(xs=>xs.map(x=>x.id===changed.id?changed:x));
@@ -940,6 +948,7 @@ function ReaderSession(props:Props){
     await exclusive(async()=>{
       requireCurrentSelection(token);
       const original="id" in selected?selected:await createFromDraft(selected,color,{keepSelection:true,initialText:patch.text,selectionToken:token});
+      if(props.beforeCreateExcerpt&&!await props.beforeCreateExcerpt())return;
       requireCurrentSelection(token);
       const updated=await api.updateExcerpt({...original,...patch});
       if(!alive.current||!selectionOwner.isScopeCurrent(token))return;
@@ -953,31 +962,14 @@ function ReaderSession(props:Props){
   }
   function removeExcerpt(selected:Excerpt){
     const token=selectionOwner.capture();
-    const hasLinkedNode = Boolean(selected.linkedNodeID);
-    const isVirtualDoc = Boolean(doc.virtualPDF);
-    const hasPendingEdit = excerptPendingRef.current && pick?.id === selected.id;
-    const confirmRemoval = async () => {
-      if (!hasLinkedNode && !isVirtualDoc && !hasPendingEdit) return true;
-      const msg = hasPendingEdit
-        ? t("当前摘录有未保存的评论或识别文字草稿，删除将同时永久移除该摘录与草稿。确定删除吗？",
-            "This excerpt has unsaved comment or OCR edits. Deleting will permanently remove both the excerpt and your draft. Delete?")
-        : hasLinkedNode
-          ? t("删除这条摘录将同时移除关联的脑图卡片与复习关联，且无法撤销。确定删除吗？",
-              "Deleting this excerpt will also remove its linked mind map card and review link. This cannot be undone. Delete?")
-          : t("确定永久删除这条摘录吗？此操作无法撤销。", "Permanently delete this excerpt? This cannot be undone.");
-      return confirmMarginAction(t("删除摘录", "Delete excerpt"), msg, t("删除", "Delete"));
-    };
-    void confirmRemoval().then(ok => {
-      if (!ok || !alive.current) return;
-      void exclusive(async()=>{
-        if(props.beforeCreateExcerpt&&!await props.beforeCreateExcerpt())return;
-        requireCurrentSelection(token);
-        await api.deleteExcerpt(selected.id);
-        if(!alive.current||!selectionOwner.isScopeCurrent(token))return;
-        setExcerpts(rows=>rows.filter(row=>row.id!==selected.id));
-        if(pick?.id===selected.id&&selectionOwner.isCurrent(token))clearExcerptSelection();
-        await props.onExcerptChanged?.();
-      });
+    void exclusive(async()=>{
+      if(props.beforeCreateExcerpt&&!await props.beforeCreateExcerpt())return;
+      requireCurrentSelection(token);
+      await api.deleteExcerpt(selected.id);
+      if(!alive.current||!selectionOwner.isScopeCurrent(token))return;
+      setExcerpts(rows=>rows.filter(row=>row.id!==selected.id));
+      if(pick?.id===selected.id&&selectionOwner.isCurrent(token))clearExcerptSelection();
+      await props.onExcerptChanged?.();
     });
   }
   function guardExcerptPending():boolean {

@@ -3,6 +3,7 @@
   box-sizing:border-box; position:fixed; z-index:900; display:flex; flex-direction:column;
   min-height:0;border-radius:12px;box-shadow:var(--shadow-popover); background:var(--card-bg); color:var(--primary-text);
   border:.5px solid color-mix(in srgb,var(--divider) 65%,transparent); font-size:12px;
+  -webkit-user-select:none; user-select:none;
 }
 .study-rich-card button,.study-rich-card select,.study-rich-card textarea,.study-rich-card input {font:inherit;color:inherit}
 .study-rich-card button {cursor:pointer;border:0;background:transparent}
@@ -32,7 +33,8 @@ footer.study-card-bar button[aria-pressed=true] svg {color:var(--accent)}
 .study-rich-card .study-card-promote-title {flex:none;display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border-radius:5px;background:var(--subtle-surface);color:var(--secondary-text);font-size:10.5px;font-weight:500;white-space:nowrap}
 .study-card-source {display:flex;align-items:center;gap:4px;padding:4px 0 0;text-align:start;font-size:11px!important;color:var(--secondary-text)!important}
 .study-card-body {display:grid;align-content:start;gap:6px;padding:8px 12px}
-.study-card-prose {display:block;box-sizing:border-box;text-align:start;width:100%;padding:0;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.study-card-prose {display:block;box-sizing:border-box;text-align:start;width:100%;padding:0;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+.study-card-prose * {-webkit-user-select:text;user-select:text}
 .study-card-prose:focus-visible,.study-card-comment:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 .study-card-paper textarea:not(.study-card-title),.study-card-paper input,.study-card-paper select {box-sizing:border-box;width:100%;border:.5px solid var(--card-border);border-radius:6px;background:var(--card-bg);padding:5px 7px;resize:vertical}
 .study-card-paper .study-card-body textarea {min-height:72px;max-height:156px;padding:5px;border-color:color-mix(in srgb,var(--accent) 45%,transparent);background:var(--card-elevated)}
@@ -54,7 +56,8 @@ footer.study-card-bar button[aria-pressed=true] svg {color:var(--accent)}
 .study-card-comment-head .study-card-comment-more {width:20px}
 .study-card-comment-head .study-card-comment-delete {width:18px}
 .study-card-paper textarea.study-card-comment-input {min-height:52px;max-height:120px;padding:5px;background:var(--card-elevated);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
-.study-card-comment-preview {padding:6px;border-radius:5px;background:var(--card-elevated);white-space:pre-wrap;overflow-wrap:anywhere}
+.study-card-comment-preview {padding:6px;border-radius:5px;background:var(--card-elevated);white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+.study-card-comment-preview * {-webkit-user-select:text;user-select:text}
 .study-card-comment-formula {display:grid;gap:5px}
 .study-card-comment-formula>.study-card-prose {padding-block:5px;text-align:center;font-size:14px}
 .study-card-comment-formula>.study-card-prose>span {display:block}
@@ -70,7 +73,8 @@ footer.study-card-bar button[aria-pressed=true] svg {color:var(--accent)}
 .study-card-prompt,.study-card-format,.study-card-links header,.study-card-related,.study-card-link-picker>div,.study-card-drawing>div {display:flex;align-items:center;gap:5px}
 .study-rich-card .study-card-prompt textarea {flex:1;min-width:0;min-height:19px;max-height:76px;padding:1px 0;resize:none;border:0;background:transparent;line-height:17px}
 .study-card-prompt textarea::placeholder {font-size:11px;color:var(--secondary-text)}
-.study-card-preview {padding:5px;background:var(--card-elevated);border:.5px solid var(--divider);border-radius:5px}
+.study-card-preview {padding:5px;background:var(--card-elevated);border:.5px solid var(--divider);border-radius:5px;-webkit-user-select:text;user-select:text}
+.study-card-preview * {-webkit-user-select:text;user-select:text}
 .study-card-format button {min-width:24px;min-height:22px}
 .study-card-links {position:relative;padding:12px;display:grid;gap:6px}
 .study-card-links header {font-size:11px;color:var(--secondary-text)}

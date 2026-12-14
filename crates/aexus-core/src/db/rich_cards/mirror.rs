@@ -26,6 +26,15 @@ fn matches_known(actual:&Value,known:&Value)->bool{
     match (actual,known){
         (Value::Object(a),Value::Object(k))=>k.iter().all(|(key,v)|a.get(key).is_some_and(|x|matches_known(x,v))||v.is_null()&&!a.contains_key(key)),
         (Value::Array(a),Value::Array(k))=>a.len()==k.len()&&a.iter().zip(k).all(|(x,y)|matches_known(x,y)),
+        (Value::Number(a),Value::Number(b))=>{
+            if a==b { return true; }
+            if let (Some(ai),Some(bi))=(a.as_i64(),b.as_i64()) { return ai==bi; }
+            if let (Some(au),Some(bu))=(a.as_u64(),b.as_u64()) { return au==bu; }
+            const MAX_EXACT:f64=9_007_199_254_740_991.0;
+            let eq=|i:i64,f:f64| f.is_finite()&&f.fract()==0.0&&f.abs()<=MAX_EXACT&&(f as i64)==i;
+            a.as_i64().zip(b.as_f64()).is_some_and(|(i,f)|eq(i,f))
+                || a.as_f64().zip(b.as_i64()).is_some_and(|(f,i)|eq(i,f))
+        }
         _=>actual==known,
     }
 }

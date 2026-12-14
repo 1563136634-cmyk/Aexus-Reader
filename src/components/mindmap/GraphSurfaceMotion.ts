@@ -20,6 +20,16 @@ function tag<T extends object>(item:T,phase:Transition["phase"],alpha:number){tr
 const edgeKey=(e:LayoutEdge)=>JSON.stringify([e.fromId,e.toId,e.kind]);
 const center=(n:Box)=>({x:n.x+n.width/2,y:n.y+n.height/2});
 
+function collapsedAncestor(n:LayoutNode,tree:Map<string,LayoutNode>,other:Map<string,LayoutNode>):LayoutNode|undefined {
+  let id=n.parentId;
+  while(id){
+    const ancestor=other.get(id);
+    if(ancestor) return ancestor.collapsed ? ancestor : undefined;
+    id=tree.get(id)?.parentId;
+  }
+  return undefined;
+}
+
 function ancestorFrame(n:LayoutNode,tree:Map<string,LayoutNode>,other:Map<string,LayoutNode>):Box {
   // Retain body size, even when an entire subtree shares one surviving ancestor.
   let id=n.parentId;
@@ -71,7 +81,10 @@ function prepareLayout(from:SheetLayout,to:SheetLayout) {
   }
   let count=to.nodes.length;
   for(const node of from.nodes)if(!dest.has(node.id)){
-    moving.push({index:count++,node,a:node,b:ancestorFrame(node,previous,dest),alpha:frameOpacity(node),badge:Number(node.collapsed),count:node.childCount});
+    // Only fold retiring nodes into their parent when an ancestor was collapsed.
+    // Deleted nodes fade out cleanly in place without drifting sideways across the canvas.
+    const collapsed=collapsedAncestor(node,previous,dest);
+    moving.push({index:count++,node,a:node,b:collapsed?ancestorFrame(node,previous,dest):node,alpha:frameOpacity(node),badge:Number(node.collapsed),count:node.childCount});
   }
   // Matrix decorations can share a key. Match occurrences in document order.
   const previousEdges=new Map<string,LayoutEdge[]>();
@@ -87,7 +100,10 @@ function prepareLayout(from:SheetLayout,to:SheetLayout) {
   }
   count=to.edges.length;
   for(const list of previousEdges.values())for(const edge of list)if(edge.points.length){
-    routes.push({index:count++,edge,a:edge.points,b:displacedRoute(edge,previous,dest,true),alpha:frameOpacity(edge)});
+    const retiringChild=previous.get(edge.toId);
+    const collapsed=retiringChild && !dest.has(edge.toId) && !!collapsedAncestor(retiringChild,previous,dest);
+    const targetPoints=collapsed||dest.has(edge.toId) ? displacedRoute(edge,previous,dest,true) : edge.points;
+    routes.push({index:count++,edge,a:edge.points,b:targetPoints,alpha:frameOpacity(edge)});
   }
   const annotations=[from,to].some(l=>l.boundaries.length||l.summaries.length||l.relationships.length||l.callouts?.length);
   if(!moving.length&&!routes.length&&!annotations)return null;

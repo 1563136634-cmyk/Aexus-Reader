@@ -10,7 +10,8 @@
   background:var(--reader-paper-bg);color:var(--reader-paper-ink);box-shadow:inset 2px 0 0 var(--accent);font:13px/1.4 var(--font-sans);text-align:start;
   padding:7px 14px 9px;overflow:hidden;isolation:isolate}
 .ar-note-paper>small{display:block;color:var(--accent);font-weight:650;font-size:10px;height:18px;letter-spacing:0}
-.ar-note-blocks{display:grid;gap:7px;min-width:0}
+.ar-note-blocks{display:grid;gap:7px;min-width:0;-webkit-user-select:text;user-select:text}
+.ar-note-blocks *{ -webkit-user-select:text; user-select:text }
 .ar-note-blocks>p,.ar-note-blocks p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .ar-note-paper .ar-reader-article{min-height:0;max-width:none;margin:0;padding:0;color:inherit}
 .ar-note-paper .ar-reader-article pre,.ar-note-paper .ar-reader-article code{background:var(--subtle-surface);color:var(--primary-text)}

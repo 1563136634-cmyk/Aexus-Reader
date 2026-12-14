@@ -33,7 +33,7 @@
 .ar-pdf-transition[hidden] { display:none; }
 .ar-reader-scroll[data-pdf-transition] .ar-page-stack { pointer-events:none; user-select:none; }
 .ar-tool-hand{cursor:grab;touch-action:none}.ar-tool-hand:active{cursor:grabbing}
-.ar-reader-page:not(.ar-tool-selectText){user-select:none;-webkit-user-select:none;touch-action:none}
+.ar-reader-page:not(.ar-tool-selectText),.ar-reader-page:not(.ar-tool-selectText) .ar-reader-article{user-select:none;-webkit-user-select:none;touch-action:none}
 .ar-tool-selectText,.ar-reader-article,.ar-pdf-text {user-select:text;-webkit-user-select:text}
 .ar-tool-pen,.ar-tool-highlighter,.ar-tool-rectExcerpt,.ar-tool-lassoExcerpt,.ar-tool-ocrBox,.ar-tool-eraser{cursor:crosshair}
 .ar-pdf-text,.ar-ink,.ar-ink-textboxes {position:absolute;inset:0;width:100%;height:100%}
@@ -56,7 +56,6 @@
 :is([data-theme="darkBlack"],[data-theme="softGray"]) .ar-highlight[data-recall-masked="true"]::after { background:color-mix(in srgb,var(--card-elevated) 96%,transparent); }
 .ar-ink {pointer-events:none;overflow:hidden}
 .ar-region {stroke:var(--accent);stroke-width:1.25;fill:var(--selection-fill);stroke-dasharray:4 2;vector-effect:non-scaling-stroke}
-.ar-region-lasso-bounds {stroke:color-mix(in srgb,var(--accent) 62%,transparent);stroke-width:1;fill:color-mix(in srgb,var(--selection-fill) 65%,transparent);stroke-dasharray:3 3}
 .ar-reader-message{padding:34px 20px;min-height:70px;line-height:1.5;display:flex;align-items:center;justify-content:center;gap:10px;color:var(--secondary-text);overflow-wrap:anywhere}
 .ar-reader-error{background:var(--card-bg);border-left:3px solid var(--status-danger);padding:5px 8px;font-size:12px;display:flex;align-items:center;gap:5px}
 .ar-reader-error>span{flex:1;overflow-wrap:anywhere}

@@ -186,6 +186,17 @@ export function LiveCodeEditor(props: Props) {
       // The focused editor retains workbook history while its sheet is loading.
       event.preventDefault();event.stopPropagation();current.current.onHistory(isRedoY || event.shiftKey);return;
     }
+    if (isPrimary && !event.altKey && !event.shiftKey && key === "a") {
+      event.preventDefault();
+      event.stopPropagation();
+      const el = editor.current;
+      if (el) {
+        const index = indexCodeDocument(el);
+        restoreRenderedSelection(el, index.text, { anchor: 0, focus: index.text.length });
+        activeLine(el);
+      }
+      return;
+    }
     if (current.current.disabled || event.ctrlKey || event.metaKey || event.altKey || (event.key !== "Enter" && event.key !== "Tab")) return;
     event.preventDefault();event.stopPropagation();
     indentOrBreak(event.key === "Tab",event.shiftKey);

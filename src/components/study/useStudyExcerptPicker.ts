@@ -145,7 +145,7 @@ export function useStudyExcerptPicker(studyID: string, stage: RefObject<HTMLElem
   } : undefined, [catalog, active, matchingExcerptIDs, disable]);
 
   return {
-    excerpts, exLoading: state?.loading ?? true, exError: state?.error ?? "", loadExcerpts,
+    excerpts, excerptsLoaded: Boolean(catalog), exLoading: state?.loading ?? true, exError: state?.error ?? "", loadExcerpts,
     excerptFilter, criteria, change, colors, matches, ownsPicker,
   };
 }

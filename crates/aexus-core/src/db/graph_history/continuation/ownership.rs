@@ -14,6 +14,48 @@ const LEGACY_NODE: &str = "aexus.margin.legacyNodeID";
 const LEGACY_LINK: &str = "aexus.margin.legacyLinkID";
 const LINK_RECORD: &str = "aexus.margin.linkRecord";
 
+/// Compare two JSON values while treating exact IEEE-754 integer floats (e.g. `236.0`
+/// from Rust `f64`) as equal to their JSON integer form (`236` after JS `JSON.stringify`),
+/// without losing precision on 64-bit integers outside JS's exact range (`2^53 - 1`).
+pub(super) fn json_eq(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Number(a), Value::Number(b)) => {
+            if a == b {
+                return true;
+            }
+            if let (Some(ai), Some(bi)) = (a.as_i64(), b.as_i64()) {
+                return ai == bi;
+            }
+            if let (Some(au), Some(bu)) = (a.as_u64(), b.as_u64()) {
+                return au == bu;
+            }
+            const MAX_EXACT_F64_INT: f64 = 9_007_199_254_740_991.0;
+            let same_int_float = |int: i64, float: f64| {
+                float.is_finite()
+                    && float.fract() == 0.0
+                    && float.abs() <= MAX_EXACT_F64_INT
+                    && (float as i64) == int
+            };
+            if let (Some(ai), Some(bf)) = (a.as_i64(), b.as_f64()) {
+                return same_int_float(ai, bf);
+            }
+            if let (Some(af), Some(bi)) = (a.as_f64(), b.as_i64()) {
+                return same_int_float(bi, af);
+            }
+            false
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| json_eq(x, y))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(k, v)| b.get(k).is_some_and(|other| json_eq(v, other)))
+        }
+        _ => left == right,
+    }
+}
+
 struct Protection {
     kind: &'static str,
     id: String,

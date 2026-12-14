@@ -83,7 +83,8 @@
 .tds-note-columns { display: flex; gap: 12px; min-height: 150px; flex: 1; }
 .tds-note-column { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
 .tds-sheet textarea.tds-note-editor { min-height: 120px; height: 100%; padding: 8px; resize: none; border-radius: 9px; font: 12px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace; }
-.tds-note-preview { flex: 1; padding: 12px; min-height: 0; overflow: auto; }
+.tds-note-preview { flex: 1; padding: 12px; min-height: 0; overflow: auto; -webkit-user-select: text; user-select: text; }
+.tds-note-preview * { -webkit-user-select: text; user-select: text; }
 .tds-note-preview > p { color: var(--secondary-text); }
 .tds-note-preview .td-notes-preview { display: block; padding: 0; border: 0; border-radius: 0; background: transparent; overflow: visible; }
 .tds-note-preview .td-notes-preview > :first-child { margin-top: 0; }

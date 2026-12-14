@@ -163,17 +163,51 @@ function taskPercent(topic:Topic,value:number):Partial<Topic> {
 export function NotesPreview({notes}:{notes:string}) {
   const lines=notes.split(/\r?\n/), blocks:React.ReactNode[]=[];
   let code:string[]|null=null;
-  for (const [index,line] of lines.entries()) {
+  let math:string[]|null=null;
+  const renderInline = (text: string) =>
+    text.split(/(\$\$[^$\n]+\$\$|\$(?:\\.|[^$\n])+?\$|\*\*[^*]+\*\*|\x60[^\x60]+\x60)/).map((s, i) => {
+      if (s.startsWith("$$") && s.endsWith("$$") && s.length > 4) {
+        return <span key={i} dangerouslySetInnerHTML={{ __html: katex.renderToString(s.slice(2, -2), { displayMode: false, throwOnError: false, trust: false, strict: "ignore" }) }}/>;
+      }
+      if (s.startsWith("$") && s.endsWith("$") && s.length > 2) {
+        return <span key={i} dangerouslySetInnerHTML={{ __html: katex.renderToString(s.slice(1, -1), { displayMode: false, throwOnError: false, trust: false, strict: "ignore" }) }}/>;
+      }
+      if (s.startsWith("**") && s.endsWith("**") && s.length > 4) return <strong key={i}>{s.slice(2, -2)}</strong>;
+      if (s.startsWith("\x60") && s.endsWith("\x60") && s.length > 2) return <code key={i}>{s.slice(1, -1)}</code>;
+      return s;
+    });
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
     if (/^\s*\x60\x60\x60/.test(line)) {
-      if (code) {blocks.push(<pre key={index}>{code.join("\n")}</pre>);code=null;} else code=[];
+      if (code) { blocks.push(<pre key={index}>{code.join("\n")}</pre>); code = null; } else code = [];
     } else if (code) code.push(line);
-    else if (/^#{1,6} /.test(line)) blocks.push(<h4 key={index}>{line.replace(/^#{1,6} /,"")}</h4>);
-    else if (/^> ?/.test(line)) blocks.push(<blockquote key={index}>{line.replace(/^> ?/,"")}</blockquote>);
-    else if (/^[-*+] /.test(line)) blocks.push(<div key={index}>• {line.slice(2)}</div>);
-    else if (line) blocks.push(<p key={index}>{line.split(/(\*\*[^*]+\*\*|\x60[^\x60]+\x60)/).map((s,i)=>s.startsWith("**")?<strong key={i}>{s.slice(2,-2)}</strong>:s.startsWith("\x60")?<code key={i}>{s.slice(1,-1)}</code>:s)}</p>);
+    else if (/^\s*\$\$\s*$/.test(line)) {
+      if (math) {
+        blocks.push(<div key={index} dangerouslySetInnerHTML={{ __html: katex.renderToString(math.join("\n"), { displayMode: true, throwOnError: false, trust: false, strict: "ignore" }) }}/>);
+        math = null;
+      } else math = [];
+    } else if (math) math.push(line);
+    else if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) blocks.push(<hr key={index}/>);
+    else if (line.includes("|") && index + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[index + 1])) {
+      const splitRow = (row: string) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(cell => cell.trim());
+      const headers = splitRow(line);
+      const bodyRows: string[][] = [];
+      let j = index + 2;
+      while (j < lines.length && lines[j].includes("|") && lines[j].trim()) {
+        bodyRows.push(splitRow(lines[j]));
+        j++;
+      }
+      blocks.push(<table key={index}><thead><tr>{headers.map((h, ci) => <th key={ci}>{renderInline(h)}</th>)}</tr></thead>
+        <tbody>{bodyRows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <td key={ci}>{renderInline(cell)}</td>)}</tr>)}</tbody></table>);
+      index = j - 1;
+    } else if (/^#{1,6} /.test(line)) blocks.push(<h4 key={index}>{renderInline(line.replace(/^#{1,6} /,""))}</h4>);
+    else if (/^> ?/.test(line)) blocks.push(<blockquote key={index}>{renderInline(line.replace(/^> ?/,""))}</blockquote>);
+    else if (/^[-*+] /.test(line)) blocks.push(<div key={index}>• {renderInline(line.slice(2))}</div>);
+    else if (line) blocks.push(<p key={index}>{renderInline(line)}</p>);
   }
-  if(code)blocks.push(<pre key="end">{code.join("\n")}</pre>);
-  return <div className="td-notes-preview">{blocks}</div>;
+  if (code) blocks.push(<pre key="end-code">{code.join("\n")}</pre>);
+  if (math) blocks.push(<div key="end-math" dangerouslySetInnerHTML={{ __html: katex.renderToString(math.join("\n"), { displayMode: true, throwOnError: false, trust: false, strict: "ignore" }) }}/>);
+  return <div className="td-notes-preview" tabIndex={0}>{blocks}</div>;
 }
 
 export const TopicDetailPanel = forwardRef<TopicDetailHandle, Props>(function TopicDetailPanel(props, ref) {

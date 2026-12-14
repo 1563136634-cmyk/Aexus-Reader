@@ -328,7 +328,7 @@ function DetailsSession(props: TopicDetailsSheetProps) {
           <textarea className="tds-card tds-note-editor" aria-label={t("Markdown 备注", "Markdown notes")} value={topic.notes}
             onChange={event => updateTopic({ notes: event.currentTarget.value })}/></div>
           <div className="tds-note-column"><h3><Eye size={16}/>{t("实时预览", "Live preview")}</h3>
-            <div className="tds-card tds-note-preview">{topic.notes.trim() ? <NotesPreview notes={topic.notes}/> :
+            <div className="tds-card tds-note-preview" tabIndex={0}>{topic.notes.trim() ? <NotesPreview notes={topic.notes}/> :
               <p>{t("格式化后的备注将显示在此处。", "Your formatted notes appear here.")}</p>}</div></div></div>
         <div className="tds-note-fields"><label className="tds-field"><span>{t("标签", "Labels")}</span>
           <input aria-label={t("标签", "Labels")} placeholder={t("用逗号、分号或换行分隔", "Commas, semicolons or line breaks")}

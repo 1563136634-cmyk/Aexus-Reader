@@ -327,6 +327,9 @@ jobs:
             files+=(SHA256SUMS.txt)
           fi
           if [ -s "Aexus-Reader-macOS-arm64.app.tar.gz.sig" ] || [ -s "Aexus-Reader-Windows-x64-setup.exe.sig" ]; then
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release download "$TAG" -p latest.json -O existing-latest.json >/dev/null 2>&1 || true
+            fi
             TAG="$TAG" GH_REPO="$GH_REPO" node -e '
               const fs = require("fs");
               const tag = process.env.TAG;
@@ -334,6 +337,14 @@ jobs:
               const version = tag.replace(/^v/, "");
               const base = `https://github.com/${repo}/releases/download/${tag}`;
               const platforms = {};
+              if (fs.existsSync("existing-latest.json")) {
+                try {
+                  const prev = JSON.parse(fs.readFileSync("existing-latest.json", "utf8"));
+                  if (prev && prev.version === version && prev.platforms && typeof prev.platforms === "object") {
+                    Object.assign(platforms, prev.platforms);
+                  }
+                } catch {}
+              }
               if (fs.existsSync("Aexus-Reader-macOS-arm64.app.tar.gz") && fs.existsSync("Aexus-Reader-macOS-arm64.app.tar.gz.sig")) {
                 platforms["darwin-aarch64"] = {
                   signature: fs.readFileSync("Aexus-Reader-macOS-arm64.app.tar.gz.sig", "utf8").trim(),

@@ -273,6 +273,10 @@
   user-select: text;
   -webkit-user-select: text;
 }
+.lc-source-editor * {
+  user-select: text;
+  -webkit-user-select: text;
+}
 .lc-source-editor::selection, .lc-source-editor *::selection {
   background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
@@ -305,8 +309,6 @@
   color: var(--lc-gutter-ink);
   font-weight: 400;
   font-size: 10.5px;
-  user-select: none;
-  -webkit-user-select: none;
   pointer-events: none;
 }
 .lc-current::before { color: var(--lc-active-number); font-weight: 600; }

@@ -1,4 +1,4 @@
-use super::{at, native, native_conflict, node_id, record_id, Protection};
+use super::{at, json_eq, native, native_conflict, node_id, record_id, Protection};
 use crate::db::graph_history::continuation::{invalid, model};
 use anyhow::Result;
 use rusqlite::Connection;
@@ -25,22 +25,31 @@ fn guard(actual: &Value, current: &Value, model: &Value, owner: Option<&Value>, 
             .and_then(node_id).map(str::to_owned)
     }).collect::<Result<Vec<_>>>()?;
     let owner = owner.cloned().unwrap_or(Value::Null);
-    if actual["title"] != current["title"] || actual["nodeIDs"] != json!(members)
-        || actual["childMindMapOwnerID"] != owner
-        || current.get(COLOR).is_some_and(|color| actual.get("colorIndex") != Some(color))
+    if !json_eq(&actual["title"], &current["title"]) || !json_eq(&actual["nodeIDs"], &json!(members))
+        || !json_eq(&actual["childMindMapOwnerID"], &owner)
+        || current.get(COLOR).is_some_and(|color| !actual.get("colorIndex").is_some_and(|a| json_eq(a, color)))
     {
         return Err(native_conflict("mindmap_frames", id));
     }
     // A member frame replaces or removes its entire pinned object on any write.
     // Its preimage includes extension keys, nested values and the object's presence.
     if !members.is_empty() || actual.get(RECT).is_some() {
-        if actual.get(RECT) != current.get(RECT) {
+        let same_rect = match (actual.get(RECT), current.get(RECT)) {
+            (Some(a), Some(b)) => json_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same_rect {
             return Err(native_conflict("mindmap_frames", id));
         }
     } else if let Some(rect) = current.get(RECT) {
         // A free frame stores its geometry in the ordinary rect. That writer already
         // preserves native extensions which are absent from the projected rectangle.
-        if GEOMETRY.iter().any(|key| actual["rect"].get(*key) != rect.get(*key)) {
+        if GEOMETRY.iter().any(|key| match (actual["rect"].get(*key), rect.get(*key)) {
+            (Some(a), Some(b)) => !json_eq(a, b),
+            (None, None) => false,
+            _ => true,
+        }) {
             return Err(native_conflict("mindmap_frames", id));
         }
     }
@@ -101,7 +110,20 @@ pub(super) fn plan(
         }
         // frames::mirror skips only equal complete boundaries with the same sheet owner.
         // A style-only or owner-only change also writes the pinned rectangle.
-        let touched = old != wanted || before_owners.get(id.as_str()) != next_owners.get(id.as_str());
+        let same_boundary = match (old, wanted) {
+            (Some(a), Some(b)) => json_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        let same_owner = match (
+            before_owners.get(id.as_str()).copied().flatten(),
+            next_owners.get(id.as_str()).copied().flatten(),
+        ) {
+            (Some(a), Some(b)) => json_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        let touched = !same_boundary || !same_owner;
         if let Some(extension) = old.zip(wanted)
             .and_then(|(old, wanted)| preserve_extensions(id, old, wanted))
         {

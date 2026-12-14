@@ -42,11 +42,12 @@ export function DocumentToolbar({format,actions,tool,onTool,appearance,onAppeara
         <ReaderGlyph kind="gear" size={18}/><ChevronDown size={10}/>
       </button>
       <div className="doc-primary-tools">
-        {toolsForReader.slice(0,4).filter(([id])=>supported.includes(id)).map(([id,icon,zh,en])=>id==="lassoExcerpt"
-          ?<button key={id} type="button" className="doc-icon doc-tool study-menu-trigger"
-            aria-pressed={tool==="lassoExcerpt"} aria-haspopup="dialog" aria-expanded={pop?.kind==="lasso"}
-            aria-label={t(zh,en)} title={t("套索摘录（点击选择自由套索或矩形套索）","Lasso excerpt (click to choose freehand or rectangle)")}
-            onClick={e=>{if(tool!=="lassoExcerpt"&&tool!=="rectExcerpt")onTool("lassoExcerpt");openPop("lasso",e.currentTarget);}}>{icon}</button>
+        {toolsForReader.slice(0,4).filter(([id])=>id!=="rectExcerpt"&&supported.includes(id)).map(([id,icon,zh,en])=>id==="lassoExcerpt"
+          ?<button key={id} type="button" className="doc-icon doc-tool doc-lasso-trigger study-menu-trigger"
+            aria-pressed={tool==="lassoExcerpt"||tool==="rectExcerpt"} aria-haspopup="dialog" aria-expanded={pop?.kind==="lasso"}
+            aria-label={tool==="rectExcerpt"?t("矩形套索摘录","Rectangle lasso"):t(zh,en)}
+            title={t("套索摘录（点击切换自由套索 / 矩形套索）","Lasso excerpt (click to switch freehand / rectangle)")}
+            onClick={e=>{if(tool!=="lassoExcerpt"&&tool!=="rectExcerpt")onTool("lassoExcerpt");openPop("lasso",e.currentTarget);}}>{tool==="rectExcerpt"?<StudyReaderGlyph kind="marqueeSelect"/>:icon}<ChevronDown size={9}/></button>
           :<button key={id} type="button"
             className="doc-icon doc-tool" aria-pressed={id===tool} aria-label={t(zh,en)} title={t(zh,en)} onClick={()=>onTool(id)}>{icon}</button>)}
       </div>
@@ -72,7 +73,7 @@ export function DocumentToolbar({format,actions,tool,onTool,appearance,onAppeara
           {
             id: "lassoExcerpt",
             title: t("自由套索摘录", "Freehand Lasso"),
-            subtitle: t("自由画图圈选，自动裁成矩形图形节点", "Draw freely, auto-crop into a rectangular image node"),
+            subtitle: t("自由勾画轮廓，保留真实形状放入矩形卡片", "Draw any freehand shape inside a rectangular card"),
             icon: "lasso",
             selected: tool === "lassoExcerpt",
             onClick: () => onTool("lassoExcerpt"),
@@ -80,7 +81,7 @@ export function DocumentToolbar({format,actions,tool,onTool,appearance,onAppeara
           {
             id: "rectExcerpt",
             title: t("矩形套索摘录", "Rectangle Lasso"),
-            subtitle: t("拖拽矩形框选，直接生成矩形图形节点", "Drag a rectangle to create an image node"),
+            subtitle: t("拖拽矩形框选，直接生成矩形图形卡片", "Drag a rectangle to create a rectangular image card"),
             icon: <StudyReaderGlyph kind="marqueeSelect"/>,
             selected: tool === "rectExcerpt",
             onClick: () => onTool("rectExcerpt"),

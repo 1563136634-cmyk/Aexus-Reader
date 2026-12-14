@@ -13,8 +13,8 @@ function nodeColors(book:Workbook) {
   return colors;
 }
 
-// Observe committed storage revisions, including undo and redo. Draft keystrokes,
-// saves which keep all existing topic colors, and an empty selection do not read rows.
+// Observe committed storage revisions, including undo and redo, whenever topic colors
+// or topic membership (deletions / undo restorations / new nodes) change.
 export function useStudyColorRevision(study:string, read:()=>Promise<boolean>) {
   const [revision,setRevision]=useState(0);
   const lastRead=useRef<Promise<boolean>|null>(null);
@@ -25,10 +25,13 @@ export function useStudyColorRevision(study:string, read:()=>Promise<boolean>) {
       const state=session.snapshot(),book=session.lastSaved();
       if(!book || state.revision===seen || state.conflict)return;
       const next=nodeColors(book);
-      const changed=previous!==null && [...next].some(([id,color])=>previous!.has(id) && previous!.get(id)!==color);
+      const membershipChanged=previous!==null && (
+        previous.size!==next.size || [...next.keys()].some(id=>!previous!.has(id))
+      );
+      const colorChanged=previous!==null && [...next].some(([id,color])=>previous!.has(id) && previous!.get(id)!==color);
       seen=state.revision;
       previous=next;
-      if(changed) {
+      if(membershipChanged || colorChanged) {
         lastRead.current=read();
         setRevision(state.revision);
       }

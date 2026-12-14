@@ -1,7 +1,15 @@
-use super::conflict;
+use super::{conflict, ownership::json_eq};
 use anyhow::Result;
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
+
+fn opt_eq(a: Option<&Value>, b: Option<&Value>) -> bool {
+    match (a, b) {
+        (Some(x), Some(y)) => json_eq(x, y),
+        (None, None) => true,
+        _ => false,
+    }
+}
 
 /// Only model identity maps are flattened before reaching this function. Every array,
 /// including an unknown array of objects with "id" fields, remains one atomic value.
@@ -11,10 +19,10 @@ pub(super) fn value(
     current: Option<&Value>,
     study: &str,
 ) -> Result<Option<Value>> {
-    if source == submitted {
+    if opt_eq(source, submitted) {
         return Ok(current.cloned());
     }
-    if current == source || current == submitted {
+    if opt_eq(current, source) || opt_eq(current, submitted) {
         return Ok(submitted.cloned());
     }
     if let (Some(Value::Object(source)), Some(Value::Object(submitted)), Some(Value::Object(current)))

@@ -67,6 +67,7 @@ fn shortcut(id: &str) -> Option<&'static str> {
         "study.toggle_card_inspector" => "CmdOrCtrl+Alt+I",
         "review.undo_rating" | "edit.undo" => "CmdOrCtrl+Z",
         "edit.redo" => "CmdOrCtrl+Shift+Z",
+        "edit.select_all" if cfg!(target_os = "macos") => "CmdOrCtrl+A",
         "review.sync_current" => "CmdOrCtrl+Shift+R",
         "search.advanced" => "CmdOrCtrl+Shift+F",
         "search.omni" => "CmdOrCtrl+K",
@@ -110,8 +111,10 @@ fn apply_shortcut<R: Runtime>(item: &MenuItem<R>, binding: &str, active: bool) -
 
 impl Context {
     fn shortcut_enabled(&self, id: &str, enabled: bool) -> bool {
-        if cfg!(target_os = "macos") && matches!(id, "app.quit" | "review.sync_current" | "help.shortcuts") {
-            true // Disabled AppKit items retain their key-equivalent hint.
+        if cfg!(target_os = "macos")
+            && matches!(id, "app.quit" | "review.sync_current" | "help.shortcuts" | "edit.select_all")
+        {
+            true // Disabled AppKit items retain their key-equivalent hint; Select All always stays active.
         } else if self.global_hud && global_hud_command(id) {
             enabled && !(cfg!(target_os = "windows") && self.route == Route::Study && id == "search.omni")
         } else if id == "review.sync_current" {
@@ -133,7 +136,7 @@ impl Context {
     }
 
     fn enabled(&self, id: &str) -> bool {
-        if id == "window.minimize" { return true; }
+        if id == "window.minimize" || id == "edit.select_all" { return true; }
         if self.modal { return self.global_hud && global_hud_command(id); }
         match id {
             "file.new_folder" => self.route == Route::Library,

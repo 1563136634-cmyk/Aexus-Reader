@@ -1,4 +1,5 @@
 import { editHistoryTitles, menuFocusContext, targetStudyID } from "./menuContext";
+import { indexCodeDocument, restoreRenderedSelection } from "../components/mindmap/LiveCodeDocument";
 import { prepareNotebookDeparture } from "./useNotebookSession";
 import { navigateThen } from "./workspaceNavigation";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -52,9 +53,84 @@ export async function openWorkbook() {
   }
 }
 
+function selectableInput(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (!(el instanceof HTMLInputElement)) return false;
+  const nonText = new Set(["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"]);
+  return !nonText.has((el.type || "text").toLowerCase());
+}
+
+function resolveNoteSelectionContainer(node: Node | null): HTMLElement | null {
+  const el = node instanceof Element ? node : node?.parentElement ?? null;
+  if (!el) return null;
+  const direct = el.closest<HTMLElement>(
+    '.td-notes-preview, .tds-note-preview, .ar-note-blocks, .ar-note-paper, .study-card-prose, .study-card-comment-preview, .study-card-preview, .study-card-comment, .study-card-paper, .ar-reader-article, .rv-paper, .rv-browser-paper'
+  );
+  if (!direct) return null;
+  if (direct.classList.contains("ar-note-paper")) {
+    return direct.querySelector<HTMLElement>(".ar-note-blocks") ?? direct;
+  }
+  if (direct.classList.contains("tds-note-preview")) {
+    return direct.querySelector<HTMLElement>(".td-notes-preview") ?? direct;
+  }
+  if (direct.classList.contains("study-card-comment")) {
+    return direct.querySelector<HTMLElement>(".study-card-prose, .study-card-comment-preview") ?? direct;
+  }
+  return direct;
+}
+
+/**
+ * Deterministic, cross-platform scoped Select All (Cmd+A / Ctrl+A / Edit -> Select All).
+ * Prevents macOS WKWebView's native selectAll: from stopping early inside rich Markdown notes,
+ * Live Code editors, KaTeX formulas, or user-select:none boundaries.
+ */
+export function performSelectAll(): boolean {
+  const active = document.activeElement;
+  if (selectableInput(active)) {
+    active.select();
+    return true;
+  }
+  const liveCode = active?.closest<HTMLElement>('[data-livecode-editor="true"]');
+  if (liveCode) {
+    if (document.activeElement !== liveCode) liveCode.focus({ preventScroll: true });
+    const index = indexCodeDocument(liveCode);
+    restoreRenderedSelection(liveCode, index.text, { anchor: 0, focus: index.text.length });
+    return true;
+  }
+  const editable = active?.closest<HTMLElement>('[contenteditable]:not([contenteditable="false"])');
+  if (editable) {
+    const sel = window.getSelection();
+    if (sel) {
+      const range = document.createRange();
+      range.selectNodeContents(editable);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return true;
+    }
+  }
+  const sel = window.getSelection();
+  const container = resolveNoteSelectionContainer(active)
+    ?? resolveNoteSelectionContainer(sel?.anchorNode ?? null)
+    ?? resolveNoteSelectionContainer(sel?.focusNode ?? null);
+  if (container && sel) {
+    const range = document.createRange();
+    range.selectNodeContents(container);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    return true;
+  }
+  return false;
+}
+
 export async function desktopCommand(id: string) {
   const state = useAexusStore.getState();
   if (!state.ready || !nativeMenuCommandAllowed(id)) return;
+  if (id === "edit.select_all") {
+    if (!performSelectAll() && !hasModalFocus()) {
+      window.dispatchEvent(new CustomEvent("aexus-menu-action", { detail: id }));
+    }
+    return;
+  }
   if (id === "review.sync_current" && !targetStudyID(state)) return;
   if ((id === "edit.undo" || id === "edit.redo") && (hasInputFocus() || !editHistoryTitles()[id === "edit.undo" ? "undoTitle" : "redoTitle"])) return;
   const leavesWorkspace = id in sections || id === "review.start_all" || id === "file.open_mindmap" || id.startsWith("file.");
@@ -118,6 +194,7 @@ const sharedAccelerators = new Set([
 const globalHudCommands = new Set(["search.omni", "search.advanced", "help.shortcuts"]);
 
 export function nativeMenuCommandAllowed(id: string) {
+  if (id === "edit.select_all") return true;
   const focus = menuFocusContext();
   return !focus.modal || focus.globalHud && globalHudCommands.has(id);
 }
@@ -153,8 +230,17 @@ export function keyCommand(event: KeyboardEvent): string | undefined {
   const {route, platform} = useAexusStore.getState();
   const mac = platform === "macos";
   const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-  if (!mod || hasModalFocus()) return;
+  if (!mod) return;
   const key = event.key.toLowerCase();
+  if (!event.altKey && !event.shiftKey && key === "a") {
+    const target = event.target instanceof Element ? event.target : document.activeElement;
+    if (selectableInput(target) || target?.closest('[data-livecode-editor="true"], [contenteditable]:not([contenteditable="false"])')
+      || resolveNoteSelectionContainer(target)
+      || resolveNoteSelectionContainer(window.getSelection()?.anchorNode ?? null)) {
+      return "edit.select_all";
+    }
+  }
+  if (hasModalFocus()) return;
   // Study search also works inside an editor, where native accelerators are suspended.
   if (route.kind === "study" && !event.altKey) {
     if (!event.shiftKey && key === "k") return "search.omni";

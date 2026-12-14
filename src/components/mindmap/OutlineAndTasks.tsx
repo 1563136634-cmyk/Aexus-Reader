@@ -9,6 +9,7 @@ import { hasPrimaryModifier } from "../common/ShortcutCatalog";
 import { rawDetail, detailKey } from "../study/StudyCardModel";
 import { OutlinePanelButton, OutlineStudyPanels, useOutlineStudy, type OutlineEntry } from "./OutlineStudyPanels";
 import { StandaloneOwnerContext } from "../../store/standaloneOwner";
+import { hasInputFocus, hasModalFocus } from "../../store/desktopCommands";
 import { useText } from "../../store/i18n";
 import { canUseNativeContextMenu, showNativeContextMenu, type NativeMenuSpec } from "../../api/nativeContextMenu";
 import { canRemoveBranches, entries, moveTopic, newTopic, removeBranches, reorderTopic, type Entry } from "./workbookEditing";
@@ -142,6 +143,20 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
     selectionAnchor.current=matches[0]?.key??null;
     changeMarked(matches,lead);
   }
+  const selectAllRef=useRef<()=>void>(()=>{});
+  selectAllRef.current=()=>{
+    if(scope?.active()===false||editing||details||hasModalFocus()||hasInputFocus())return;
+    if(!panel.current?.offsetWidth||panel.current.closest(".mm-workspace")?.querySelector("dialog[open]"))return;
+    selectAll();
+  };
+  useEffect(()=>{
+    const onMenu=(event:Event)=>{
+      if((event as CustomEvent<string>).detail!=="edit.select_all")return;
+      selectAllRef.current();
+    };
+    window.addEventListener("aexus-menu-action",onMenu);
+    return()=>window.removeEventListener("aexus-menu-action",onMenu);
+  },[]);
   const updateSheets=(fn:(target:Sheet)=>void)=>{
     if(onEditAll)onEditAll(sheets=>{for(const s of sheets)fn(s);});
     else onEdit?.(fn);

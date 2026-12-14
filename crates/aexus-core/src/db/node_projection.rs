@@ -117,7 +117,9 @@ impl<'a> NodeProjection<'a> {
                 row["width"].as_f64().unwrap_or(236.), row["height"].as_f64().unwrap_or(92.),
                 time, serde_json::to_string(&row)?],
         )?;
-        if self.mode == WriteMode::Recorded { self.created.insert(id.to_owned()); }
+        if self.mode == WriteMode::Recorded || self.mode == WriteMode::Ordinary {
+            self.created.insert(id.to_owned());
+        }
         Ok(row)
     }
 
@@ -157,7 +159,7 @@ impl<'a> NodeProjection<'a> {
             while let Some(topic) = pending.pop() {
                 let id = row_id(topic);
                 if self.created.contains(id) {
-                    if !checked_owner {
+                    if !checked_owner && self.mode == WriteMode::Recorded {
                         if let Some(owner) = sheet.extras.get(CHILD_MAP).and_then(Value::as_str) {
                             self.validate_owner(owner)?;
                         }

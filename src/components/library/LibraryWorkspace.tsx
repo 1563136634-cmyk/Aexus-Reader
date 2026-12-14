@@ -6,7 +6,7 @@ import { saveStudyAs } from "../../api/studyExport";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, type LibraryReviewSummary, type LibraryStudyPreview } from "../../api/tauri";
 import { useAexusFields, useAexusStore } from "../../store/useAexusStore";
-import { hasInputFocus } from "../../store/desktopCommands";
+import { hasInputFocus, hasModalFocus } from "../../store/desktopCommands";
 import { useText } from "../../store/i18n";
 import { useLiveCommands } from "../../store/liveCommands";
 import { librarySelectionKind, prepareLibrarySnapshot, selectLibraryCard } from "./librarySnapshots";
@@ -697,6 +697,7 @@ export function LibraryWorkspace() {
         return;
       }
       if(id==="view.toggle_sidebar")setSidebarVisible(!sidebar);
+      if(id==="edit.select_all" && !hasModalFocus() && !hasInputFocus() && orderedIDs.length){setSelect(true);selectOne(orderedIDs);}
       if(id==="file.new_folder")setSheet({type:"folder",parent:activeFolderId});
       if(id==="file.new_notebook")setSheet({type:"notebook",parent:activeFolderId});
       if(id==="file.new_study")newStudy();

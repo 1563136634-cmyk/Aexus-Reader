@@ -60,6 +60,12 @@ pub(crate) fn install_native_menu<R: tauri::Runtime>(
         .close_window()
         .build()?;
 
+    let select_all = MenuItemBuilder::with_id(
+        "edit.select_all",
+        dom_shortcut_caption(label("全选", "Select All"), "Ctrl+A"),
+    );
+    #[cfg(target_os = "macos")]
+    let select_all = select_all.accelerator("CmdOrCtrl+A");
     let edit_submenu = SubmenuBuilder::with_id(app, label("edit.zh", "edit.en"), label("编辑", "Edit"))
         .undo_with_text(label("撤销", "Undo"))
         .redo_with_text(label("重做", "Redo"))
@@ -67,7 +73,7 @@ pub(crate) fn install_native_menu<R: tauri::Runtime>(
         .cut_with_text(label("剪切", "Cut"))
         .copy_with_text(label("复制", "Copy"))
         .paste_with_text(label("粘贴", "Paste"))
-        .select_all_with_text(label("全选", "Select All"))
+        .item(&select_all.build(app)?)
         .build()?;
 
     let theme_picker_submenu = SubmenuBuilder::new(app, label("界面模板", "Appearance"))

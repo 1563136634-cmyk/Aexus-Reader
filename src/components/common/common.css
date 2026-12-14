@@ -159,7 +159,8 @@
 
 /* In-app one-click updater inside Library Settings & Check for Updates dialog. */
 .ax-updater { width: min(380px, calc(100vw - 32px)); }
-.ax-dialog.ax-updater { width: min(380px, calc(100vw - 32px)); height: auto; }
+.ax-dialog.ax-updater { width: min(380px, calc(100vw - 32px)); height: fit-content; }
+.ax-dialog.ax-updater .ax-dialog-inner { height: auto; }
 .ax-updater-modal-body { padding: 14px 16px 16px; }
 .ax-updater-compact { width: 100%; }
 .ax-updater { display: flex; flex-direction: column; gap: 7px; }

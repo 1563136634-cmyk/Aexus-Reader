@@ -222,7 +222,7 @@ export async function cropDomPage(surface: HTMLElement, rect: CodableRect, outli
   }
   ctx.scale(scale, scale);
   ctx.fillStyle = resolvePaperBackground(surface);
-  ctx.fillRect(0, 0, cropW, cropH);
+  ctx.fillRect(0, 0, canvas.width / scale, canvas.height / scale);
 
   const intersects = (r: { left: number; right: number; top: number; bottom: number; width?: number; height?: number }) =>
     (r.width ?? (r.right - r.left)) > 0

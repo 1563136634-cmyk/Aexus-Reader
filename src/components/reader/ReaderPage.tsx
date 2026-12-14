@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as Pointer, ReactNode, RefCallback } from "react";
 import "./EpubPagination.css";
+import "./ReaderPane.css";
 import { useEpubInkGeometry } from "./epubInkGeometry";
 import { useEpubColumns } from "./epubPagination";
 import type { ExcerptPageMargin } from "./ReaderExcerptMenu";

@@ -170,6 +170,17 @@ export function MapTemplateGallery({variant,documentHome=false,onClose,onChoose}
     if (busy.current) return;
     if (preview) setPreview(false); else onClose();
   }
+  useEffect(() => {
+    const onWindowKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (busy.current) return;
+      if (preview) setPreview(false); else onClose();
+    };
+    window.addEventListener("keydown", onWindowKeyDown);
+    return () => window.removeEventListener("keydown", onWindowKeyDown);
+  }, [preview, onClose]);
   const heading = section === "favorites" ? t("收藏","Favorites") : section==="recent" ? t("最近使用","Recently used")
     : section === "category:Structures" ? categoryName("Structures") : t("模板","Templates");
   const sectionTitle = section.startsWith("category:") ? categoryName(section.slice(9)) : section==="all" ? t("全部模板","All templates") : heading;

@@ -1,4 +1,5 @@
 import { useEffect,useMemo,useState } from "react";
+import "./StudyCardRich.css";
 import { api } from "../../api/tauri";
 import { useText } from "../../store/i18n";
 import type { Excerpt,Topic } from "../../types/aexus";

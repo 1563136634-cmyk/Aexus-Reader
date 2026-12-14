@@ -25,4 +25,4 @@
 .ar-reader .ar-note-tools button[aria-pressed=true] svg{color:var(--accent)}
 .ar-note-paper-size{justify-content:space-between;font-size:11px}
 .ar-note-paper[data-collapsed=true]{height:26px;min-height:26px;padding-bottom:0}
-.ar-reader-body>.ar-note-editor:has(.ar-note-paper-unit){position:absolute;z-index:6;inset-block:0;inset-inline-end:0;width:min(100%,clamp(250px,72%,680px));box-shadow:-3px 0 12px #0002}
+.ar-reader-body>.ar-note-editor:has(.ar-note-paper-unit){position:absolute;z-index:6;inset-block:0;inset-inline-end:0;width:min(100%,clamp(280px,34%,400px));box-shadow:-3px 0 12px #0002}

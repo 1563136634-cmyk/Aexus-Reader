@@ -280,7 +280,7 @@ export function AppUpdateModal() {
         </button>
       </div>
       <div className="ax-updater-modal-body">
-        <AppUpdateControl autoCheck onInstallingChange={setInstalling} />
+        <AppUpdateControl compact autoCheck onInstallingChange={setInstalling} />
       </div>
     </CommonDialog>
   );

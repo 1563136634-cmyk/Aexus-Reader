@@ -5,6 +5,7 @@ import { ReaderGlyph } from "../common/ReaderGlyph";
 import type { ReaderToolMode, SplitOrientation, StudySet, StudyViewMode } from "../../types/aexus";
 import { api } from "../../api/tauri";
 import { StudyReaderGlyph } from "./StudyReaderGlyph";
+import "./StudyPopup.css";
 
 const toolLabels:Record<ReaderToolMode,[ReactNode,string,string]> = {
   selectText: [<StudyReaderGlyph kind="textCursor"/>, "划词摘录", "Text excerpt"],

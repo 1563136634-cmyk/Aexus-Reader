@@ -4,7 +4,7 @@
 .ar-reader button:hover{background:var(--hover-fill)}
 .ar-reader button:disabled{cursor:default;opacity:.38}
 .ar-reader :is(button,input,textarea,select):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.ar-reader :is(select,input:not([type=range]):not([type=checkbox]),textarea){font:inherit;color:var(--primary-text);background:var(--card-bg);border:1px solid var(--divider);border-radius:5px;min-width:0;padding:4px 6px}
+.ar-reader :where(select,input:not([type=range]):not([type=checkbox]),textarea){font:inherit;color:var(--primary-text);background:var(--card-bg);border:1px solid var(--divider);border-radius:5px;min-width:0;padding:4px 6px}
 .ar-reader-header { display:flex; align-items:center; gap:2px; flex:none; height:34px; padding:0 5px; border-bottom:.5px solid var(--divider); background:var(--doc-tab-bg); user-select:none; }
 .ar-reader-header>button {flex:none;height:25px;min-width:25px;color:var(--secondary-text)}
 .ar-reader-tabs {flex:1;align-self:stretch;display:flex;align-items:center;min-width:0;overflow:hidden}
@@ -176,6 +176,14 @@
 .ar-nav-line>:first-child,.ar-setting-row>span,.ar-pop-head>strong,.ar-reader-pop form input{flex:1;min-width:0}
 .ar-reader-pop {position:absolute;z-index:10;background:var(--floating-bar-bg);color:var(--primary-text);border:.5px solid var(--divider);box-shadow:var(--shadow-popover);border-radius:10px;display:flex;flex-direction:column;gap:7px;padding:10px;min-width:0;max-height:calc(100% - 48px);overflow:auto;box-sizing:border-box}
 .ar-reader-pop label{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.ar-reader-pop label.ar-setting-check{justify-content:flex-start;cursor:pointer;padding:4px 6px;border-radius:5px}
+.ar-reader-pop label.ar-setting-check:hover{background:var(--hover-fill)}
+.ar-reader-pop label.ar-setting-check input[type=checkbox]{accent-color:var(--accent);margin:0;flex:none}
+.ar-note-editor-actions{display:flex;align-items:center;gap:6px;margin-top:4px;flex:none}
+.ar-reader .ar-note-editor-actions .ar-primary-btn{flex:1;background:var(--primary-btn-bg);color:var(--primary-btn-fg);font-weight:600;padding:6px 12px}
+.ar-reader .ar-note-editor-actions .ar-primary-btn:hover:enabled{background:var(--primary-btn-bg);color:var(--primary-btn-fg);filter:brightness(1.07)}
+.ar-reader .ar-note-editor-actions .ar-danger-btn{color:var(--danger-text);background:var(--subtle-surface);border:.5px solid var(--divider);padding:6px 10px}
+.ar-reader .ar-note-editor-actions .ar-danger-btn:hover:enabled{background:color-mix(in srgb,var(--danger-text) 12%,transparent)}
 .ar-reader-pop input[type=range]{width:76px;accent-color:var(--accent)}
 .ar-reader-pop input[type=number]{width:64px}
 .ar-reader-settings{top:35px;left:6px;width:min(260px,calc(100% - 12px))}

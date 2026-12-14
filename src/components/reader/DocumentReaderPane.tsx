@@ -64,6 +64,7 @@ import { ReaderFindBar } from "./ReaderFindBar";
 import type { ExcerptDraft } from "./ReaderPage";
 import { editDocument,savePosition,waitForReaderWrites } from "./readerPersistence";
 import "./ReaderPane.css";
+import "./ReaderImmersiveChrome.css";
 
 export interface DirectReaderActions {
   navigatorOpen:boolean; navigatorTab:number; penOpen:boolean; displayOpen:boolean; findOpen:boolean;
@@ -1612,20 +1613,22 @@ function ReaderSession(props:Props){
           <button onClick={()=>{setNote({...note,id:crypto.randomUUID(),revision:0,sourceExcerptID:null,strokes:note.strokes?.map(s=>({...s,id:crypto.randomUUID()})),blocks:note.blocks.map(b=>({...b,id:crypto.randomUUID()}))});setConflict(null);}}>
             {t("将此草稿另存为新笔记","Keep draft as a new note")}</button>
         </div>}
-        <button disabled={busy || conflict?.id===note.id || (!note.strokes?.some(s=>s.points.length) && !note.blocks.some(b=>b.content.trim()||b.imagePath||b.drawingStrokes?.length))} onClick={()=>void exclusive(async()=>{
-          try{
-            const saved=await api.saveExtendedNote({...note,updatedAt:Date.now()});
-            if(alive.current){setNotes(ns=>[...ns.filter(n=>n.id!==saved.id),saved]);setConflict(null);setNote(null);}
-          }catch(error){
-            if(note.revision>0){
-              const snapshots=await api.listExtendedNotes(study,doc.id);
-              const latest=snapshots.find(n=>n.id===note.id);
-              if(alive.current && (!latest || latest.revision!==note.revision)){setNotes(snapshots);setConflict({id:note.id,latest});}
+        <div className="ar-note-editor-actions">
+          <button type="button" className="ar-primary-btn" disabled={busy || conflict?.id===note.id || (!note.strokes?.some(s=>s.points.length) && !note.blocks.some(b=>b.content.trim()||b.imagePath||b.drawingStrokes?.length))} onClick={()=>void exclusive(async()=>{
+            try{
+              const saved=await api.saveExtendedNote({...note,updatedAt:Date.now()});
+              if(alive.current){setNotes(ns=>[...ns.filter(n=>n.id!==saved.id),saved]);setConflict(null);setNote(null);}
+            }catch(error){
+              if(note.revision>0){
+                const snapshots=await api.listExtendedNotes(study,doc.id);
+                const latest=snapshots.find(n=>n.id===note.id);
+                if(alive.current && (!latest || latest.revision!==note.revision)){setNotes(snapshots);setConflict({id:note.id,latest});}
+              }
+              throw error;
             }
-            throw error;
-          }
-        })}>{t("保存笔记","Save note")}</button>
-        {notes.some(n=>n.id===note.id) && <button disabled={busy || conflict?.id===note.id} onClick={()=>deleteMarginNote(note)}>{t("删除笔记","Delete note")}</button>}
+          })}>{t("保存笔记","Save note")}</button>
+          {notes.some(n=>n.id===note.id) && <button type="button" className="ar-danger-btn" disabled={busy || conflict?.id===note.id} onClick={()=>deleteMarginNote(note)}>{t("删除笔记","Delete note")}</button>}
+        </div>
       </aside>}
     </div>
     {!surface.expanded && (pick||draft) && <section ref={hud} className="ar-reader-pop ar-excerpt-hud" role="dialog" aria-label={t("摘录","Excerpt")}

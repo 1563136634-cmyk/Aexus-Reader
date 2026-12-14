@@ -1,0 +1,61 @@
+.study-popup {
+  z-index: 1400;
+  position: fixed;
+  min-width: 160px;
+  max-width: min(340px, calc(100vw - 12px));
+  max-height: min(470px, calc(100vh - 12px));
+  overflow: auto;
+  color: var(--primary-text);
+  background: var(--card-elevated);
+  border: .5px solid var(--card-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-popover);
+  padding: 6px;
+  font-size: 12px;
+}
+.study-popup button { color: inherit; font: inherit; cursor: pointer; }
+.study-popup button:hover { background: var(--hover-fill); }
+.study-popup button:disabled { opacity: .42; cursor: default; }
+.study-popup p { margin: 8px 4px; color: var(--secondary-text); line-height: 1.5; overflow-wrap: anywhere; font-size: 12px; }
+.study-popup [role=alert] { color: var(--danger-text); }
+.study-popup input {
+  width: 100%;
+  min-width: 0;
+  border: .5px solid var(--card-border);
+  background: var(--card-bg);
+  color: var(--primary-text);
+  border-radius: 5px;
+  padding: 5px 7px;
+  font: inherit;
+  margin: 2px 0 6px;
+}
+.study-popup label { display: grid; gap: 4px; color: var(--secondary-text); font-size: 12px; }
+.study-popup hr { border: 0; border-top: .5px solid var(--divider); margin: 4px; }
+.study-popup form { padding: 5px; }
+.study-popup form button {
+  background: var(--subtle-surface);
+  border: 1px solid var(--divider);
+  border-radius: 6px;
+  padding: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+.study-option {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  min-height: 27px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  font-size: 12px;
+  text-align: start;
+}
+.study-option span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.study-option svg { flex: none; }

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import type { ClipboardEvent, DragEvent, KeyboardEvent } from "react";
+import "./LiveCode.css";
 import { useText } from "../../store/i18n";
 import { useAexusStore } from "../../store/useAexusStore";
 import { hasPrimaryModifier } from "../common/ShortcutCatalog";

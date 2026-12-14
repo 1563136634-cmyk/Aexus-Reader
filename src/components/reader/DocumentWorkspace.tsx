@@ -585,7 +585,7 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
           directMoreItems={dismiss=><>
             <button data-control-id="document.history" onClick={()=>{dismiss();void leave("versions");}}><History size={14}/>{t("历史版本…","Version history…")}</button>
             {!showTabs&&<button onClick={()=>{dismiss();setSurface("picker");}}><Plus size={14}/>{t("打开文档","Open document")}</button>}
-            <label><input type="checkbox" checked={tabsPreference} onChange={e=>changeVisibility("reader.shows-tabs",e.target.checked)}/>{t("显示文档标签栏","Show document tabs")}</label>
+            <label className="ar-setting-check"><input type="checkbox" checked={tabsPreference} onChange={e=>changeVisibility("reader.shows-tabs",e.target.checked)}/><span>{t("显示文档标签栏","Show document tabs")}</span></label>
             <button onClick={()=>{dismiss();enterImmersive();}}><Maximize2 size={14}/>{t("沉浸阅读","Immersive reading")}</button>
             <button onPointerDown={captureSelection} onClick={()=>{dismiss();toggleResearch();}}><Globe size={14}/>{t("研究","Research")}</button>
             {doc.format!=="media" && <button onClick={()=>{dismiss();void requestPageJump();}}>{t("跳转到页","Go to page")}</button>}

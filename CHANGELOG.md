@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.7] - 2026-12-14
+
+- **Fixed Cold-Start Document Popover & Cross-Route Lazy CSS Bugs**: Extracted `.study-popup` / `.study-option` styles into `StudyPopup.css` imported directly by `StudyControls.tsx` so opening a document directly from Library on cold start always anchors toolbar dropdowns (`套索 ▾`, `阅读工具 ▾`, `阅读模式 ▾`, `书页查找 ▾`) cleanly below their trigger buttons without detaching to the bottom-left. Also fixed 4 additional cross-route cold-start CSS dependencies across `LiveCodeEditor`, `ReaderPage` (Review PDF source cards), `DocumentReaderPane` (Study immersive page finder), and `StudyCardSources`.
+- **Fixed Software Update Modal Layout & Version Clipping**: Fixed `AppUpdateModal` stretching vertically to full viewport height on WebKit and clipping the right side of the current version badge (`v1.0.x`).
+- **Fixed Reader Excerpt HUD & Margin Note Polish**: Fixed `NotFoundError` when deleting an excerpt while a HUD comment input holds focus; restored dark translucent input styling and contrast inside `.ar-excerpt-hud`; fixed left alignment of the "Show document tabs" checkbox in Reader Display settings; refined Margin Note (`页边笔记`) drawer width and styled Save/Delete action buttons; eliminated single-character orphan wraps in the Study Split Layout popover; added window-level `Escape` dismissal for the Template Gallery; and eliminated fractional-pixel translucent edge rounding in DOM rectangle crops.
+- **Persistent Pre-Release Real-User Acceptance Ledger**: Added `Docs/ACCEPTANCE_MISS_LEDGER.md` (`MISS-01`–`MISS-08`) enforced before every release.
+
 ## [1.0.6] - 2026-12-14
 
 - **True Bidirectional Mind Map ↔ Document Deletion (with Instant Undo & Zero Popups)**: Deleting a mind map node now immediately deletes its linked document excerpt highlight (and pressing `Cmd+Z` / `Ctrl+Z` restores both the mind map card and document highlight together). Deleting an excerpt from the reader HUD also deletes immediately with no confirmation dialog.

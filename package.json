@@ -1,7 +1,7 @@
 {
   "name": "aexus-reader",
   "private": true,
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "Aexus Reader — Cross-Platform Deep Reading, Multi-Skeleton Mind Map, Live Code & FSRS v5 Study Workbench",
   "type": "module",
   "scripts": {

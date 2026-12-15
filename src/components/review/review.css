@@ -292,7 +292,7 @@
 .rv-panel fieldset{display:grid;gap:10px;min-width:0;border:0;padding:0;margin:0}.rv-color-choices{display:flex;flex-wrap:wrap;gap:5px}.rv-workspace .rv-color-choices button{width:19px;height:19px;border-radius:50%;border:1px solid var(--divider)}.rv-workspace .rv-color-choices button[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:1px}
 .rv-view-switcher{display:flex;justify-content:center;gap:4px;padding:0 10px 6px}
 .rv-view-switcher button{height:24px;padding:0 10px;border-radius:6px;font-size:12px;color:var(--secondary-text)}
-.rv-view-switcher button[aria-pressed=true]{background:var(--selection-fill);color:var(--primary-text);font-weight:600;box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--accent) 42%,transparent)}
+.rv-view-switcher button[aria-selected=true],.rv-view-switcher button[aria-pressed=true]{background:var(--selection-fill);color:var(--primary-text);font-weight:600;box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--accent) 42%,transparent)}
 .rv-card-image{position:relative;margin:10px 0;display:flex;justify-content:center;overflow:hidden;border-radius:6px}
 .rv-card-image img{max-width:100%;max-height:230px;object-fit:contain;transition:filter .14s ease-out}
 .rv-card-image.is-occluded img{filter:blur(14px);cursor:pointer}

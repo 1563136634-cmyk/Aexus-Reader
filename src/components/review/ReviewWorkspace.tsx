@@ -154,20 +154,23 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
     }
     setRoute({kind:"library",section:"review"});
   },[confirmPrompt,setRoute,t]);
-  const closePane=useCallback(()=>{
+  const guardUnsaved=useCallback((proceed:()=>void)=>{
     if(inFlight.current||confirmingClose.current)return;
     if((pane==="edit"||pane==="newCard"||pane==="rename")&&formDirty.current){
       confirmingClose.current=true;
       void confirmPrompt(t("放弃未保存的修改","Discard unsaved changes"),
         t("当前表单有尚未保存的内容，关闭将会丢失这些编辑。确定放弃吗？","This form has unsaved edits that will be lost if closed. Discard changes?"),
         t("放弃","Discard"))
-        .then(ok=>{if(ok&&alive.current){setFormDirty(false);setPane(null);}})
+        .then(ok=>{if(ok&&alive.current){setFormDirty(false);proceed();}})
         .finally(()=>{confirmingClose.current=false;});
       return;
     }
-    setFormDirty(false);
-    setPane(null);
+    if(pane==="edit"||pane==="newCard"||pane==="rename")setFormDirty(false);
+    proceed();
   },[pane,confirmPrompt,setFormDirty,t]);
+  const closePane=useCallback(()=>guardUnsaved(()=>setPane(null)),[guardUnsaved]);
+  const switchPane=useCallback((next:Pane)=>guardUnsaved(()=>setPane(next)),[guardUnsaved]);
+  const togglePane=useCallback((target:NonNullable<Pane>)=>switchPane(pane===target?null:target),[pane,switchPane]);
   const [incorrect,setIncorrect]=useState<Set<string>>(()=>new Set());
   const patch=(values:Partial<ReviewOptions>)=>setOptions(previous=>({...previous,...values}));
   const {search,starredOnly:stars,tag,sort}=opt;
@@ -198,9 +201,11 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
   const editCard = pane==="edit" ? all?.find(c => c.id === editTarget) : undefined;
   function openEditor(target:Flashcard) {
     if (inFlight.current || pane==="edit") return;
-    setFocus(target.id);
-    setEditTarget(target.id);
-    setPane("edit");
+    guardUnsaved(() => {
+      setFocus(target.id);
+      setEditTarget(target.id);
+      setPane("edit");
+    });
   }
   const words = [t("重来","Again"),t("困难","Hard"),t("良好","Good"),t("简单","Easy")];
   const algo = useAexusStore(s => s.settings["review.algorithm"] || "fsrs");
@@ -254,7 +259,8 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
     }};
     const selector=pane?panelAnchors[pane]:undefined;
     if(!selector)return undefined;
-    const resolve=()=>reviewRoot.current?.querySelector<HTMLElement>(selector)??null;
+    const resolve=()=>reviewRoot.current?.querySelector<HTMLElement>(selector)
+      ?? (pane==="speech" ? reviewRoot.current?.querySelector<HTMLElement>('[data-review-anchor="settings"]') ?? null : null);
     return pane==="filter"?{resolve}:{resolve,edge:"bottom"};
   },[pane,editedCardID,opt.tab]);
   const activeCramDoneCount = useMemo(() => cram ? filtered.filter(c => doneIDs.has(c.id)).length : 0, [cram, filtered, doneIDs]);
@@ -972,38 +978,38 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
   }} data-review-unsaved={hasUnsavedForm ? "true" : undefined} data-headless={useAexusStore.getState().headlessHost ? "true" : undefined} data-can-undo-rating={!alternative && !cram && undo.length > 0 && !working && !pane && !scratchOpen && !addingNote} data-review-deck-id={studyId??""} data-review-read={stamp} data-review-state={JSON.stringify(actualReview)}>
     <header className="rv-chrome" tabIndex={-1}><div className="rv-titlebar" data-tauri-drag-region>{alternative?t("复习工作区","Review workspace"):opt.rating!==0&&logsLoading?t("正在读取复习日志…","Loading review history…"):emptyFilter?t("没有符合筛选的卡片","No matching cards"):completed?completedTitleCount:t("复习","Review")+" · "+currentIndex+" / "+sessionTotal}</div>
       <div className="rv-tools" data-tauri-drag-region><div><button className="rv-back" title={t("返回复习主库","Back to review library")} onClick={leaveToLibrary}><ReviewToolbarGlyph kind="back"/>{t("复习","Review")}</button>
-      {alternative?<button onClick={()=>patch({tab:"dueStage"})}>{t("继续复习","Continue review")}</button>:<button className="rv-queue-trigger" title={t("复习队列","Review queue")} aria-pressed={queueOpen} onClick={() => { if (!queueOpen) setContextOpen(false); setQueueOpen(!queueOpen); }}><ReviewToolbarGlyph kind="queue"/></button>}
+      {alternative?<button onClick={()=>guardUnsaved(()=>{patch({tab:"dueStage"});setPane(null);})}>{t("继续复习","Continue review")}</button>:<button className="rv-queue-trigger" title={t("复习队列","Review queue")} aria-pressed={queueOpen} onClick={() => { if (!queueOpen) setContextOpen(false); setQueueOpen(!queueOpen); }}><ReviewToolbarGlyph kind="queue"/></button>}
       {branch && <button type="button" className="rv-branch" title={branch.title} disabled={working}
         aria-label={t("取消分支筛选","Clear branch filter")} onClick={()=>changeBranch(null)}>
         <Network size={12}/><span>{branch.title}</span><X size={10}/>
       </button>}
       </div>
-      <button className="rv-deck" disabled={working} aria-haspopup="dialog" aria-expanded={pane==="deck"} onClick={() => setPane("deck")}><MiddleEllipsis text={title}/><StudyCardGlyph kind="chevronDown" size={9} lineWidth={1.45}/></button>
+      <button className="rv-deck" disabled={working} aria-haspopup="dialog" aria-expanded={pane==="deck"} onClick={() => togglePane("deck")}><MiddleEllipsis text={title}/><StudyCardGlyph kind="chevronDown" size={9} lineWidth={1.45}/></button>
       <div className="rv-actions">
         {!alternative && !cram && undo.length > 0 && <button disabled={working} title={t("撤销评分","Undo rating") + (platform === "macos" ? " (⌘Z)" : " (Ctrl+Z)")} onClick={undoRating}><ReviewToolbarGlyph kind="undo"/></button>}
         {!alternative && <>
         {speech.supported && <span className="rv-speech" role="group" aria-label={names.speech}>
           <button id="review.speech" disabled={!card || !speechStage} data-review-speech={speech.phase} aria-label={speech.phase==="off"?t("朗读卡片","Read card aloud"):t("停止朗读","Stop reading")} title={speech.phase==="off"?t("朗读卡片","Read card aloud"):t("停止朗读","Stop reading")} aria-pressed={speech.phase!=="off"} onClick={speech.toggle}><ReviewToolbarGlyph kind="speech"/></button>
           <span aria-hidden="true"/>
-          <button id="review.speech.settings" aria-label={names.speech} title={names.speech} aria-haspopup="dialog" aria-expanded={pane==="speech"} onClick={()=>setPane("speech")}><StudyCardGlyph kind="chevronDown" size={8.5}/></button>
+          <button id="review.speech.settings" aria-label={names.speech} title={names.speech} aria-haspopup="dialog" aria-expanded={pane==="speech"} onClick={()=>togglePane("speech")}><StudyCardGlyph kind="chevronDown" size={8.5}/></button>
         </span>}
         {(speech.phase==="speaking" || speech.phase==="paused") && <button id="review.speech.pause" title={speech.phase==="paused"?t("继续朗读","Resume reading"):t("暂停朗读","Pause reading")} aria-label={speech.phase==="paused"?t("继续朗读","Resume reading"):t("暂停朗读","Pause reading")} onClick={speech.pause}>{speech.phase==="paused"?<StudyCardGlyph kind="play" size={13}/>:<ReviewToolbarGlyph kind="pause"/>}</button>}
         {speech.phase!=="off" && <button id="review.speech.stop" aria-label={t("结束朗读","End reading")} title={t("结束朗读","End reading")} onClick={speech.stop}><StudyCardGlyph kind="close" size={11}/></button>}
-        <button className="rv-sort" title={names.sort} onClick={() => setPane("sort")}><ReviewToolbarGlyph kind="sort"/></button>
+        <button className="rv-sort" title={names.sort} aria-haspopup="dialog" aria-expanded={pane==="sort"} onClick={() => togglePane("sort")}><ReviewToolbarGlyph kind="sort"/></button>
         <button className="rv-filter-trigger" title={names.filter} data-review-anchor="filter" data-filter-count={activeFilterCount} aria-haspopup="dialog" aria-expanded={pane==="filter"}
           aria-label={t("筛选复习卡片","Filter review cards")} aria-description={activeFilterCount ? t(activeFilterCount+" 项条件",activeFilterCount+" active filters") : t("未筛选","No filters")}
-          aria-pressed={pane==="filter" || activeFilterCount>0} onClick={() => setPane(pane==="filter" ? null : "filter")}><ReviewToolbarGlyph kind="filter"/>{activeFilterCount>0 && <span className="rv-filter-count" aria-hidden="true">{activeFilterCount}</span>}</button>
+          aria-pressed={pane==="filter" || activeFilterCount>0} onClick={() => togglePane("filter")}><ReviewToolbarGlyph kind="filter"/>{activeFilterCount>0 && <span className="rv-filter-count" aria-hidden="true">{activeFilterCount}</span>}</button>
         <button data-review-flip title={flipped?t("翻回正面 (Space)","Return to front (Space)"):t("显示答案 (Space)","Show answer (Space)")}
           aria-label={t("翻转卡片","Flip card")} aria-pressed={flipped} disabled={!card || working} onClick={flipCard}><ReviewToolbarGlyph kind="flip"/></button>
         <button title={t("手写草稿演练","Scratchpad")} data-review-anchor="scratch" aria-pressed={scratchOpen} disabled={!card}
           onClick={()=>{setAddingNote(false);setScratchOpen(!scratchOpen);}}><ReviewToolbarGlyph kind="pencil"/></button>
         <button title={t("查看原卡片、脑图与文档上下文 (C)","Source context (C)")} aria-pressed={contextOpen} disabled={!card} onClick={toggleContext}><StudyCardGlyph kind="mindMapTree" size={17}/></button>
-        </>}<button title={names.stats} data-review-anchor="stats" aria-haspopup="dialog" aria-expanded={pane==="stats"} onClick={() => setPane("stats")}><ReviewToolbarGlyph kind="stats"/></button>
-        <button title={names.settings} data-review-anchor="settings" aria-haspopup="dialog" aria-expanded={pane==="settings"} onClick={() => setPane(pane==="settings" ? null : "settings")}><StudyCardGlyph kind="ellipsis" size={17}/></button>
+        </>}<button title={names.stats} data-review-anchor="stats" aria-haspopup="dialog" aria-expanded={pane==="stats"} onClick={() => togglePane("stats")}><ReviewToolbarGlyph kind="stats"/></button>
+        <button title={names.settings} data-review-anchor="settings" aria-haspopup="dialog" aria-expanded={pane==="settings"} onClick={() => togglePane("settings")}><StudyCardGlyph kind="ellipsis" size={17}/></button>
       </div></div>
       {alternative && <div className="rv-view-switcher" role="tablist" aria-label={t("复习视图","Review views")}>
         {(["deckHome","dueStage","cardBrowser","statsHeatmap"] as ReviewTab[]).map(tab => (
-          <button key={tab} type="button" role="tab" aria-selected={opt.tab===tab} onClick={() => { patch({ tab }); setPane(null); }}>{tabLabel(tab, t)}</button>
+          <button key={tab} type="button" role="tab" aria-selected={opt.tab===tab} onClick={() => guardUnsaved(() => { patch({ tab }); setPane(null); })}>{tabLabel(tab, t)}</button>
         ))}
       </div>}</header>
     {problem && <div className="rv-error" role="alert">{problem}<button onClick={() => setProblem("")}>×</button></div>}
@@ -1140,7 +1146,7 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
         logs={logs} logsLoading={logsLoading} logsError={logsError} onRetryLogs={()=>setLogsRetry(v=>v+1)} back={flipped} preview={()=>chooseContext("document")} onBranch={changeBranch} close={()=>setContextOpen(false)} t={t}/>}
       {!alternative && !card && contextOpen && all && <aside className="rv-source"><header><strong>{perspectives[perspective]}</strong><button aria-label={t("关闭对照","Close context")} onClick={()=>setContextOpen(false)}>×</button></header><p>{t("选择卡片以查看来源","Select a card to view its source")}</p></aside>}
     </div>
-    {pane && <Panel key={pane} surface={pane} anchor={panelAnchor} fallbackFocus={()=>reviewRoot.current?.querySelector<HTMLElement>(".rv-chrome")??null} title={pane==="filter"?t("筛选","Filters"):pane==="export"?t("导出脑图、大纲与复习卡片","Export mind maps, outlines and review cards"):names[pane]} t={t} close={closePane}>
+    {pane && <Panel key={pane} surface={pane} anchor={panelAnchor} blocking={hasUnsavedForm} fallbackFocus={()=>reviewRoot.current?.querySelector<HTMLElement>(".rv-chrome")??null} title={pane==="filter"?t("筛选","Filters"):pane==="export"?t("导出脑图、大纲与复习卡片","Export mind maps, outlines and review cards"):names[pane]} t={t} close={closePane}>
       {problem && <p role="alert">{problem}</p>}
       {pane==="deck" && <><button className="rv-row" aria-pressed={!opt.deckName} onClick={()=>{selectDeck("");setPane(null);}}>
         {t("全部复习卡片","All review cards")} ({all?.length ?? 0}){!opt.deckName && <Check/>}</button>

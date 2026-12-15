@@ -10,17 +10,17 @@ export interface ReviewPanelAnchor {
 }
 interface Props {
   surface: string; title: string; children: ReactNode; close: () => void; t: Translate;
-  anchor?: ReviewPanelAnchor; fallbackFocus?: () => HTMLElement | null;
+  anchor?: ReviewPanelAnchor; fallbackFocus?: () => HTMLElement | null; blocking?: boolean;
 }
 const inset = 8, gap = 8, arrowSize = 10;
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, Math.max(low, high)));
 const visible = (element: HTMLElement | null): element is HTMLElement =>
   !!element?.isConnected && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
 
-export function Panel({ title, children, close, t, surface, anchor, fallbackFocus }: Props) {
+export function Panel({ title, children, close, t, surface, anchor, fallbackFocus, blocking }: Props) {
   const pane = useRef<HTMLDivElement>(null), shade = useRef<HTMLDivElement>(null), arrow = useRef<HTMLSpanElement>(null);
-  const latest = useRef({ close, anchor, fallbackFocus, t });
-  latest.current = { close, anchor, fallbackFocus, t };
+  const latest = useRef({ close, anchor, fallbackFocus, t, blocking });
+  latest.current = { close, anchor, fallbackFocus, t, blocking };
   const [placementError, setPlacementError] = useState("");
   const popover = !!anchor;
 
@@ -115,9 +115,20 @@ export function Panel({ title, children, close, t, surface, anchor, fallbackFocu
       else if (event.shiftKey && (active === panel || active === first)) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && (active === panel || active === last)) { event.preventDefault(); first.focus(); }
     };
+    const outsidePointer = (event: PointerEvent) => {
+      if (!latest.current.anchor || latest.current.blocking || document.querySelector("dialog[open],[role=menu]")) return;
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (panel.contains(target)) return;
+      const trigger = latest.current.anchor.resolve();
+      if (trigger?.contains(target)) return;
+      latest.current.close();
+    };
     document.addEventListener("keydown", keyboard, true);
+    document.addEventListener("pointerdown", outsidePointer, true);
     return () => {
       document.removeEventListener("keydown", keyboard, true);
+      document.removeEventListener("pointerdown", outsidePointer, true);
       const active = document.activeElement;
       if (active instanceof HTMLElement && active !== document.body && !panel.contains(active)) return;
       if (document.querySelector("dialog[open]")) return;
@@ -129,7 +140,7 @@ export function Panel({ title, children, close, t, surface, anchor, fallbackFocu
 
   const HeaderIcon = surface === "newCard" ? SquarePlus : surface === "generate" ? CopyPlus : surface === "edit" ? Pencil : null;
   const hasFormFooter = ["newCard", "edit", "generate", "rename", "stats"].includes(surface);
-  return <div ref={shade} className="rv-shade rv-panel-host" data-presentation={popover ? "popover" : "sheet"}
+  return <div ref={shade} className="rv-shade rv-panel-host" data-presentation={popover ? "popover" : "sheet"} data-blocking={blocking ? "true" : undefined}
     onPointerDown={event => {
       if (event.target !== event.currentTarget || document.querySelector("dialog[open]")) return;
       event.preventDefault(); event.stopPropagation(); close();

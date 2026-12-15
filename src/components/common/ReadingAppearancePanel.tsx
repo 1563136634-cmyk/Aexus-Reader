@@ -90,12 +90,13 @@ export function ReadingAppearancePanel({reading,onClose}:{reading?:ReadingAppear
       }
       const gap = route.kind === "document" ? 15 : 4;
       const desiredTop = rect.bottom + gap;
-      const desiredHeight = expanded ? Math.min(540, innerHeight - 16) : 348;
+      const desiredHeight = expanded ? Math.min(680, innerHeight - 24) : 348;
       const top = Math.max(8, Math.min(desiredTop, Math.max(8, innerHeight - desiredHeight - 8)));
-      const maxHeight = Math.min(540, Math.max(220, innerHeight - top - 8));
+      const maxHeight = Math.min(680, Math.max(240, innerHeight - top - 12));
+      const panelWidth = 352;
       const left = route.kind === "document"
-        ? Math.max(12, Math.min(innerWidth - 364, rect.left + rect.width / 2 - 176))
-        : Math.max(12, innerWidth - 364);
+        ? Math.max(12, Math.min(innerWidth - panelWidth - 12, rect.left + rect.width / 2 - panelWidth / 2))
+        : Math.max(12, innerWidth - panelWidth - 16);
       setPosition({ left, top, maxHeight });
     }
     place();

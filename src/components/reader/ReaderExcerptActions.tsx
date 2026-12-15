@@ -286,7 +286,7 @@ export const ReaderExcerptActions = forwardRef<ReaderExcerptActionsHandle, Props
         <button type="submit" disabled={busy || !commentDirty}>{t("保存", "Save")}</button>
       </form>
       {text.trim() && <form onSubmit={event => { event.preventDefault(); void saveCloze(); }}>
-        <input readOnly={busy} value={word} aria-label={t("填空关键词", "Cloze keyword")} placeholder={t("填空关键词（留空则整段设为填空）", "Cloze keyword, or the whole excerpt")} onChange={event => setWord(event.target.value)}/>
+        <input readOnly={busy} value={word} aria-label={t("填空关键词", "Cloze keyword")} placeholder={t("填空词（留空挖整段）", "Cloze keyword (or whole excerpt)")} onChange={event => setWord(event.target.value)}/>
         <input className="ar-hud-tag" readOnly={busy} value={hint} aria-label={t("填空提示词", "Cloze hint")} placeholder={t("提示词", "Hint")} onChange={event => setHint(event.target.value)}/>
         <button type="submit" disabled={busy}>{t("设为填空", "Make cloze")}</button>
       </form>}

@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.9] - 2026-12-15
+
+- **Live Light ↔ Dark Theme Contrast Fix (macOS WKWebView)**: Fixed a macOS WKWebView CSS custom-property cache bug where switching Light → Dark live left Library sidebar navigation, Settings dialog labels, and Study Mind Map toolbar pills stuck in light-mode colors until restart; theme switches now flush cleanly in place while preserving scroll positions and active keyboard focus.
+- **Zero Unexpected Document Tab Jumps**: Tagged passive Mind Map and Outline selections (`Delete`, `Cut`, right-click context menu, multi-select, `Collapse All`, `Show Sources` badge click, and post-edit fallback selections) with `"projection"` origin so interacting with cross-document nodes never unexpectedly switches the active PDF/document tab.
+- **Consistent Popover, Action Menu & Escape Lifecycle**: Fixed flash-reopening on repeat trigger clicks across Library `...` menus, Reader TOC/Page Organizer/Immersive menus, and Mind Map popovers; fixed multi-source `"选择原文位置"` flash-dismiss on mouse release; unified capture-phase outside-click dismissal; fixed `Escape` and focus restoration across Reader Display/Pen panels, Outline `.mm-outline-notes` / `.mm-outline-menu`, and Tasks `.mm-task-pop` (Cancel / Save / Remove task / Escape).
+- **Reader, Review & Appearance Polish**: Fixed Reader excerpt menu height clipping so `删除摘录` and `清除选区` stay visible without scrolling; fixed Reading Appearance panel right-edge overflow and expand jump; fixed Review dirty-form unsaved guards, one-click panel switching, and Speech panel anchoring on Deck Home / Card Browser / Stats views; fixed React deferred-updater crash in Reader PDF Page Organizer; enabled `tauri_plugin_updater` registration in headless verification mode.
+- **Expanded Acceptance Miss Ledger (`MISS-10`–`MISS-13`)**: Documented all 9 rounds of dual real-user acceptance findings to prevent regressions in future releases.
+
 ## [1.0.8] - 2026-12-15
 
 - **Permanent Bottom-Left Settings Entry & Full Settings Dialog**: Added a permanent **「设置 / Settings」** button pinned at the bottom-left of the Library sidebar (plus a header gear button whenever the sidebar is collapsed), replacing the hidden hamburger-menu-only entry.

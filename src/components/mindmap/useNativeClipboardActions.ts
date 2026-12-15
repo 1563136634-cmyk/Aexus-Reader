@@ -85,13 +85,14 @@ export function useNativeClipboardActions(owner: NativeClipboardOwner): NativeCl
   }
   function apply(
     anchor: ClipboardAnchor, expected: GraphNodeActionSnapshot, edit: NativeClipboardEdit | null, label: HistoryLabel,
+    origin?: "recorded" | "projection",
   ) {
     if (!edit) return;
     if (!valid(anchor, expected)) throw new AbandonedClipboardAction();
     const current = latest.current;
     if (edit.workbook !== expected.workbook && !current.apply(expected.workbook, edit.workbook, label)) throw new AbandonedClipboardAction();
     // Equal image pastes still select their target; changed content has exactly one history entry.
-    current.select(edit.selectedIds, edit.sheet);
+    current.select(edit.selectedIds, edit.sheet, origin);
   }
 
   function publish(command: ClipboardIntent): Promise<void> {
@@ -124,7 +125,7 @@ export function useNativeClipboardActions(owner: NativeClipboardOwner): NativeCl
         check();
         // Rejections, timeouts and stale owners never reach source deletion.
         if (command === "cut" && latest.current.canCut?.()!==false)
-          apply(captured, state, planNativeClipboardCut(state.workbook, state.ids, selection), ["剪切", "Cut"]);
+          apply(captured, state, planNativeClipboardCut(state.workbook, state.ids, selection), ["剪切", "Cut"], "projection");
       } catch (reason) {
         if (ticket.current()) report(anchor, prepared, reason);
       }

@@ -587,7 +587,7 @@ function ReaderSession(props:Props){
   useEffect(()=>{
     if(!menu||menu==="pen")return;
     const close=(e:PointerEvent)=>{if(!(e.target as Element).closest(".ar-reader-pop,.ar-menu-trigger"))setMenu(null);};
-    window.addEventListener("pointerdown",close);return()=>window.removeEventListener("pointerdown",close);
+    window.addEventListener("pointerdown",close,true);return()=>window.removeEventListener("pointerdown",close,true);
   },[menu]);
   async function exclusive(action:()=>Promise<void>){
     if(busyRef.current)return;
@@ -1407,7 +1407,13 @@ function ReaderSession(props:Props){
       const host=e.currentTarget,target=e.target,focused=document.activeElement;
       if(!(target instanceof Element)||!(focused instanceof Element)||target.closest(".ar-reader")!==host||focused.closest(".ar-reader")!==host)return;
       const responders=[target,focused];
-      if(responders.some(element=>element.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')))return;
+      const inOwnSettings=menu==="display"&&responders.every(el=>Boolean(el.closest("div.ar-reader-settings")));
+      const inOwnPen=menu==="pen"&&responders.every(el=>Boolean(el.closest("[data-reader-pen-box]")));
+      const textEditable='input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=number]):not([type=button]),textarea,[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
+      const anyEditable='input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
+      if(inOwnSettings||inOwnPen){
+        if(responders.some(element=>element.closest(textEditable)))return;
+      }else if(responders.some(element=>element.closest(anyEditable)))return;
       const surfaces=responders.map(element=>element.closest('dialog[open],[role="dialog"],[role="menu"],[role="listbox"]'));
       const ownsMenu=(surface:Element)=>menu==="display"&&surface.matches("div.ar-reader-settings")||
         menu==="pen"&&surface.matches("[data-reader-pen-box]")||menu==="jump"&&surface.matches(".ar-jump");
@@ -1465,10 +1471,10 @@ function ReaderSession(props:Props){
       const nextRef=e.target.value||null;
       updateInkLayers(prev=>({customLayers:[],bindsTextboxes:false,activeID:"default",...prev,referenceID:nextRef===activeLayerID?null:nextRef}));
     }}><option value="">{t("无","None")}</option>{[{id:"default",name:t("默认手写层","Default layer")},...(activeInkLayers?.customLayers??[])].filter(l=>l.id!==activeLayerID).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
-    <label><input type="checkbox" checked={Boolean(activeInkLayers?.bindsTextboxes)} onChange={e=>{
+    <label className="ar-setting-check"><input type="checkbox" checked={Boolean(activeInkLayers?.bindsTextboxes)} onChange={e=>{
       const bindsTextboxes=e.target.checked;
       updateInkLayers(prev=>({customLayers:[],activeID:"default",...prev,bindsTextboxes}));
-    }}/>{t("文本框绑定当前图层","Bind textboxes to active layer")}</label>
+    }}/><span>{t("文本框绑定当前图层","Bind textboxes to active layer")}</span></label>
     <form onSubmit={e=>{e.preventDefault();const f=e.currentTarget,name=String(new FormData(f).get("layer")??"").trim();if(!name)return;
       const id=crypto.randomUUID();updateInkLayers(prev=>({bindsTextboxes:false,...prev,activeID:id,referenceID:prev?.referenceID===id?null:prev?.referenceID??null,customLayers:[...(prev?.customLayers??[]),{id,name,visible:true}]}));f.reset();
     }}><input aria-label={t("新图层名称","New layer name")} name="layer" placeholder={t("新图层","New layer")} maxLength={120} required/><button title={t("添加图层","Add layer")}><Plus size={13}/></button></form>

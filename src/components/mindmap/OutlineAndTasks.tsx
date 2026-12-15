@@ -23,9 +23,9 @@ type MutateSheet = (fn:(sheet:Sheet)=>void)=>void;
 interface OutlineProps {
   clipboardOwner:NativeClipboardOwner; selectedTopicIds?:readonly string[];
   deleteRef?:RefObject<(()=>void)|null>;
-  sheet: Sheet; selectedTopicId: string|null; onSelect:(id:string)=>void; onRename:(id:string,title:string)=>void;
+  sheet: Sheet; selectedTopicId: string|null; onSelect:(id:string,origin?:"recorded"|"projection")=>void; onRename:(id:string,title:string)=>void;
   onAddChild:(id:string)=>void; onToggleCollapse:(id:string)=>void; onEdit?:MutateSheet;
-  onShowMap?:(id:string)=>void; onJumpSource?:(id:string)=>void;
+  onShowMap?:(id:string)=>void; onJumpSource?:(id:string,anchor?:DOMRect)=>void;
   studySetId?:string; allSheets?:Sheet[]; focusId?:string|null;
   displaySheet?:Sheet; onHiddenEdit?:()=>void;
   onEditAll?:(update:(sheets:Sheet[])=>void)=>void;
@@ -197,12 +197,12 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
   const showText=(value:string)=>recall?value.replace(/\{\{c\d+::([^}]+)\}\}/gi,(_whole,inside:string)=>"["+((inside.split("::")[1])||"…")+"]"):value;
   const selectionVisible=filtered.some(item=>item.topic.id===selectedTopicId);
   const menuRow = rows.find(row=>row.topic.id===menu?.id);
-  function showRow(id:string) {
+  function showRow(id:string,origin?:"recorded"|"projection") {
     const key=JSON.stringify([sheet.id,id]);
     selectionAnchor.current=key;
     pendingFocus.current=id;
     setMarked([key]);
-    onSelect(id);
+    onSelect(id,origin);
   }
   function finishTitle(input: HTMLInputElement, topic: Topic) {
     rapidEntry.current=null;
@@ -224,7 +224,7 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
         cancelled.current=false;typedEntry.current=false;
         setInitialTitle(t("主题","Topic"));setEditing(target);
       }
-      else showRow(target);
+      else showRow(target, action==="delete" ? "projection" : undefined);
     }else showRow(id);
   };
   function canRemove(selection:OutlineEntry[]){
@@ -238,7 +238,7 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
     const fallback=selection.length===1?selection[0].parent?.id:null;
     onEdit(s=>removeBranches(s,ids));
     setMenu(null);setQuery("");
-    showRow(fallback??sheet.root.id);
+    showRow(fallback??sheet.root.id, "projection");
   }
   // Toolbar deletion must use this view's projected selection and hidden-child guard.
   useLayoutEffect(()=>{
@@ -257,12 +257,12 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
       const state=clipboardOwner.read(),visible=new Set(localSelection.map(row=>row.topic.id));
       return {...state,ids:state.ids.filter(id=>visible.has(id))};
     },
-    select(ids,target){
+    select(ids,target,origin){
       setQuery("");
       setMarked(ids.map(id=>JSON.stringify([target.id,id])));
       pendingFocus.current=ids[0]??null;
       selectionAnchor.current=ids.length?JSON.stringify([target.id,ids[0]]):null;
-      clipboardOwner.select(ids,target);
+      clipboardOwner.select(ids,target,origin);
     }
   });
   function transfer(command:NativeClipboardCommand,selection=localSelection,fromMenu=false){
@@ -287,7 +287,7 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
     const box=panel.current?.getBoundingClientRect();
     if (!box) return;
     const selection=menuSelection(topic);
-    if(selection.length===1)showRow(topic.id);
+    if(selection.length===1)showRow(topic.id,"projection");
     else changeMarked(selection,selection.find(row=>row.topic.id===topic.id));
     const row = rows.find(item => item.topic.id === topic.id);
     if (canUseNativeContextMenu() && row) {
@@ -305,7 +305,7 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
       specs.push({kind:"separator"});
       push("rename", t("重命名", "Rename"), () => begin(topic));
       if (onShowMap) push("show-map", t("在导图中显示", "Focus in Mind Map"), () => onShowMap(topic.id));
-      if (onJumpSource) push("show-source", t("查看原文", "Show Source"), () => onJumpSource(topic.id), sourcesFor(topic).length > 0);
+      if (onJumpSource) push("show-source", t("查看原文", "Show Source"), () => onJumpSource(topic.id, new DOMRect(x, y, 1, 1)), sourcesFor(topic).length > 0);
       if (onEdit) {
         specs.push({ kind: "separator" });
         push("child", t("添加子主题", "Add Subtopic"), () => onAddChild(topic.id), true, isMac ? "⇥" : "Tab");
@@ -374,6 +374,7 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
     else if (modifier && e.key==="/" && topic.children.length) fold(topic.id);
     else if(e.key==="Enter"&&onEdit)run(topic.id,modifier?"parent":e.altKey||e.shiftKey?"before":"after");
     else if(modifier)return;
+    else if(e.key==="Escape"&&(menu||details)){const restore=details;setMenu(null);setDetails(null);if(restore)focused.current.get(restore)?.focus({preventScroll:true});}
     else if(e.key==="Escape"&&term){setQuery("");showRow(topic.id);}
     else if(e.key==="Escape"&&onShowMap&&!panel.current?.closest(".mm-zen"))onShowMap(topic.id);
     else if(e.altKey && (e.key==="ArrowDown"||e.key==="ArrowUp")){if(selectedRows.length<2)run(topic.id,e.key==="ArrowUp"?"up":"down");}
@@ -395,7 +396,7 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
   };
   return <div ref={panel} className="mm-detail mm-outline-detail" onKeyDown={e=>{
     if(e.nativeEvent.isComposing || e.keyCode===229) return;
-    if(e.key==="Escape"&&(menu||details)){e.preventDefault();e.stopPropagation();setMenu(null);setDetails(null);}
+    if(e.key==="Escape"&&(menu||details)){e.preventDefault();e.stopPropagation();const restore=details;setMenu(null);setDetails(null);if(restore)focused.current.get(restore)?.focus({preventScroll:true});}
     if(hasPrimaryModifier(e, useAexusStore.getState().platform)&&e.key.toLowerCase()==="f"){e.preventDefault();e.stopPropagation();search.current?.focus();}
   }}>
     <header className="mm-tools"><strong title={sheet.title}>{sheet.title||t("大纲","Outline")}</strong>
@@ -447,7 +448,7 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
         aria-level={depth+1} aria-expanded={topic.children.length?Boolean(modelFiltered||!topic.collapsed):undefined} aria-selected={markedSet.has(row.key)}
         className="mm-tree-row" data-root={topic.id===sheet.root.id} data-drop={drop?.id===topic.id?drop.place:undefined}
         tabIndex={(selectedTopicId===topic.id||(!selectionVisible&&index===0))?0:-1}
-        onMouseDown={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey)e.preventDefault();}}
+        onMouseDown={e=>{if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey)e.preventDefault();}}
         onFocus={e=>{if(e.target===e.currentTarget&&selectedRows.length<2&&selectedTopicId!==topic.id)showRow(topic.id);}}
         onClick={e=>{if(!(e.target as Element).closest("button,input,textarea"))pickRow(e,row);}}
         onDoubleClick={e=>{if(!(e.target as Element).closest("button,input,textarea"))begin(topic);}}
@@ -521,13 +522,13 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
         })}
         <button role="menuitem" disabled={!canRemove(localSelection)} onClick={()=>removeSelection(localSelection)}>{t("删除主题","Delete topic")}</button></>}
       {onShowMap&&<button role="menuitem" onClick={()=>{setMenu(null);onShowMap(menuRow.topic.id);}}>{t("在导图中显示","Show on map")}</button>}
-      {onJumpSource&&<button role="menuitem" disabled={!sourcesFor(menuRow.topic).length} onClick={()=>{setMenu(null);onJumpSource(menuRow.topic.id);}}>{t("查看原文","Show source")}</button>}
+      {onJumpSource&&<button role="menuitem" disabled={!sourcesFor(menuRow.topic).length} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();setMenu(null);onJumpSource(menuRow.topic.id,r);}}>{t("查看原文","Show source")}</button>}
     </div>}
     {details&&onEdit&&<form className="mm-pop mm-outline-notes" role="dialog" aria-label={t("主题备注","Topic notes")} onSubmit={e=>{
-      e.preventDefault();onEdit(s=>{const item=entries(s).find(row=>row.topic.id===details);if(item){item.topic.notes=notes;item.topic.labels=[...new Set(labels.split(/[,，、\n]/).map(x=>x.trim()).filter(Boolean))];}});setDetails(null);
+      e.preventDefault();const restore=details;onEdit(s=>{const item=entries(s).find(row=>row.topic.id===details);if(item){item.topic.notes=notes;item.topic.labels=[...new Set(labels.split(/[,，、\n]/).map(x=>x.trim()).filter(Boolean))];}});setDetails(null);focused.current.get(restore)?.focus({preventScroll:true});
     }}><label>{t("备注","Notes")}<textarea autoFocus rows={6} value={notes} onChange={e=>setNotes(e.target.value)}/></label>
       <label>{t("标签","Labels")}<input value={labels} onChange={e=>setLabels(e.target.value)}/></label>
-      <div><button type="button" onClick={()=>setDetails(null)}>{t("取消","Cancel")}</button><button type="submit">{t("保存","Save")}</button></div></form>}
+      <div><button type="button" onClick={()=>{const restore=details;setDetails(null);if(restore)focused.current.get(restore)?.focus({preventScroll:true});}}>{t("取消","Cancel")}</button><button type="submit">{t("保存","Save")}</button></div></form>}
   </div>;
 }
 
@@ -681,8 +682,9 @@ export function TaskBoardView({sheet,onToggleTask,onEdit,onShowMap,selectedTopic
       :<div className="mm-empty">{t("当前画布暂无任务","No tasks in this sheet")}</div>}
     {editId&&(()=>{
       const taskDirty=draft.assignee!==baseline.current.assignee||draft.start!==baseline.current.start||draft.due!==baseline.current.due||(progressEdited.current&&draft.progress!==baseline.current.progress);
-      return <form ref={taskFormRef} noValidate role="dialog" aria-label={t("编辑任务","Edit task")} className="mm-pop mm-task-pop" data-task-dirty={taskDirty?"true":undefined} onSubmit={e=>{e.preventDefault();save();}}
-      onKeyDown={e=>{if(!e.nativeEvent.isComposing&&e.keyCode!==229&&e.key==="Escape"){e.stopPropagation();e.preventDefault();setDateError("");setEditId("");}}}>
+      const closeTaskPop=()=>{const host=taskFormRef.current?.closest<HTMLElement>(".mm-workspace");setDateError("");setEditId("");host?.focus({preventScroll:true});};
+      return <form ref={taskFormRef} noValidate role="dialog" aria-label={t("编辑任务","Edit task")} className="mm-pop mm-task-pop" data-task-dirty={taskDirty?"true":undefined} onSubmit={e=>{e.preventDefault();const host=e.currentTarget.closest<HTMLElement>(".mm-workspace");if(save())host?.focus({preventScroll:true});}}
+      onKeyDown={e=>{if(!e.nativeEvent.isComposing&&e.keyCode!==229&&e.key==="Escape"){e.stopPropagation();e.preventDefault();closeTaskPop();}}}>
       <strong>{rows.find(r=>r.topic.id===editId)?.topic.title}</strong>
       {onEdit&&<><label>{t("负责人","Assignee")}<input autoFocus value={draft.assignee} onChange={e=>setDraft({...draft,assignee:e.target.value})}/></label>
         {(["start","due"] as const).map(key=><label key={key}>{key==="start"?t("开始日期","Start date"):t("截止日期","Due date")}
@@ -695,8 +697,8 @@ export function TaskBoardView({sheet,onToggleTask,onEdit,onShowMap,selectedTopic
         if(taskDirty){ if(!save())return; } else setEditId("");
         requestAnimationFrame(()=>onShowMap(targetId));
       }}>{t("在图中显示","Show on map")}</button>}
-        {onEdit&&rows.some(r=>r.topic.id===editId&&r.topic.task)&&<button type="button" onClick={()=>{setDateError("");apply(editId,null);setEditId("");}}>{t("移除任务","Remove task")}</button>}
-        <button type="button" onClick={()=>{setDateError("");setEditId("");}}>{t("取消","Cancel")}</button><button type="submit">{t("保存","Save")}</button></div>
+        {onEdit&&rows.some(r=>r.topic.id===editId&&r.topic.task)&&<button type="button" onClick={()=>{apply(editId,null);closeTaskPop();}}>{t("移除任务","Remove task")}</button>}
+        <button type="button" onClick={closeTaskPop}>{t("取消","Cancel")}</button><button type="submit">{t("保存","Save")}</button></div>
     </form>;})()}
   </div>;
 }

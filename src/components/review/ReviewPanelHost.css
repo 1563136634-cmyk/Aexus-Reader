@@ -1,5 +1,6 @@
-.rv-shade.rv-panel-host[data-presentation=popover] {display:block;padding:0;background:transparent}
-.rv-shade.rv-panel-host[data-presentation=popover] > .rv-panel {position:absolute;z-index:1;margin:0;max-height:calc(100% - 16px)}
+.rv-shade.rv-panel-host[data-presentation=popover] {display:block;padding:0;background:transparent;pointer-events:none}
+.rv-shade.rv-panel-host[data-presentation=popover][data-blocking=true] {pointer-events:auto}
+.rv-shade.rv-panel-host[data-presentation=popover] > .rv-panel {position:absolute;z-index:1;margin:0;max-height:calc(100% - 16px);pointer-events:auto}
 .rv-panel-host[data-presentation=popover] > .rv-panel[data-review-placement=pending] {visibility:hidden}
 .rv-panel-arrow {position:absolute;display:none;z-index:0;width:10px;height:10px;box-sizing:border-box;transform:rotate(45deg);background:var(--card-elevated);border:.5px solid var(--card-border);pointer-events:none}
 .rv-panel-host[data-review-placement=ready] > .rv-panel-arrow {display:block}

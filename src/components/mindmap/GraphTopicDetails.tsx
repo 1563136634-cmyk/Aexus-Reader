@@ -11,7 +11,7 @@ interface Props {
   right: number;
   text: (zh: string, en: string) => string;
   onClose: () => void;
-  onJumpSource?: () => void;
+  onJumpSource?: (anchor?: DOMRect) => void;
 }
 
 export function GraphTopicDetails({ topic, resources, right, text, onClose, onJumpSource }: Props) {
@@ -30,6 +30,6 @@ export function GraphTopicDetails({ topic, resources, right, text, onClose, onJu
     {topic.sticker && <p>{topic.sticker}</p>}
     {topic.task && <p>{text("任务进度", "Progress")} {taskProgressPercent(topic.task.progress)}% · {[topic.task.assignee, topic.task.start, topic.task.due].filter(Boolean).join(" · ")}</p>}
     {!!topic.labels.length && <p>{topic.labels.map(label => "#" + label).join(" ")}</p>}
-    {onJumpSource && <button type="button" onClick={onJumpSource}>{text("查看原文", "Go to source")}</button>}
+    {onJumpSource && <button type="button" onClick={e => onJumpSource(e.currentTarget.getBoundingClientRect())}>{text("查看原文", "Go to source")}</button>}
   </section>;
 }

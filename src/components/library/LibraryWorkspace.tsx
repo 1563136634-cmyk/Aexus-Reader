@@ -474,6 +474,7 @@ export function LibraryWorkspace() {
   }
   function action(title:string, run:()=>void, controlId?:string):LibraryAction { return {title,run,controlId}; }
   function show(anchor: DOMRect, items: LibraryAction[], surface?: string, trigger?: HTMLElement | null) {
+    if (trigger && menu?.trigger === trigger) { closeMenu(); return; }
     setMenu({ nonce: ++menuNonce.current, anchor, items, surface, trigger });
   }
   function toggleMenu(surface: string, anchor: DOMRect, items: LibraryAction[], trigger?: HTMLElement | null) {
@@ -485,6 +486,7 @@ export function LibraryWorkspace() {
     setSidebar(visible);
   }
   function rect(e:MouseEvent<HTMLElement>){return e.type==="contextmenu"?new DOMRect(e.clientX,e.clientY,0,0):e.currentTarget.getBoundingClientRect();}
+  function triggerOf(e:MouseEvent<HTMLElement>){return e.type==="contextmenu"?null:e.currentTarget;}
   function newStudy(ids:string[]=[]){setSheet({type:"study",documents:ids,parent:activeFolderId});}
   function sortItems():LibraryAction[] {
     const docs = section === "documents";
@@ -642,7 +644,7 @@ export function LibraryWorkspace() {
       });
     });
   }
-  function entityMenu(entry:Entry,anchor:DOMRect){
+  function entityMenu(entry:Entry,anchor:DOMRect,trigger?:HTMLElement|null){
     const doc=documents.find(d=>entry.kind==="document" && d.id===entry.id);
     const study=studySets.find(s=>entry.kind==="study" && s.id===entry.id);
     const actions=[action(t("打开","Open"),()=>openEntry(entry)),action(t("重命名…","Rename…"),()=>setSheet({type:"rename",entry}))];
@@ -672,7 +674,7 @@ export function LibraryWorkspace() {
       }));
     }
     actions.push({title:entry.kind==="folder"?t("删除文件夹…","Delete folder…"):t("移到回收站…","Move to trash…"),controlId:entry.kind==="document"?"reader.library.doc.trash":entry.kind==="study"?"reader.library.studySet.trash":undefined,destructive:true,run:()=>setSheet({type:entry.kind==="folder"?"purge":"trash",entries:[entry]})});
-    show(anchor,actions);
+    show(anchor,actions,undefined,trigger);
   }
   const windowEventsRef = useRef<{ nativeMenu: (event: Event) => void; surface: (event: CustomEvent<PresentationRequest>) => void }>({
     nativeMenu: () => {},
@@ -837,7 +839,7 @@ export function LibraryWorkspace() {
       onMenu:(event:MouseEvent<HTMLElement>)=>trash?show(rect(event),[
         action(t("恢复","Restore"),()=>restore([entry])),
         {...action(t("永久删除…","Delete permanently…"),()=>setSheet({type:"purge",entries:[entry],fromTrash:true})),destructive:true},
-      ]):entityMenu(entry,rect(event)),
+      ],undefined,triggerOf(event)):entityMenu(entry,rect(event),triggerOf(event)),
     };
   }
   function documentCard(d:AexusDocument){
@@ -870,7 +872,7 @@ export function LibraryWorkspace() {
       onOpen={event=>activateCard(event,s.id,orderedIDs,start)} onMenu={event=>show(rect(event),[
         action(t("开始复习","Start review"),start),action(t("同步学习集卡片","Sync study cards"),()=>syncDeck(s.id)),
         action(t("导出 Anki…","Export Anki…"),()=>exportStudy(s,"apkg"))
-      ])}>
+      ],undefined,triggerOf(event))}>
       <DeckCover cards={deck?.preview ?? []} doc={linked[0]} compact={view==="rows"}/>
     </ShelfItem>;
   }
@@ -1027,7 +1029,7 @@ export function LibraryWorkspace() {
     : section==="review" ? t("搜索卡片组","Search decks") : t("搜索回收站","Search trash");
   const folderCards=subfolders.map(f=><div className="al-folder-tile" key={f.id} data-library-folder={f.id} {...folderTarget(f.id)}>
             <ShelfItem rowColumns={shelfTable && <ShelfTableCells count={t((folderCounts.get(f.id) ?? 0)+" 项",(folderCounts.get(f.id) ?? 0)+" items")} date={f.createdAt}/>}
-              moreControlId={"reader.library.folder.more." + f.id} title={f.name} onOpen={()=>navigate(section==="studySets"?"studySets":"documents",f.id)} onMenu={e=>entityMenu({kind:"folder",id:f.id},rect(e))}><FolderCover/></ShelfItem></div>);
+              moreControlId={"reader.library.folder.more." + f.id} title={f.name} onOpen={()=>navigate(section==="studySets"?"studySets":"documents",f.id)} onMenu={e=>entityMenu({kind:"folder",id:f.id},rect(e),triggerOf(e))}><FolderCover/></ShelfItem></div>);
 
   function table(study:boolean) {
     return <section className="al-rows al-study-table">

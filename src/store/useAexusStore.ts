@@ -201,6 +201,32 @@ function englishUI(settings: Record<string, string>) {
   return /^en(?:[-_]|$)/i.test(settings.language ?? settings["ui.language"] ?? "");
 }
 
+function applyDocumentTheme(theme: ThemePreset) {
+  const root = document.documentElement;
+  const previous = root.dataset.theme;
+  root.dataset.theme = theme;
+  if (!previous || previous === theme) return;
+  // WKWebView caches resolved custom-property styles on mounted buttons/selects across
+  // dynamic [data-theme] changes. Flush synchronously in one turn while preserving scroll & focus.
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const scrolled: Array<[HTMLElement, number, number]> = [];
+  for (const el of document.querySelectorAll<HTMLElement>("*")) {
+    if (el.scrollTop !== 0 || el.scrollLeft !== 0) scrolled.push([el, el.scrollTop, el.scrollLeft]);
+  }
+  const previousDisplay = root.style.display;
+  root.style.display = "none";
+  void root.offsetHeight;
+  root.style.display = previousDisplay;
+  void root.offsetHeight;
+  for (const [el, top, left] of scrolled) {
+    el.scrollTop = top;
+    el.scrollLeft = left;
+  }
+  if (active && active.isConnected && document.activeElement !== active) {
+    active.focus({ preventScroll: true });
+  }
+}
+
 export const useAexusStore = create<AexusStore>((set, get) => ({
   ready: false,
   standaloneFile: null,
@@ -237,7 +263,7 @@ export const useAexusStore = create<AexusStore>((set, get) => ({
     const hostMode = api.hostWindowMode().catch(() => null);
     bootstrapTask = Promise.all([api.bootstrap(), hostMode]).then(([state, mode]) => {
       const { settings, theme } = state;
-      document.documentElement.dataset.theme = theme;
+      applyDocumentTheme(theme);
       const path = mode?.mindWorkbookPath;
       set({
         ...state, headlessHost: mode?.headless === true, theme, settings: reviewSettings(settings), ready: true,
@@ -273,7 +299,7 @@ export const useAexusStore = create<AexusStore>((set, get) => ({
         if (readRevision !== libraryRevision || writeRevision !== settingWriteRevision) continue;
         const settings = reviewSettings(snapshot.settings);
         const theme = snapshot.theme;
-        document.documentElement.dataset.theme = theme;
+        applyDocumentTheme(theme);
         invalidateEpubAssetCache();
         set(state => ({
           ...snapshot, settings, theme, backupNeedsReload: false,
@@ -370,7 +396,7 @@ export const useAexusStore = create<AexusStore>((set, get) => ({
       const publicKey = themeSetting ? "theme" : languageSetting ? "language" : reviewKey?.key ?? key;
       const saved = await persistSetting(publicKey, themeSetting ? requireThemePreset(value) : value);
       const theme = themeSetting ? requireThemePreset(saved) : undefined;
-      if (theme) document.documentElement.dataset.theme = theme;
+      if (theme) applyDocumentTheme(theme);
       set((state) => ({
         settings: {
           ...state.settings, [publicKey]: theme ?? saved,

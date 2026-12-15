@@ -43,6 +43,11 @@
 .ar-pen-box[data-dock=leading] .ar-pen-panel{left:calc(100% + 5px);top:50%;transform:translateY(-50%)}
 .ar-pen-box[data-dock=trailing] .ar-pen-panel{left:auto;right:calc(100% + 5px);top:50%;transform:translateY(-50%)}
 .ar-pen-panel header,.ar-pen-panel>button,.ar-pen-panel>label,.ar-pen-panel form{display:flex;align-items:center;gap:5px;font-size:12px}
+.ar-pen-panel[data-pen-panel=tools]>button,.ar-pen-panel[data-pen-panel=overview]>button,.ar-pen-panel[data-pen-panel=dock]>button,.ar-pen-panel[data-pen-panel=lasso]>button{justify-content:flex-start;padding:5px 8px;width:100%}
+.ar-pen-panel[data-pen-panel=overview]>button svg:last-child{margin-left:auto}
+.ar-pen-panel label.ar-setting-check{justify-content:flex-start;gap:7px;cursor:pointer;padding:4px 6px;border-radius:5px}
+.ar-pen-panel label.ar-setting-check:hover{background:var(--hover-fill)}
+.ar-pen-panel label.ar-setting-check input[type=checkbox]{accent-color:var(--accent);margin:0;flex:none}
 .ar-pen-panel header strong{flex:1}.ar-pen-panel form input{min-width:0}
 .ar-pen-presets{display:flex;gap:3px}.ar-pen-presets button{flex:1}.ar-pen-presets button span{display:block;background:currentColor;border-radius:8px}
 

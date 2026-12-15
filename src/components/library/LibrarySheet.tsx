@@ -147,11 +147,11 @@ function LibraryForm({ request, close, completed }: {
     {(request.type === "purge" || request.type === "trash") && <p className="al-affected-items">{request.entries.map(e => e.kind === "folder" ? folders.find(f => f.id === e.id)?.name : (e.kind === "document" ? documents : studySets).find(x => x.id === e.id)?.title).filter(Boolean).join("、")}</p>}
     {request.type === "info" && <div className="al-info">
       <h3>{entity?.title ?? folder?.name}</h3>
-      {study && <div>{study.documentIDs.map(id => <p key={id}>{documents.find(d => d.id === id)?.title ?? id}</p>)}</div>}
-      {entity && <><p>{entity.tags.map(tag => "#" + tag).join("  ")}</p><p>{t("修改于","Modified")} {new Date(entity.updatedAt).toLocaleString()}</p></>}
+      {study && study.documentIDs.length > 0 && <div>{study.documentIDs.map(id => <p key={id}>{documents.find(d => d.id === id)?.title ?? t("已移除的关联文档","Removed linked document")}</p>)}</div>}
+      {entity && <>{entity.tags.length > 0 && <p>{entity.tags.map(tag => "#" + tag).join("  ")}</p>}<p>{t("修改于","Modified")} {new Date(entity.updatedAt).toLocaleString()}</p></>}
     </div>}
     {error && <p role="alert" className="al-error">{error}</p>}
     <footer><button type="button" onClick={close} disabled={busy}>{request.type === "info" ? t("完成","Done") : t("取消","Cancel")}</button>
-    {request.type !== "info" && <button className="al-primary" disabled={busy || (needsName && !name.trim())}>{busy ? t("正在保存…","Saving…") : t("确认","Confirm")}</button>}</footer>
+    {request.type !== "info" && <button className={request.type === "purge" ? "al-danger-btn" : "al-primary"} disabled={busy || (needsName && !name.trim())}>{request.type === "purge" ? (busy ? t("正在删除…","Deleting…") : t("永久删除","Delete permanently")) : (busy ? t("正在保存…","Saving…") : t("确认","Confirm"))}</button>}</footer>
   </form></LibraryDialog>;
 }

@@ -118,8 +118,11 @@ export function ReaderNavigator({doc,toc,tocBusy,tocScope,tocEditing,tocChapters
             </div>;
           })}
           {tab===2&&!filteredExcerpts.length&&<p className="ar-nav-empty">{t("暂无匹配摘录","No matching excerpts")}</p>}
-          {tab===4&&<>{doc.format==="pdf"&&<button type="button" onClick={addFold}>{t("按页面范围创建折叠","Fold a page range")}</button>}
-            {(doc.pdfReadingFolds??[]).filter(fold=>match(fold.title)).map(fold=><div className="ar-nav-line" key={fold.id}><button type="button" onClick={()=>go(fold.bands[0]?.pageIndex??0)}><ChevronRight size={14}/>{fold.title}</button><button type="button" title={t("删除折叠","Remove fold")} onClick={()=>removeFold(fold.id)}><Trash2 size={13}/></button></div>)}</>}
+          {tab===4&&<>{doc.format==="pdf"?<>
+            <button type="button" className="ar-nav-action-btn" onClick={addFold}>{t("按页面范围创建折叠","Fold a page range")}</button>
+            {(doc.pdfReadingFolds??[]).filter(fold=>match(fold.title)).map(fold=><div className="ar-nav-line" key={fold.id}><button type="button" onClick={()=>go(fold.bands[0]?.pageIndex??0)}><ChevronRight size={14}/>{fold.title}</button><button type="button" title={t("删除折叠","Remove fold")} onClick={()=>removeFold(fold.id)}><Trash2 size={13}/></button></div>)}
+            {!(doc.pdfReadingFolds??[]).filter(fold=>match(fold.title)).length&&<p className="ar-nav-empty">{t("暂无折叠区域","No reading folds yet")}</p>}
+          </>:<p className="ar-nav-empty">{t("当前文档格式不支持页面折叠","Page folds are available for PDF documents")}</p>}</>}
         </div>
         {tab===4&&<footer className="ar-nav-footer"><button type="button" data-reader-nav-tab="0" onClick={()=>chooseTab(0)}>{t("目录","Contents")}</button></footer>}
       </>}

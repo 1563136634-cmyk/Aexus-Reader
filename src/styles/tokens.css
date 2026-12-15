@@ -299,9 +299,6 @@ button { padding: 0; }
 .aexus-startup progress { width: 132px; height: 5px; accent-color: var(--accent); }
 .aexus-startup .drag-rail { position: absolute; inset: 0 0 auto; height: 32px; }
 .aexus-toast { position: fixed; inset: auto auto 24px 50%; margin: 0; border: 0; transform: translateX(-50%); max-width: min(90vw, 650px); padding: 8px 16px; border-radius: 10px; background: #333333FA; color: white; font-size: 12.5px; box-shadow: var(--shadow-hud); pointer-events: none; z-index: 2000; overflow-wrap: anywhere; }
-@media (prefers-reduced-motion: no-preference) {
-  body { transition: background-color 140ms ease, color 140ms ease; }
-}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }

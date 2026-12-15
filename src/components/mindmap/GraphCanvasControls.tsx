@@ -80,7 +80,18 @@ export function GraphCanvasControls(props: Props) {
     observer.observe(menu);
     return () => observer.disconnect();
   }, [zoomOpen, props.usableWidth, props.height, props.right]);
-  useLayoutEffect(() => { if (zoomOpen) slider.current?.focus({ preventScroll: true }); }, [zoomOpen]);
+  useLayoutEffect(() => {
+    if (!zoomOpen) return;
+    slider.current?.focus({ preventScroll: true });
+    const onOutside = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (zoomPopover.current?.contains(target) || zoomButton.current?.contains(target)) return;
+      props.onZoomOpen(false);
+    };
+    document.addEventListener("pointerdown", onOutside, true);
+    return () => document.removeEventListener("pointerdown", onOutside, true);
+  }, [zoomOpen, props.onZoomOpen]);
   function closeZoom() {
     props.onZoomOpen(false);
     zoomButton.current?.focus({ preventScroll: true });

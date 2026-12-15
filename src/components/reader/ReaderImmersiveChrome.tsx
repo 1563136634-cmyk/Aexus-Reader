@@ -22,7 +22,7 @@ export function ReaderImmersiveChrome({ documents, document, actions, tool, supp
   const recall = store.settings["excerpt.recall-mask"] === "true";
   const mode: Mode = recall ? "recall" : actions.penOpen || ["pen", "highlighter", "eraser", "shapeRect", "shapeArrow"].includes(tool) ? "writing" : "reading";
   const [collapsed, setCollapsed] = useState(false), [visible, setVisible] = useState(true);
-  const [menu, setMenu] = useState<{anchor: DOMRect; items: ActionItem[]} | null>(null);
+  const [menu, setMenu] = useState<{anchor: DOMRect; items: ActionItem[]; trigger: HTMLButtonElement | null} | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const dock = useRef<HTMLDivElement>(null), hover = useRef(false), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const guarded = useRef(false); guarded.current = !!menu || appearanceOpen || actions.navigatorOpen || actions.findOpen;
@@ -53,7 +53,11 @@ export function ReaderImmersiveChrome({ documents, document, actions, tool, supp
       actions.setPenOpen(next === "writing");
     } catch (error) {store.showToast(String(error));}
   };
-  const showMenu = (event: React.MouseEvent<HTMLButtonElement>, items: ActionItem[]) => setMenu({anchor: event.type === "contextmenu" ? new DOMRect(event.clientX, event.clientY, 0, 0) : event.currentTarget.getBoundingClientRect(), items});
+  const showMenu = (event: React.MouseEvent<HTMLButtonElement>, items: ActionItem[]) => {
+    const trigger = event.type === "contextmenu" ? null : event.currentTarget;
+    if (trigger && menu?.trigger === trigger) { setMenu(null); return; }
+    setMenu({anchor: trigger ? trigger.getBoundingClientRect() : new DOMRect(event.clientX, event.clientY, 0, 0), items, trigger});
+  };
   const button = (label: string, id: string, glyph: ReactNode, run: () => void, selected = false, disabled = false, cls = "") =>
     <button type="button" className={cls} aria-label={label} title={label} data-control-id={id} aria-pressed={selected} disabled={disabled} onClick={run}>{glyph}</button>;
   const divider = <span className="reader-immersive-divider" aria-hidden="true"/>;
@@ -100,6 +104,6 @@ export function ReaderImmersiveChrome({ documents, document, actions, tool, supp
       </>}
       {button(collapsed?t("展开沉浸工具栏", "Expand immersive toolbar"):t("收起沉浸工具栏", "Collapse immersive toolbar"), "document.immersive.tools.collapse", <ReaderGlyph kind="ellipsis" size={20}/>, ()=>setCollapsed(v=>!v))}
     </div>
-    {menu && <ActionMenu anchor={menu.anchor} items={menu.items} close={closeMenu}/>}
+    {menu && <ActionMenu anchor={menu.anchor} items={menu.items} trigger={menu.trigger} close={closeMenu}/>}
   </>;
 }

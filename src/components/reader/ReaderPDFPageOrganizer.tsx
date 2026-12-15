@@ -45,7 +45,7 @@ export function ReaderPDFPageOrganizer(props: ReaderPDFPageOrganizerProps) {
 function OrganizerPage(props: ReaderPDFPageOrganizerProps) {
   const { rows, tab, targets, selectionModifier, busy, status, error, unavailableReason, onRequest } = props;
   const text = useText(), id = useId();
-  const tabGroup = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null);
+  const tabGroup = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null), appendButton = useRef<HTMLButtonElement>(null);
   const [selection, setSelection] = useState(initialSelection);
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const [viewport, setViewport] = useState({ top: 0, height: 0 });
@@ -204,13 +204,13 @@ function OrganizerPage(props: ReaderPDFPageOrganizerProps) {
     <footer>
       <span role="status">{unavailableReason || (selected.length
         ? text("已选 " + selected.length + " 项", selected.length + " selected") : hint)}</span>
-      <button type="button" disabled={!canAppend} aria-haspopup="menu" aria-expanded={!!anchor && canAppend}
-        onClick={event => setAnchor(event.currentTarget.getBoundingClientRect())}>
+      <button ref={appendButton} type="button" disabled={!canAppend} aria-haspopup="menu" aria-expanded={!!anchor && canAppend}
+        onClick={event => { const bounds = event.currentTarget.getBoundingClientRect(); setAnchor(previous => previous ? null : bounds); }}>
         {text("追加到标签页", "Append to tab")}<ChevronDown size={12} aria-hidden="true"/></button>
       <button type="button" data-control-id="reader.organizer.create" disabled={!canRequest} onClick={create}>
         {text("新建重组文档", "Create document")}</button>
     </footer>
-    {anchor && canAppend && <ActionMenu anchor={anchor} close={() => setAnchor(null)}
+    {anchor && canAppend && <ActionMenu anchor={anchor} trigger={appendButton} close={() => setAnchor(null)}
       items={targets.map(target => ({ title: target.title, actionKey: target.id,
         run: () => onRequest?.({ mode: "append", targetDocumentID: target.id, rows: selected }) }))}/>}
   </section>;

@@ -38,7 +38,7 @@ function openReleasePage(url: string) {
   }
 }
 
-export function AppUpdateControl({ autoCheck = false, compact = false, onInstallingChange }: { autoCheck?: boolean; compact?: boolean; onInstallingChange?: (installing: boolean) => void }) {
+export function AppUpdateControl({ autoCheck = false, compact = false, hideHeading = false, onInstallingChange }: { autoCheck?: boolean; compact?: boolean; hideHeading?: boolean; onInstallingChange?: (installing: boolean) => void }) {
   const t = useText();
   const [currentVersion, setCurrentVersion] = useState("");
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -107,6 +107,20 @@ export function AppUpdateControl({ autoCheck = false, compact = false, onInstall
         setPhase(prev => prev.kind === "installing" ? { ...prev, progress: payload } : prev);
       });
       await api.installAppUpdate();
+      // On Windows NSIS passive installs, installAppUpdate may return Ok(()) while NSIS takes over.
+      // If the app stays alive after a short grace period (e.g. UAC cancelled), release the modal lock cleanly.
+      if (aliveRef.current) {
+        window.setTimeout(() => {
+          if (!aliveRef.current) return;
+          setPhase(prev => prev.kind === "installing"
+            ? {
+                kind: "error",
+                info,
+                message: t("安装程序已启动但应用尚未自动退出；若已取消授权，可点击重试或前往发布页下载。", "Installer launched without closing the app. If cancelled, retry or download from Releases."),
+              }
+            : prev);
+        }, 4000);
+      }
     } catch (cause) {
       if (aliveRef.current) {
         setPhase({
@@ -119,15 +133,15 @@ export function AppUpdateControl({ autoCheck = false, compact = false, onInstall
       stopListening?.();
       busyRef.current = false;
     }
-  }, []);
+  }, [t]);
 
   const isWorking = phase.kind === "checking" || phase.kind === "installing";
 
   return (
     <div className={compact ? "ax-updater ax-updater-compact" : "ax-updater"} data-control-id="reader.settings.updater">
       <div className="ax-updater-head">
-        <h2>{t("软件更新", "Software update")}</h2>
-        {currentVersion && <span className="ax-updater-ver">v{currentVersion}</span>}
+        {!hideHeading && <h2>{t("软件更新", "Software update")}</h2>}
+        {currentVersion && <span className="ax-updater-ver">{hideHeading ? t(`当前版本 v${currentVersion}`, `Current version v${currentVersion}`) : `v${currentVersion}`}</span>}
       </div>
 
       {phase.kind === "idle" && (
@@ -280,7 +294,7 @@ export function AppUpdateModal() {
         </button>
       </div>
       <div className="ax-updater-modal-body">
-        <AppUpdateControl compact autoCheck onInstallingChange={setInstalling} />
+        <AppUpdateControl compact autoCheck hideHeading onInstallingChange={setInstalling} />
       </div>
     </CommonDialog>
   );

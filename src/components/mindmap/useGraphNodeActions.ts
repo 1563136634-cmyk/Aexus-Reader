@@ -22,7 +22,7 @@ export interface GraphNodeActionOwner {
   commitInput(): Promise<boolean>;
   /** Compare the expected workbook and record exactly one owner history entry. */
   apply(before: Workbook, next: Workbook, label: HistoryLabel): boolean;
-  select(ids: string[], sheet: Sheet): void;
+  select(ids: string[], sheet: Sheet, origin?: "recorded" | "projection"): void;
   /** Return only the active sheet's current measured layout. */
   layout(): SheetLayout | null;
   reportError(reason: unknown): void;
@@ -130,7 +130,7 @@ export function useGraphNodeActions(owner: GraphNodeActionOwner): GraphNodeActio
       if (!current.apply(state.workbook, plan.workbook, historyLabels[action.kind])) throw new Error("The workbook changed before the action could be applied");
       if (plan.ids) {
         const target = plan.workbook.sheets.find(sheet => sheet.id === plan.sheetId);
-        if (target) current.select(plan.ids, target);
+        if (target) current.select(plan.ids, target, "projection");
       }
     });
   }

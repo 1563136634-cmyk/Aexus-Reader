@@ -354,6 +354,10 @@
 .al-controls, .al-dialog footer,.al-utility footer { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .al-dialog footer,.al-utility footer { justify-content:flex-end; padding-top:12px; }
 .al-utility button,.al-dialog footer button,.al-batch button { padding:5px 11px; background:var(--subtle-surface); }
+.al-dialog .al-controls button { height:28px; padding:0 12px; background:var(--subtle-surface); border:.5px solid var(--card-border); font-weight:500; flex:none; }
+.al-dialog .al-controls button:hover:not(:disabled) { background:var(--hover-fill); }
+.al-dialog footer button.al-danger-btn { background:var(--status-danger); color:#fff; font-weight:600; }
+.al-dialog footer button.al-danger-btn:hover:not(:disabled) { background:var(--status-danger); filter:brightness(1.07); }
 .al-dialog :is(input:not([type="checkbox"]),select),.al-utility :is(input:not([type="radio"]),select) { border:.5px solid var(--card-border); border-radius:5px; color:var(--primary-text); background:var(--card-bg); padding:6px 8px; min-width:0; }
 .al-drop { pointer-events:none; position:absolute; z-index:920; inset:7px; display:grid; place-content:center; border:2px dashed var(--accent); background:color-mix(in srgb,var(--card-elevated) 85%,transparent); color:var(--accent); font-size:18px; font-weight:650; }
 @media (max-width:850px) { .al-library { --library-sidebar-width:210px; } .al-header{margin:0 14px}.al-actions { padding-inline:14px; } }

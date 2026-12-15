@@ -439,14 +439,14 @@ fn routed_builder(
         .build();
     let builder = register_routed_commands(tauri::Builder::default(), mode)
         .plugin(nav_guard)
-        .plugin(tauri_plugin_fs::init());
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
     let builder = if headless {
         builder
     } else {
         builder
             .plugin(tauri_plugin_dialog::init())
             .plugin(tauri_plugin_shell::init())
-            .plugin(tauri_plugin_updater::Builder::new().build())
     };
     builder.setup(move |app| {
             if let Some(directory) = profile_directory {

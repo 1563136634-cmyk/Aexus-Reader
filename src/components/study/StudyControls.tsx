@@ -86,7 +86,17 @@ export function Popup({ anchor, close, children, label, trigger, centerOnToolbar
     };
   }, [anchor,trigger,centerOnToolbar]);
   useEffect(() => {
-    const outside = (event: Event) => {
+    let seenOutsidePointerDown = false;
+    const onPointerDown = (event: Event) => {
+      const target=event.target;
+      if(!(target instanceof Node) || el.current?.contains(target) || opener.current?.contains(target))return;
+      seenOutsidePointerDown = true;
+      restoreFocus.current=false;
+      close();
+    };
+    const onClick = (event: Event) => {
+      // Ignore the mouse-release click from a pointerdown that opened this popup (e.g. canvas badge).
+      if(!seenOutsidePointerDown && event instanceof MouseEvent && event.detail > 0)return;
       const target=event.target;
       if(!(target instanceof Node) || el.current?.contains(target) || opener.current?.contains(target))return;
       restoreFocus.current=false;
@@ -97,12 +107,12 @@ export function Popup({ anchor, close, children, label, trigger, centerOnToolbar
         e.preventDefault();close();
       }
     };
-    document.addEventListener("pointerdown",outside,true);
-    document.addEventListener("click",outside,true);
+    document.addEventListener("pointerdown",onPointerDown,true);
+    document.addEventListener("click",onClick,true);
     document.addEventListener("keydown",esc);
     return () => {
-      document.removeEventListener("pointerdown",outside,true);
-      document.removeEventListener("click",outside,true);
+      document.removeEventListener("pointerdown",onPointerDown,true);
+      document.removeEventListener("click",onClick,true);
       document.removeEventListener("keydown",esc);
     };
   }, [close]);

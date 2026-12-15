@@ -51,6 +51,15 @@ export function WorkbookSheetsBar(props: WorkbookSheetsBarProps) {
     if (!props.listOpen) { setTarget(null); return; }
     const first = popover.current?.querySelector<HTMLButtonElement>("button[aria-current=true],button");
     first?.focus({preventScroll:true});
+    const onOutside = (event: PointerEvent) => {
+      const node = event.target;
+      if (!(node instanceof Node)) return;
+      if (popover.current?.contains(node) || footer.current?.contains(node)) return;
+      latest.current.onListOpen(false);
+      setTarget(null);
+    };
+    document.addEventListener("pointerdown", onOutside, true);
+    return () => document.removeEventListener("pointerdown", onOutside, true);
   }, [props.listOpen, target?.id]);
 
   useEffect(() => {

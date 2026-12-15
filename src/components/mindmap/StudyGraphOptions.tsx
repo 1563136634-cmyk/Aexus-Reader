@@ -93,8 +93,8 @@ export function StudyGraphOptions(props:Props) {
       if(!el?.getClientRects().length||!(e.target instanceof Element)||el.contains(e.target)||e.target.closest("[data-study-graph-trigger]")||inFlight.current)return;
       latest.current.onClose();
     };
-    document.addEventListener("pointerdown",dismiss);
-    return()=>document.removeEventListener("pointerdown",dismiss);
+    document.addEventListener("pointerdown",dismiss,true);
+    return()=>document.removeEventListener("pointerdown",dismiss,true);
   },[panel]);
 
   async function run(fn:()=>Effect) {

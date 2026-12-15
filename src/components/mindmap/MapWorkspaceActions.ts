@@ -110,6 +110,14 @@ function routeEscape(owner: Owner, host: HTMLElement): Receipt | null {
       button.dataset.outlineOpen===outlinePanel.dataset.outlinePanel && button.getAttribute("aria-expanded")==="true");
     if(trigger&&!trigger.disabled){trigger.click();return {closed:()=>!outlinePanel.isConnected};}
   }
+  const outlinePopup = visible(host, ".mm-outline-menu,.mm-outline-notes,.mm-task-pop");
+  if (outlinePopup) {
+    const target = outlinePopup.matches(".mm-task-pop")
+      ? outlinePopup
+      : (visible(host, ".mm-outline-detail") ?? outlinePopup);
+    key(target, "Escape");
+    return {closed: () => !outlinePopup.isConnected};
+  }
   if (host.contains(active) && editable(active)) return null;
   const dialog = visible(host,".ma-dialog[open],.gs-detail,[data-map-detail]");
   if (dialog) {

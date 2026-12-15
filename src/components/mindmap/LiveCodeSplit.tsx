@@ -102,10 +102,10 @@ export const LiveCodeSplit = forwardRef<LiveCodeHandle, Props>(function LiveCode
       if (!ownsInput() || event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") { event.stopPropagation(); setMenu(null); }
     };
-    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("pointerdown", dismiss, true);
     document.addEventListener("keydown", escape, true);
     return () => {
-      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("pointerdown", dismiss, true);
       document.removeEventListener("keydown", escape, true);
     };
   }, [menu,owner]);

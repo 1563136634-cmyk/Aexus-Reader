@@ -102,7 +102,7 @@ export interface GraphSurfaceProps {
   onFocusSelection?:()=>void;
   searchQuery?:string;
   onSelectTopic:(id:string|null)=>void;
-  onSelectionChange?:(ids:string[])=>void;
+  onSelectionChange?:(ids:string[],origin?:"recorded"|"projection")=>void;
   onRenameTopic:(id:string,title:string,original?:string,sheetID?:string)=>void;
   editTopicID?:string|null;
   onTopicEditFinished?:(id:string,save:boolean)=>void;
@@ -118,7 +118,7 @@ export interface GraphSurfaceProps {
   onRelationshipDrag?:(change:GraphRelationshipDragCommit)=>void;
   onCalloutDrag?:(change:GraphCalloutDragCommit)=>void;
   onResetCalloutPosition?:(id:string)=>void;
-  onJumpSource?:(id:string)=>void;
+  onJumpSource?:(id:string,anchor?:DOMRect)=>void;
   onReparentTopic?:(id:string,parent:string)=>void;
   onReorderTopic?:(id:string,anchorId:string,placement:"before"|"after")=>void;
   onMoveFloating?:(id:string,position:Point)=>void;
@@ -494,12 +494,12 @@ export function GraphSurface(props:GraphSurfaceProps) {
     const requested=props.editTopicID,node=requested?index.byId.get(requested):undefined;
     if(node&&selectedTopicId===requested&&editing.current?.id!==requested&&scope?.active()!==false)beginEdit(node);
   },[props.editTopicID,selectedTopicId,index,scope]);
-  function choose(ids:string[],lead?:string){
+  function choose(ids:string[],lead?:string,origin?:"recorded"|"projection"){
     annotations.clear();
     const unique=Array.from(new Set(ids));
     if(lead&&unique.includes(lead)){unique.splice(unique.indexOf(lead),1);unique.unshift(lead);}
     setExtra(unique);
-    if(props.onSelectionChange)props.onSelectionChange(unique);
+    if(props.onSelectionChange)props.onSelectionChange(unique,origin);
     else props.onSelectTopic(lead && unique.includes(lead)?lead:unique[unique.length-1]??null);
   }
   function toggleTopic(id:string){
@@ -761,7 +761,7 @@ export function GraphSurface(props:GraphSurfaceProps) {
     const c=presentedCamera(),point=world(at,c),callout=calloutAt(point,c),node=callout?undefined:nodeAt(point);
     const annotation=callout??(node?null:annotationAt(point,c));
     const target:ContextTarget|null=node?{kind:"topic",id:node.id}:annotation;
-    if(node)choose(selected.has(node.id)?[...selected]:[node.id],node.id);
+    if(node)choose(selected.has(node.id)?[...selected]:[node.id],node.id,"projection");
     else if(annotation)annotations.select(annotation);
     const selection=node?[node.id,...(selected.has(node.id)?[...selected].filter(id=>id!==node.id):[])]:annotation?[]:[...selected];
     setZoomMenu(false);
@@ -953,8 +953,9 @@ export function GraphSurface(props:GraphSurfaceProps) {
         const linked=target&&(index.byId.get(target)??nodes.find(n=>n.id.toLowerCase()===target.toLowerCase()));
         if(linked){choose([linked.id]);centerOn(linked);}
         else{
-          choose([node.id],node.id);
-          if(badge.kind==="notes"&&hasSource(node)&&props.onJumpSource)props.onJumpSource(node.id);
+          const jumpBadge=badge.kind==="notes"&&hasSource(node)&&Boolean(props.onJumpSource);
+          choose([node.id],node.id,jumpBadge?"projection":undefined);
+          if(jumpBadge)props.onJumpSource?.(node.id,new DOMRect(e.clientX,e.clientY,1,1));
           else setDetail(node.id);
         }
         return;
@@ -1411,7 +1412,7 @@ export function GraphSurface(props:GraphSurfaceProps) {
     </GraphContextMenu>}
     {detailTopic&&<GraphTopicDetails topic={detailTopic} resources={props.resources} right={insetStyle.right} text={tr}
       onClose={()=>{setDetail(null);canvas.current?.focus({preventScroll:true});}}
-      onJumpSource={props.onJumpSource&&hasSource(index.byId.get(detailTopic.id))?()=>props.onJumpSource?.(detailTopic.id):undefined}/>}
+      onJumpSource={props.onJumpSource&&hasSource(index.byId.get(detailTopic.id))?anchor=>props.onJumpSource?.(detailTopic.id,anchor):undefined}/>}
     {mini&&miniBounds&&<svg className="gs-minimap" style={insetStyle} role="img" aria-label={tr("脑图导航，点击定位","Map overview, click to navigate")}
       viewBox={[miniBounds.x,miniBounds.y,miniBounds.width,miniBounds.height].join(" ")}
       onPointerDown={e=>{const svg=e.currentTarget,matrix=svg.getScreenCTM();if(!matrix)return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse()),c=camera.current;

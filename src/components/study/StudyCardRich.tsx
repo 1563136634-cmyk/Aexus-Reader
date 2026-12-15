@@ -351,7 +351,7 @@ export function StudyCardRich({study,node,requestId,flush,close,goTo,select,orph
         requestAnimationFrame(()=>host.current?.querySelector('[data-comment-id="'+CSS.escape(block.id)+'"]')?.scrollIntoView({block:"nearest"}));
       });}}><PenTool size={16}/></button>
       {trigger("image",<ImageIcon size={16}/>)}
-      <button aria-label={t("标签","Tags")} title={t("添加或编辑卡片标签","Add or edit tags")} aria-pressed={tags} disabled={busy} onClick={()=>{setAnchor(null);setTags(!tags);}}><Tag size={16}/></button>
+      <button aria-label={t("标签","Tags")} title={t("添加或编辑卡片标签","Add or edit tags")} aria-pressed={tags} disabled={busy} onMouseDown={e=>e.preventDefault()} onClick={()=>{setAnchor(null);setTags(!tags);}}><Tag size={16}/></button>
       <button aria-label={t("批注","Comment")} title={t("添加文字或 Markdown 批注","Add a text or Markdown comment")} aria-pressed={composerFocused && d.kind!=="latex"} disabled={busy} onClick={()=>{setAnchor(null);void run(async()=>{
         if(d.composer.trim())await persist(undefined,true);
         change({...richDraft(key),kind:"plainText"});focusComposer();

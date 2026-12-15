@@ -133,7 +133,7 @@ export function StudyDocumentStrip({ document, study, tabs, extra, actions, refe
     ["书签", "Bookmarks", 1, "bookmark"],
     ["标注", "Annotations", 3, "pen"],
     ["摘录卡片", "Excerpt cards", 2, "outline"],
-    ["折叠", "Folds", 4, "sidebar"],
+    ...(document.format === "pdf" ? [["折叠", "Folds", 4, "sidebar"] as [string, string, number, ReaderGlyphKind]] : []),
   ];
   const compareLabel = referenceID ? t("关闭双文对照","Close comparison") : t("开启双文对照","Compare documents");
   return <>

@@ -92,8 +92,8 @@ export function ReaderPenBox({ tool, tools, color, onTool, onColor, close, layer
         || !(target instanceof Element) || !(active instanceof Element)
         || !owner.contains(target) || !owner.contains(active)
         || target.closest(".ar-reader") !== reader || active.closest(".ar-reader") !== reader) return;
-      const editable = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
-      if (target.closest(editable) || active.closest(editable)) return;
+      const textEditable = 'input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]),textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
+      if (target.closest(textEditable) || active.closest(textEditable)) return;
       event.preventDefault(); event.stopPropagation(); setPanel(null);
       const trigger = panelTrigger.current;
       if (trigger?.isConnected && owner.contains(trigger) && trigger.closest(".ar-reader") === reader

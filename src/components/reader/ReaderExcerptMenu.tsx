@@ -40,23 +40,29 @@ export function ReaderExcerptMenu({ id, anchor, existing, beforeMargin, afterMar
     const element = host.current;
     if (!trigger || !element) return;
     const reader = trigger.closest<HTMLElement>(".ar-reader");
+    const hud = trigger.closest<HTMLElement>(".ar-excerpt-hud");
     const view = reader?.querySelector<HTMLElement>(".ar-reader-scroll");
     function place() {
       if (!trigger?.isConnected || !element?.isConnected) { close.current(); return; }
       const rect = trigger.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0 || reader?.offsetWidth === 0) { close.current(); return; }
+      const hudRect = hud?.isConnected ? hud.getBoundingClientRect() : rect;
+      const anchorTop = Math.min(rect.top, hudRect.top);
+      const anchorBottom = Math.max(rect.bottom, hudRect.bottom);
       const padding = 8;
       const width = Math.min(244, window.innerWidth - padding * 2);
-      const preferred = Math.min(Math.max(120, (reader?.clientHeight ?? window.innerHeight) - 80), existing ? 368 : 340);
-      const above = Math.max(0, rect.top - padding - 6);
-      const below = Math.max(0, window.innerHeight - rect.bottom - padding - 6);
+      const natural = element.scrollHeight > 0 ? element.scrollHeight : (existing ? 480 : 420);
+      const preferred = Math.min(Math.max(120, window.innerHeight - padding * 2 - 48), natural);
+      const above = Math.max(0, anchorTop - padding - 6);
+      const below = Math.max(0, window.innerHeight - anchorBottom - padding - 6);
       const opensBelow = above < preferred && below > above;
       const height = Math.min(preferred, Math.max(0, opensBelow ? below : above));
       const left = Math.max(padding, Math.min(window.innerWidth - width - padding, rect.left + rect.width / 2 - width / 2));
-      setPosition({ left, top: opensBelow ? rect.bottom + 6 : rect.top - height - 6,
+      setPosition({ left, top: opensBelow ? anchorBottom + 6 : anchorTop - height - 6,
         height, arrow: Math.max(12, Math.min(width - 12, rect.left + rect.width / 2 - left)), below: opensBelow });
     }
     place();
+    const raf = requestAnimationFrame(place);
     function dismiss(event: PointerEvent) {
       if (event.target instanceof Node && !element?.contains(event.target) && !trigger?.contains(event.target)) close.current();
     }
@@ -65,11 +71,16 @@ export function ReaderExcerptMenu({ id, anchor, existing, beforeMargin, afterMar
     view?.addEventListener("scroll", place, { passive: true });
     const observer = new ResizeObserver(place);
     if (reader) observer.observe(reader);
+    if (hud) observer.observe(hud);
+    const mut = hud ? new MutationObserver(place) : null;
+    if (hud && mut) mut.observe(hud, { attributes: true, attributeFilter: ["style", "data-above", "data-anchored"] });
     return () => {
+      cancelAnimationFrame(raf);
       document.removeEventListener("pointerdown", dismiss, true);
       window.removeEventListener("resize", place);
       view?.removeEventListener("scroll", place);
       observer.disconnect();
+      mut?.disconnect();
       if (trigger.isConnected && (element.contains(document.activeElement) || document.activeElement === document.body)) trigger.focus({ preventScroll: true });
     };
   }, [anchor, existing]);

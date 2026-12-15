@@ -5,7 +5,7 @@
   --excerpt-hud-danger:#ff6b6b; --excerpt-hud-link:#6eb5ff;
 }
 .ar-excerpt-menu {
-  position:fixed; z-index:950; box-sizing:border-box; width:244px; max-width:calc(100vw - 16px);
+  position:fixed; z-index:1450; box-sizing:border-box; width:244px; max-width:calc(100vw - 16px);
   border:0; border-radius:7px; background:var(--excerpt-hud-bg); color:var(--excerpt-hud-text); box-shadow:0 3px 10px #0003;
   font:500 11.5px/1.4 var(--font-sans); text-align:left;
 }
@@ -14,8 +14,9 @@
   transform:translateX(-50%); background:var(--excerpt-hud-bg); clip-path:polygon(0 0,50% 100%,100% 0); pointer-events:none;
 }
 .ar-excerpt-menu[data-below=true]::after { top:-6px; bottom:auto; clip-path:polygon(0 100%,50% 0,100% 100%); }
-.ar-excerpt-menu-scroll { box-sizing:border-box; height:100%; overflow:auto; overscroll-behavior:contain; scrollbar-width:none; padding:6px; border-radius:inherit; }
-.ar-excerpt-menu-scroll::-webkit-scrollbar { display:none; }
+.ar-excerpt-menu-scroll { box-sizing:border-box; height:100%; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#ffffff52 transparent; padding:6px; border-radius:inherit; }
+.ar-excerpt-menu-scroll::-webkit-scrollbar { width:5px; }
+.ar-excerpt-menu-scroll::-webkit-scrollbar-thumb { background:#ffffff52; border-radius:3px; }
 .ar-excerpt-menu button {
   box-sizing:border-box; display:block; width:100%; min-width:0; height:28px; padding:0 8px;
   border:0; border-radius:5px; background:transparent; color:inherit; text-align:left; font:inherit;

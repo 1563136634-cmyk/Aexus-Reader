@@ -244,6 +244,6 @@ export function ReaderTocEditor({ doc, toc, page, excerpts, scopeKey, standalone
       if (event.key === "Escape" && !event.nativeEvent.isComposing && !blocked) { event.preventDefault(); event.stopPropagation(); setResetConfirmation(false); menuButton.current?.focus(); }
     }}><span>{t("还原原始目录？", "Restore original contents?")}</span><button type="button" autoFocus disabled={blocked} onClick={() => { setResetConfirmation(false); menuButton.current?.focus(); }}>{t("取消", "Cancel")}</button>
       <button type="button" className="ar-toc-reset-action" disabled={!writable} onClick={() => void run(onReset, () => { setResetConfirmation(false); setCollapsed(new Set()); setDraft(null); clearSelection(); menuButton.current?.focus(); })}>{t("还原", "Restore")}</button></div>}
-    {menu && <ActionMenu surface="reader-toc-actions" anchor={menu.anchor} items={menuItems} container={list.current?.closest<HTMLDialogElement>("dialog[open]") ?? document.body} close={() => setMenu(null)}/>}
+    {menu && <ActionMenu surface="reader-toc-actions" anchor={menu.anchor} trigger={menu.kind === "toc" ? menuButton : null} items={menuItems} container={list.current?.closest<HTMLDialogElement>("dialog[open]") ?? document.body} close={() => setMenu(null)}/>}
   </div>;
 }

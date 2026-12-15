@@ -92,14 +92,14 @@ export interface MindMapWorkspaceHandle {
   appendTopicNote(topicId:string,text:string,sourceCardId?:string|null):Promise<"added"|"duplicate"|"failed">;
 }
 interface HostProps {
-  studySetId?:string; initialMode?:MindMapViewTab; onJumpSource?:(id:string,topic:Topic)=>void;
+  studySetId?:string; initialMode?:MindMapViewTab; onJumpSource?:(id:string,topic:Topic,anchor?:DOMRect)=>void;
   onSelectionChange?:(id:string|null,topic:Topic|null,origin?:"recorded"|"projection")=>void;
   captureRecordedStudyHost?:()=>RecordedStudyHost|null;
   studyChangePending?:boolean;
   onSidePanelRequiredWidthChanged?:(minimumPaneWidth:number)=>void;
   onHasSelectedTopicChanged?:(hasSelection:boolean)=>void;
   onHistoryChanged?:(canUndo:boolean,canRedo:boolean)=>void;
-  onPickExcerpt?:()=>void; onSwapPanes?:()=>void;
+  onPickExcerpt?:(trigger?:HTMLElement|null)=>void; onSwapPanes?:()=>void;
   excerptFilter?:StudyExcerptFilterState;
 }
 interface EditorProps extends HostProps {
@@ -287,6 +287,21 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
     else setFilterOpen(request.isPresented);
     return true;
   });
+  useEffect(() => {
+    if (!menu && detail !== "insert") return;
+    const onOutside = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (menu && !moreMenu.current?.contains(target) && !moreButton.current?.contains(target)) {
+        setMenu(false);
+      }
+      if (detail === "insert" && !target.closest(".mm-insert,[data-mm-insert-trigger]")) {
+        setDetail(null);
+      }
+    };
+    document.addEventListener("pointerdown", onOutside, true);
+    return () => document.removeEventListener("pointerdown", onOutside, true);
+  }, [menu, detail]);
   useEffect(()=>{
     let valid=true;setLayoutError("");
     const {hostPaper,hostInk}=readLayoutHostColors(host.current);
@@ -720,9 +735,9 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
     else beginInteractiveRelationship();
     return true;
   }
-  function selectCanvasTopics(next:string[]){
+  function selectCanvasTopics(next:string[],origin?:"recorded"|"projection"){
     const source=pendingRelationshipRef.current;
-    if(!source){select(next);return;}
+    if(!source){select(next,undefined,origin);return;}
     setRelationshipSource(null);
     if(next[0])connectToolbarTopics(source,next[0]);
     select([]);
@@ -770,7 +785,7 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
     if(operation==="copy"){applyBranchClipboard(clipboard,operation,target,ids);return;}
     let nextIDs:string[]=[];
     edit(next=>{nextIDs=applyBranchClipboard(clipboard,operation,next,ids);},operation==="cut"?["剪切分支","Cut Branch"]:["粘贴分支","Paste Branch"]);
-    select(nextIDs);
+    select(nextIDs,undefined,operation==="cut"?"projection":undefined);
   }
   function resizeImage(id:string,width:number,height:number){
     if(![width,height].every(value=>Number.isFinite(value)&&value>0))return;
@@ -833,12 +848,12 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
       nextSelection=survivor?.id ?? (removed.has(leadRow.parent.id)?sheet.root.id:leadRow.parent.id);
     }
     edit(s=>removeBranches(s,active.ids),["删除主题","Delete Topic"]);
-    select([nextSelection]);
+    select([nextSelection],undefined,"projection");
   }
-  function jump(id:string){
+  function jump(id:string,anchor?:DOMRect){
     const n=byId.get(id)?.topic;
     if(!n||!props.onJumpSource)return;
-    props.onJumpSource(id,n);
+    props.onJumpSource(id,n,anchor);
   }
   async function mergeSelection(){
     const stillSelected=selectionGuard();
@@ -1004,7 +1019,7 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
     const available=new Set(entries(present).map(row=>row.topic.id));
     const selection=activeSelection.current,selected=selection.ids.filter(id=>available.has(id));
     const nextIds=selected.length||!selection.ids.length?selected:[present.root.id];
-    if(selection.sheetId!==present.id||nextIds.length!==selection.ids.length||nextIds.some((id,index)=>id!==selection.ids[index]))select(nextIds,present);
+    if(selection.sheetId!==present.id||nextIds.length!==selection.ids.length||nextIds.some((id,index)=>id!==selection.ids[index]))select(nextIds,present,"projection");
     else if(nextIds.length){
       const liveTopic=entries(present).find(row=>row.topic.id===nextIds[0])?.topic??null;
       props.onSelectionChange?.(nextIds[0],liveTopic,"projection");
@@ -1577,7 +1592,7 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
       <div className="mm-mode-segments" role="group" aria-label={t("视图切换","View switcher")}>{tabs.map(([key,zh,en])=><button key={key} data-map-mode-select={key} aria-pressed={mode===key} onClick={()=>void setMode(key)}>{t(zh,en)}</button>)}</div>
       <i className="mm-toolbar-divider" aria-hidden="true"/>
       {props.onPickExcerpt&&<><div className="mm-excerpt-controls">
-        <button className="mm-excerpt-picker" aria-haspopup="dialog" data-active={!!excerptFilter} onClick={props.onPickExcerpt}>
+        <button className="mm-excerpt-picker" aria-haspopup="dialog" data-active={!!excerptFilter} onClick={e=>props.onPickExcerpt?.(e.currentTarget)}>
           <ListFilter size={11} aria-hidden="true" focusable="false"/>{excerptFilter?t("摘录筛选中","Filtering excerpts"):t("摘录","Excerpts")}
         </button>
         {excerptFilter&&<button className="mm-excerpt-clear" onClick={()=>{setFocusBranch(null);excerptFilter.disable();}} title={t("清除摘录筛选","Clear excerpt filter")} aria-label={t("清除摘录筛选","Clear excerpt filter")}>
@@ -1595,7 +1610,7 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
         <button aria-label={t("概要","Summary")} title={t("概要","Summary")} disabled={!selected} onClick={()=>createToolbarAnnotation("summary")}><MapToolbarGlyph kind="summary"/></button>
         <button aria-label={t("外框","Boundary")} title={t("外框","Boundary")} disabled={!selected} onClick={()=>createToolbarAnnotation("boundary")}><MapToolbarGlyph kind="boundary"/></button>
         <button aria-label={t("标注","Callout")} title={t("标注","Callout")} disabled={!selected} onClick={()=>createToolbarAnnotation("callout")}><MapToolbarGlyph kind="callout"/></button>
-        <button aria-label={t("插入","Insert")} title={t("插入","Insert")} aria-expanded={detail==="insert"} onClick={()=>setDetail(detail==="insert"?null:"insert")}><MapToolbarGlyph kind="insert"/></button>
+        <button data-mm-insert-trigger="true" aria-label={t("插入","Insert")} title={t("插入","Insert")} aria-expanded={detail==="insert"} onClick={()=>setDetail(detail==="insert"?null:"insert")}><MapToolbarGlyph kind="insert"/></button>
       </div>}<i className="mm-spacer"/>
       {props.onSwapPanes&&<button aria-label={t("交换分栏","Swap panes")} onClick={props.onSwapPanes}><ArrowLeftRight size={15}/></button>}
       {focusBranch&&<button onClick={()=>setFocusBranch(null)}>{t("退出聚焦","Exit focus")}</button>}
@@ -1719,7 +1734,7 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
       </div>}
       {mode==="outline"&&<OutlineView key={sheet.id} sheet={sheet} selectedTopicIds={ids} deleteRef={outlineDelete}
         clipboardOwner={{...graphActionOwner,active:()=>mapActive()&&!useAexusStore.getState().headlessHost}}
-        displaySheet={display.raw?layoutSheet:undefined} onHiddenEdit={excerptFilter?.disable} studySetId={props.studySetId} allSheets={book.current.sheets} focusId={focusBranch} onNavigateSheet={navigateStudySheet} onEditAll={fn=>mutate(w=>fn(w.sheets))} onSelectMany={list=>select(list,sheet)} selectedTopicId={selected?.id??null} onSelect={id=>select([id])} onRename={(id,title)=>patch(id,n=>{n.title=title;})} onAddChild={id=>add(true,id)} onToggleCollapse={id=>patch(id,n=>{n.collapsed=!n.collapsed;})} onEdit={edit} onShowMap={showMap} onJumpSource={props.onJumpSource?jump:undefined}/>}
+        displaySheet={display.raw?layoutSheet:undefined} onHiddenEdit={excerptFilter?.disable} studySetId={props.studySetId} allSheets={book.current.sheets} focusId={focusBranch} onNavigateSheet={navigateStudySheet} onEditAll={fn=>mutate(w=>fn(w.sheets))} onSelectMany={list=>select(list,sheet,"projection")} selectedTopicId={selected?.id??null} onSelect={(id,origin)=>select([id],undefined,origin)} onRename={(id,title)=>patch(id,n=>{n.title=title;})} onAddChild={id=>add(true,id)} onToggleCollapse={id=>patch(id,n=>{n.collapsed=!n.collapsed;})} onEdit={edit} onShowMap={showMap} onJumpSource={props.onJumpSource?jump:undefined}/>}
       {mode==="tasks"&&<TaskBoardView key={sheet.id} sheet={sheet} selectedTopicId={selected?.id} onEdit={edit} onToggleTask={(id,p)=>edit(s=>editTask(s,id,{progress:p}))} onShowMap={showMap}/>}
       </div>
       {showInspector&&<Suspense fallback={floatingInspector?null:
@@ -1736,7 +1751,7 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
           if(plan.workbook!==before&&!await applyLiveWorkbook(before,plan.workbook,props.revision?.()??null))return false;
           const dest=plan.workbook.sheets.find(s=>s.id===plan.sheetId);
           if(!dest)return false;
-          select(plan.ids,dest);return true;
+          select(plan.ids,dest,"projection");return true;
         }}
         onLayout={setStudyGraphLayout}/>}
       {props.studySetId&&studyRecord&&studyRecord.sheetID===sheet.id&&canvasVisible&&<StudyMapRecordEditor key={studyRecord.scene+studyRecord.id} study={props.studySetId} target={studyRecord} book={book.current}

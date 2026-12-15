@@ -115,7 +115,7 @@ export function DocumentToolbar({format,actions,tool,onTool,appearance,onAppeara
           ["书签", "Bookmarks", 1, "bookmark"],
           ["摘录卡片", "Cards", 2, "outline"],
           ["标注", "Annotations", 3, "pen"],
-          ["折叠", "Folds", 4, "sidebar"],
+          ...(format === "pdf" ? [["折叠", "Folds", 4, "sidebar"] as [string, string, number, ReaderGlyphKind]] : []),
           ["缩略图", "Thumbnails", 5, "grid"],
         ] as Array<[string, string, number, ReaderGlyphKind]>).map(([zh, en, idx, icon]) => ({
           id: "tab-" + idx,

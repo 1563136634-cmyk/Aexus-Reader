@@ -352,9 +352,9 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
     return true;
   };
   const sourcesFor = useMemo(() => indexStudySources(excerpts), [excerpts]);
-  const onJump = (id: string, topic: Topic) => {
+  const onJump = (id: string, topic: Topic, anchor?: DOMRect) => {
     const list = sourcesFor(id,topic);
-    if (list.length > 1) { setSourceChoices(list); setMenu({kind:"sources",anchor:document.activeElement?.getBoundingClientRect() ?? null}); }
+    if (list.length > 1) { setSourceChoices(list); setMenu({kind:"sources",anchor:anchor ?? document.activeElement?.getBoundingClientRect() ?? null}); }
     else if (list[0]) goTo(list[0].doc,list[0].page,list[0].ex,list[0]);
     else showToast(t("该主题没有原文位置", "This topic has no source location"));
   };
@@ -1183,7 +1183,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       />}
       <div className="study-stage" ref={stage} data-study-mode={organizer.expanded?"docOnly":view} data-split-ratio={ratio} style={horizontal?{gridTemplateColumns:hasDoc && hasMap ? gridTrack : "minmax(0,1fr)",gridTemplateRows:"minmax(0,1fr)"}:{gridTemplateRows:hasDoc && hasMap ? gridTrack : "minmax(0,1fr)",gridTemplateColumns:"minmax(0,1fr)"}}>
         <div className="study-map" style={mapStyle}>
-          <MindMapWorkspace ref={mind} initialMode={view === "outlineOnly" || view === "splitDocAndOutline" ? "outline" : "map"} captureRecordedStudyHost={captureRecordedStudyHost} studyChangePending={studyChangePending} excerptFilter={excerptFilter} studySetId={study.id} onHistoryChanged={onHistoryChanged} onSidePanelRequiredWidthChanged={setMinimumMapWidth} onHasSelectedTopicChanged={setHasSelectedTopic} onPickExcerpt={() => openMenu("excerpts",document.activeElement instanceof HTMLElement ? document.activeElement : null)} onSwapPanes={hasDoc&&hasMap?swap:undefined} onJumpSource={onJump} onSelectionChange={onSelected}/>
+          <MindMapWorkspace ref={mind} initialMode={view === "outlineOnly" || view === "splitDocAndOutline" ? "outline" : "map"} captureRecordedStudyHost={captureRecordedStudyHost} studyChangePending={studyChangePending} excerptFilter={excerptFilter} studySetId={study.id} onHistoryChanged={onHistoryChanged} onSidePanelRequiredWidthChanged={setMinimumMapWidth} onHasSelectedTopicChanged={setHasSelectedTopic} onPickExcerpt={trigger => openMenu("excerpts", trigger ?? null)} onSwapPanes={hasDoc&&hasMap?swap:undefined} onJumpSource={onJump} onSelectionChange={onSelected}/>
         </div>
         {hasDoc && hasMap && <StudySplitDivider key={orientation} horizontal={horizontal} drag={drag} ratio={ratio} begin={noteIntent} save={saveRatio}/>}
         <div className="study-doc" style={docStyle}>

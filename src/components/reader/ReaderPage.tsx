@@ -24,6 +24,7 @@ export interface ExcerptDraft {
   page: number;
   text: string;
   rects: CodableRect[];
+  outline?: CodablePoint[];
   kind: Excerpt["kind"];
   textGeometryAnchor?: Excerpt["textGeometryAnchor"];
   imagePngBase64?: string;
@@ -37,10 +38,10 @@ interface PageProps {
   estimatedPdfAspect?:number;
   activePdfPage?:boolean;
   epubSpread?:boolean;textMargin?:boolean;pageMargin?:ExcerptPageMargin;contentGeneration?:number; doc: AexusDocument; index: number; study: string; tool: ReaderToolMode; color: number; penWidth: number;
-  annotations: PageAnnotation[]; excerpts: Excerpt[]; activeExcerpt?: string; layerId?: string; referenceLayerId?: string | null; bindsTextboxes?: boolean;
+  annotations: PageAnnotation[]; excerpts: Excerpt[]; draft?: ExcerptDraft | null; activeExcerpt?: string; layerId?: string; referenceLayerId?: string | null; bindsTextboxes?: boolean;
   notes: PdfExtendedNote[]; onEditNote:(note:PdfExtendedNote)=>void;
   onDeleteNote?:(note:PdfExtendedNote)=>void;
-  onPick: (item: Excerpt) => void; onDraft: (draft: ExcerptDraft, token: ReaderSelectionToken) => void;
+  onPick: (item: Excerpt) => void; onDraft: (draft: ExcerptDraft, token: ReaderSelectionToken) => boolean | void;
   onDeleteExcerpt?: (item: Excerpt) => void;
   onOpenCard?: (item: Excerpt) => void;
   onTextbox: (value:PageAnnotation)=>void; onInk: (value: PageAnnotation) => void; onErase: (id: string) => void;
@@ -222,7 +223,7 @@ export function ReaderPage(props: PageProps) {
   function beginSelection() {
     const token=props.selectionOwner.begin();draftToken.current=token;return token;
   }
-  function updateLivePreview(pts: Point[], activeTool?: ReaderToolMode) {
+  function updateLivePreview(pts: Point[], activeTool?: ReaderToolMode, closed = false) {
     const rectEl = liveRectRef.current, pathEl = livePathRef.current;
     if (pts.length <= 1) {
       if (rectEl) rectEl.style.display = "none";
@@ -246,10 +247,9 @@ export function ReaderPage(props: PageProps) {
     const lasso = mode === "lassoExcerpt", hl = mode === "highlighter";
     if (rectEl) rectEl.style.display = "none";
     if (pathEl) {
-      // Freehand lasso draws a clean open dashed contour tracking the cursor naturally
-      // (no pie/fan wedge fill, no misleading rectangle frame while drawing freehand).
-      pathEl.setAttribute("d", smoothInkPath(pts, false));
-      pathEl.setAttribute("fill", "none");
+      // Freehand lasso draws an open dashed contour while dragging and closes softly on release.
+      pathEl.setAttribute("d", smoothInkPath(pts, lasso && closed));
+      pathEl.setAttribute("fill", lasso && closed ? "var(--selection-fill)" : "none");
       pathEl.setAttribute("stroke", lasso ? "var(--accent)" : hl ? readerHighlight(props.color, theme) : palette(props.color).cardHeader);
       pathEl.setAttribute("stroke-width", String(lasso ? 2 : props.penWidth * (isPdf && size.w && tile ? size.w / w : 1)));
       pathEl.setAttribute("opacity", String(lasso ? 0.95 : hl ? 1 : opacity));
@@ -289,7 +289,7 @@ export function ReaderPage(props: PageProps) {
     if ((e.target as HTMLElement).closest("button,a,input,textarea") && action===interaction) return;
     if (isPdf&&(action==="hand"||action==="selectText")&&!e.currentTarget.closest("[data-space-pan]"))press.current=e.nativeEvent;
     const scroll=e.currentTarget.closest<HTMLElement>(".ar-reader-scroll");
-    if(isPdf)scroll?.focus({preventScroll:true});
+    if(isPdf||action!=="selectText")scroll?.focus({preventScroll:true});
     if (action==="selectText") return;
     if (raster && !image.current?.naturalWidth) return;
     const box=e.currentTarget.getBoundingClientRect();
@@ -329,6 +329,9 @@ export function ReaderPage(props: PageProps) {
     }
     updateLivePreview(g.points, g.tool);
   }
+  useLayoutEffect(()=>{
+    if(!gesture.current && props.draft) updateLivePreview([]);
+  },[props.draft]);
   const life = useRef(true);
   useLayoutEffect(()=>{
     life.current=true;gesture.current=null;press.current=null;updateLivePreview([]);
@@ -348,7 +351,9 @@ export function ReaderPage(props: PageProps) {
     const g=gesture.current;
     if(!g && interaction==="selectText"){ pickText(); return; }
     if(!g || g.id!==e.pointerId) return;
-    gesture.current=null; updateLivePreview([]);
+    gesture.current=null;
+    const isDraftRegionTool = g.tool==="rectExcerpt" || g.tool==="lassoExcerpt" || g.tool==="ocrBox";
+    if (!isDraftRegionTool) updateLivePreview([]);
     if(g.tool==="hand")return;
     const p=atPointer(e.clientX,e.clientY,e.currentTarget.getBoundingClientRect());
     const last=g.points[g.points.length-1],points=last.x===p.x&&last.y===p.y?g.points:[...g.points,p];let rect=bounds(points);
@@ -361,21 +366,29 @@ export function ReaderPage(props: PageProps) {
       writeMark({...base,kind:g.tool==="pen"?"inkPen":"highlighterStroke",points,rect,opacity:g.tool==="pen"?opacity:0.36});
       return;
     }
-    if(rect.width*size.w<3 || rect.height*size.h<3)return;
+    if(rect.width*size.w<3 || rect.height*size.h<3){ updateLivePreview([]); return; }
     const autoOcr=useAexusStore.getState().studySets.find(study=>study.id===props.study)?.autoOcr ?? false;
     const owns=()=>life.current&&props.selectionOwner.isCurrent(g.selection);
-    if(!owns())return;
+    if(!owns()){ updateLivePreview([]); return; }
+    // Keep the drawn region/lasso visible across mouse release while cropping or OCR runs,
+    // until React mounts the persistent draft overlay (or cleans up on error/cancel).
+    if (g.tool === "lassoExcerpt") {
+      if (!hasUsableOutline(points)) { updateLivePreview([]); return; }
+      updateLivePreview(points, g.tool, true);
+    } else {
+      updateLivePreview([{ x: rect.x, y: rect.y }, { x: rect.x + rect.width, y: rect.y + rect.height }], g.tool);
+    }
+    let accepted = false;
     try {
       if(g.tool==="ocrBox"){
         const result=await api.runOcrOnRegion(sourceId,sourcePage,rect);
         if(!owns())return;
         if(!result.text.trim())throw new Error(t("所选区域没有识别出文字","No text was found in this region"));
-        draftSink.current({kind:"ocrText",rects:[rect],text:result.text,page:index},g.selection);
+        accepted = Boolean(draftSink.current({kind:"ocrText",rects:[rect],text:result.text,page:index},g.selection));
       } else if(image.current || paper.current) {
         // Freehand lasso preserves the exact freehand contour shape (transparent outside the curve)
         // inside a rectangular mind map card; rectangle lasso crops the exact rectangle.
         const isLasso = g.tool === "lassoExcerpt";
-        if (isLasso && !hasUsableOutline(points)) return;
         const label = isLasso ? t("套索摘录","Lasso excerpt") : t("区域摘录","Region excerpt");
         const outline = isLasso ? points : undefined;
         const imagePngBase64 = image.current
@@ -388,9 +401,10 @@ export function ReaderPage(props: PageProps) {
           if(!owns())return;
           if(result?.text.trim()) text=result.text.trim();
         }
-        draftSink.current({kind:isLasso?"lassoImage":"rectImage",rects:[rect],text,page:index,imagePngBase64},g.selection);
+        accepted = Boolean(draftSink.current({kind:isLasso?"lassoImage":"rectImage",rects:[rect],outline,text,page:index,imagePngBase64},g.selection));
       }
     }catch(error){if(owns())onError(error);}
+    finally{if(!accepted && !gesture.current && draftToken.current===g.selection)updateLivePreview([]);}
   }
   const canvas=useRef<CanvasRenderingContext2D | null>(null);
   const selectionText = useMemo(() => {
@@ -586,6 +600,16 @@ export function ReaderPage(props: PageProps) {
       onClick={()=>props.onEditNote(note)}>✎</button>)}
     <svg className="ar-ink" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
       {annotationsVisible && projectedInk.map(a=>a.kind==="textbox"?null:<g key={a.id} data-ink-id={a.id} data-ink-reference={!isEditableAnnotation(a)||undefined} opacity={isEditableAnnotation(a)?undefined:0.35}><Ink a={a} w={w} h={h} matrix={displayToPage} scale={isPdf&&size.w&&tile?size.w/w:1} theme={theme}/></g>)}
+      {props.draft && props.draft.page === index && (
+        props.draft.kind === "lassoImage" && hasUsableOutline(props.draft.outline) ? (
+          <path data-draft-selection="lasso" className="ar-region ar-draft-lasso" d={smoothInkPath(props.draft.outline, true)} vectorEffect="non-scaling-stroke"/>
+        ) : ["rectImage", "lassoImage", "ocrText"].includes(props.draft.kind) ? (
+          props.draft.rects.map((r, i) => {
+            const box = svgRect(pageRect(r, w, h, displayToPage));
+            return <rect key={i} data-draft-selection="rect" className="ar-region" x={box.x} y={box.y} width={box.width} height={box.height}/>;
+          })
+        ) : null
+      )}
       <rect ref={liveRectRef} className="ar-region" style={{display:"none"}}/>
       <path ref={livePathRef} style={{display:"none"}} vectorEffect="non-scaling-stroke"/>
     </svg>

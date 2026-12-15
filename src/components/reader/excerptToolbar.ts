@@ -12,7 +12,15 @@ export function useExcerptToolbar(root:RefObject<HTMLElement|null>,hud:RefObject
     const place=()=>{
       const base=host.getBoundingClientRect(),view=port.getBoundingClientRect();
       const hits="id" in selection?Array.from(port.querySelectorAll<HTMLElement>('[data-excerpt-id="'+CSS.escape(selection.id)+'"]'))
-        .map(el=>el.getBoundingClientRect()).filter(r=>r.bottom>view.top&&r.top<view.bottom&&r.right>view.left&&r.left<view.right):[];
+        .map(el=>el.getBoundingClientRect()).filter(r=>r.bottom>view.top&&r.top<view.bottom&&r.right>view.left&&r.left<view.right)
+        :Array.from(port.querySelectorAll<Element>('[data-reader-sheet="'+excerptPage(selection)+'"] [data-draft-selection]'))
+          .map(el=>{
+            const r=el.getBoundingClientRect(),clip=el.closest(".ar-page-slice")?.getBoundingClientRect();
+            if(!r.width||!r.height)return null;
+            if(!clip)return r;
+            const left=Math.max(r.left,clip.left),top=Math.max(r.top,clip.top),right=Math.min(r.right,clip.right),bottom=Math.min(r.bottom,clip.bottom);
+            return right>left&&bottom>top?new DOMRect(left,top,right-left,bottom-top):null;
+          }).filter((r):r is DOMRect=>Boolean(r&&r.bottom>view.top&&r.top<view.bottom&&r.right>view.left&&r.left<view.right));
       if(!hits.length){
         const paper=port.querySelector<HTMLElement>('[data-reader-sheet="'+excerptPage(selection)+'"] .ar-reader-page');
         const p=paper?.getBoundingClientRect(),rect=excerptRegion(selection,port);

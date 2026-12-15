@@ -269,6 +269,12 @@ function ReaderSession(props:Props){
     if(menu==="display")setMenuZoom(readerPhysicalZoom({doc,port:port.current,page,paperWidth,zoom}));
   },[menu,doc,page,paperWidth,zoom,viewportWidth,mode,continuousSpread]);
   const penWidth=toolMode==="highlighter"?Number(settings["reader.highlighter-width"])||14:Number(settings["reader.pen-width"])||2.6;
+  const prevToolRef=useRef(toolMode);
+  useEffect(()=>{
+    if(prevToolRef.current===toolMode)return;
+    prevToolRef.current=toolMode;
+    if(!excerptPendingRef.current){selectionOwner.cancel();setDraft(null);}
+  },[toolMode,selectionOwner]);
   useEffect(()=>{setFullPalette(false);setMoreExcerpt(false);},[pick?.id,draft]);
   useExcerptToolbar(root,hud,selectedExcerpt);
   const hudOpen = Boolean(pick || draft);
@@ -589,10 +595,18 @@ function ReaderSession(props:Props){
     const close=(e:PointerEvent)=>{if(!(e.target as Element).closest(".ar-reader-pop,.ar-menu-trigger"))setMenu(null);};
     window.addEventListener("pointerdown",close,true);return()=>window.removeEventListener("pointerdown",close,true);
   },[menu]);
+  const pendingContinuousRef=useRef<{draft:ExcerptDraft;swatch:number;token?:ReaderSelectionToken}|null>(null);
   async function exclusive(action:()=>Promise<void>){
     if(busyRef.current)return;
     busyRef.current=true;setBusy(true);
-    try{await action();}catch(e){if(!(e instanceof DOMException&&e.name==="AbortError"))report(e);}finally{busyRef.current=false;if(alive.current)setBusy(false);}
+    try{await action();}catch(e){if(!(e instanceof DOMException&&e.name==="AbortError"))report(e);}finally{
+      busyRef.current=false;if(alive.current)setBusy(false);
+      const next=pendingContinuousRef.current;
+      if(next&&alive.current){
+        pendingContinuousRef.current=null;
+        if(!next.token||selectionOwner.isCurrent(next.token))void commitDraft(next.draft,next.swatch,next.token);
+      }
+    }
   }
   function requireCurrentSelection(token:ReaderSelectionToken) {
     if(!alive.current||!selectionOwner.isCurrent(token))throw new DOMException("Reader selection changed","AbortError");
@@ -629,7 +643,10 @@ function ReaderSession(props:Props){
       }
       return result.excerpt;
   }
-  async function commitDraft(d:ExcerptDraft,swatch:number,token?:ReaderSelectionToken){await exclusive(async()=>{await createFromDraft(d,swatch,{selectionToken:token});});}
+  async function commitDraft(d:ExcerptDraft,swatch:number,token?:ReaderSelectionToken){
+    if(busyRef.current){pendingContinuousRef.current={draft:d,swatch,token};return;}
+    await exclusive(async()=>{await createFromDraft(d,swatch,{selectionToken:token});});
+  }
 
   function copySelectedExcerpt(){
     const selection=pick??draft;if(!selection)return;
@@ -1285,12 +1302,12 @@ function ReaderSession(props:Props){
   const popup=(m:Menu)=>setMenu(old=>old===m?null:m);
   const renderPage=(p:number)=>{
     return <ReaderSheet key={p} doc={doc} index={p} previewedFolds={folds.previewed} selectionOwner={selectionOwner} epubSpread={doc.format==="epub"&&mode==="spread"} textMargin={textMargin} pageMargin={pageMargin} contentGeneration={reload} rowsGeneration={rowsGeneration} study={study} tool={spacePan?"hand":toolMode} color={color} penWidth={penWidth}
-      layerId={activeLayerID} referenceLayerId={referenceLayerID} bindsTextboxes={activeInkLayers?.bindsTextboxes ?? false} annotations={inkByPage.get(p) ?? emptyPage} excerpts={excerptsByPage.get(p) ?? emptyPage}
+      layerId={activeLayerID} referenceLayerId={referenceLayerID} bindsTextboxes={activeInkLayers?.bindsTextboxes ?? false} annotations={inkByPage.get(p) ?? emptyPage} excerpts={excerptsByPage.get(p) ?? emptyPage} draft={draft?.page===p?draft:null}
       notes={notesByPage.get(p) ?? emptyPage} onEditNote={editNote}
       onDeleteNote={deleteMarginNote}
       onDeleteExcerpt={removeExcerpt}
       onOpenCard={openLinkedCard}
-      onRatio={(_,w)=>{if(p===page)setPaperWidth(w);}} activeExcerpt={active} onPick={pickExisting} onDraft={(d,token)=>{if(loaded&&selectionOwner.isCurrent(token)){if(excerptPendingRef.current){toast(t("请先保存或关闭当前摘录编辑","Save or discard the current excerpt edit first"));return;}setPick(null);setDraft(d);if(settings["excerpt.continuous"]==="true"&&["rectImage","lassoImage","ocrText"].includes(d.kind))void commitDraft(d,color,token);}}} onTextbox={value=>{if(canOpenEditor())setTextbox(value);}} onInk={saveInk} onErase={erase}
+      onRatio={(_,w)=>{if(p===page)setPaperWidth(w);}} activeExcerpt={active} onPick={pickExisting} onDraft={(d,token)=>{if(!loaded||!selectionOwner.isCurrent(token))return false;if(excerptPendingRef.current){toast(t("请先保存或关闭当前摘录编辑","Save or discard the current excerpt edit first"));return false;}setPick(null);setDraft(d);if(settings["excerpt.continuous"]==="true"&&["rectImage","lassoImage","ocrText"].includes(d.kind))void commitDraft(d,color,token);return true;}} onTextbox={value=>{if(canOpenEditor())setTextbox(value);}} onInk={saveInk} onErase={erase}
       onNote={openNote} onError={report} imageUrl={doc.format==="image"?source:undefined}
       focus={focus?.page===p?focus:undefined} activePage={p===page} continuous={continuous}
       onExpand={id=>folds.preview(id,false)}>

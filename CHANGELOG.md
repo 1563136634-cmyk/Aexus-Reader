@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.10] - 2026-12-15
+
+- **Persistent Freehand Lasso & Rectangle Selection Overlay After Mouse Release (`MISS-14`)**: Fixed the bug where drawing a freehand lasso (`lassoExcerpt`) or rectangle (`rectExcerpt` / `ocrBox`) selection vanished the instant you released the mouse button while the excerpt HUD remained open; the exact closed freehand contour or dashed rectangle now stays cleanly visible on the page with zero flicker across async cropping/OCR until committed, cleared (`清除选区` / `Escape` / outside click), or replaced by switching tools.
+- **Crisper Committed Graphic Excerpts & Folded-Page HUD Anchoring**: Added crisp borders to committed `rectImage` (solid) and `lassoImage` (dashed) excerpts under the default `borderAndFill` style while keeping recall-masked excerpts borderless; transferred keyboard focus to `.ar-reader-scroll` on non-text drags so `Escape` dismisses drafts immediately across Markdown, EPUB, Image, and PDF in Study Split Workbench; anchored draft HUDs directly to visible `[data-draft-selection]` slices on folded PDF pages; and queued rapid continuous-mode drags to prevent dropped commits.
+
 ## [1.0.9] - 2026-12-15
 
 - **Live Light ↔ Dark Theme Contrast Fix (macOS WKWebView)**: Fixed a macOS WKWebView CSS custom-property cache bug where switching Light → Dark live left Library sidebar navigation, Settings dialog labels, and Study Mind Map toolbar pills stuck in light-mode colors until restart; theme switches now flush cleanly in place while preserving scroll positions and active keyboard focus.

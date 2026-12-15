@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.8] - 2026-12-15
+
+- **Permanent Bottom-Left Settings Entry & Full Settings Dialog**: Added a permanent **「设置 / Settings」** button pinned at the bottom-left of the Library sidebar (plus a header gear button whenever the sidebar is collapsed), replacing the hidden hamburger-menu-only entry.
+- **Redesigned Centered Settings Dialog**: Clicking Settings opens a clean, single-screen centered dialog featuring horizontal 5-theme visual swatches, instant Language switching (`简体中文` / `English`), dark-mode image color correction, sidebar tags toggle, FSRS v5 / SM-2 review scheduler toggle, quick links to Keyboard Shortcuts and Backup & Restore, and a prominent dedicated **Software Update** card with current version display and one-click **「检查更新 / 一键更新并重启」**.
+- **Updated Acceptance Miss Ledger (`MISS-09`)**: Added discoverability verification for the permanent bottom-left Settings entry and full Settings dialog across light/dark themes and collapsed sidebar states.
+
 ## [1.0.7] - 2026-12-14
 
 - **Fixed Cold-Start Document Popover & Cross-Route Lazy CSS Bugs**: Extracted `.study-popup` / `.study-option` styles into `StudyPopup.css` imported directly by `StudyControls.tsx` so opening a document directly from Library on cold start always anchors toolbar dropdowns (`套索 ▾`, `阅读工具 ▾`, `阅读模式 ▾`, `书页查找 ▾`) cleanly below their trigger buttons without detaching to the bottom-left. Also fixed 4 additional cross-route cold-start CSS dependencies across `LiveCodeEditor`, `ReaderPage` (Review PDF source cards), `DocumentReaderPane` (Study immersive page finder), and `StudyCardSources`.

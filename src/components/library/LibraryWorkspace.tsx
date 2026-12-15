@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ClipboardList, RotateCw, Star, Tag, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ClipboardList, RotateCw, Settings, Star, Tag, X } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { confirm as confirmDialog, open } from "@tauri-apps/plugin-dialog";
 import { saveStudyAs } from "../../api/studyExport";
@@ -615,7 +615,7 @@ export function LibraryWorkspace() {
       {...action(t("显示标签栏","Show tags"),()=>setShowTags(visible=>!visible)),checked:showTags,toggle:true},
       action(sections.trash,()=>navigate("trash")),
       {title:t("界面主题","Interface theme"),children:themeItems(),separatorBefore:true},
-      action(t("界面设置…","Interface settings…"),()=>setAppearance(true),"reader.library.themeButton"),
+      action(t("设置…","Settings…"),()=>setAppearance(true),"reader.library.themeButton"),
       action(t("快捷键指南","Keyboard shortcuts"),()=>{setShowOmniSearch(false);setShowShortcuts(true);}),
       {...action(t("新建空白笔记本…","New blank notebook…"),()=>confirmLeaveBackup(()=>setSheet({type:"notebook",parent:activeFolderId})),"library.menu.createBlankNotebook"),separatorBefore:true},
       action(t("打开独立脑图…","Open mind map…"),()=>confirmLeaveBackup(()=>window.dispatchEvent(new CustomEvent("aexus-open-workbook")))),
@@ -1128,11 +1128,12 @@ export function LibraryWorkspace() {
         action(t("导入到当前文件夹…","Import into current folder…"),()=>importFiles()),
       ],trigger)}
       menuOpen={menu?.surface === "library-sidebar"} showMenu={(anchor,trigger)=>toggleMenu("library-sidebar",anchor,shellItems(),trigger)} folderMenu={(id,pos)=>entityMenu({kind:"folder",id},pos)}
-      onMove={(id,folderId)=>moveEntryToFolder(id,folderId)} onTrash={trashEntry}/></div>
+      onMove={(id,folderId)=>moveEntryToFolder(id,folderId)} onTrash={trashEntry} settingsOpen={appearance} onOpenSettings={()=>setAppearance(true)}/></div>
     <main className="al-main">
       {platform==="macos" && <div className="al-safe" data-tauri-drag-region/>}
       {!utility && <header className="al-header" data-tauri-drag-region>
-        <div>{!sidebar && <button className="al-icon" data-control-id="reader.library.expandSidebarButton" aria-controls="library-sidebar" aria-expanded={false} aria-label={t("展开侧栏","Show sidebar")} onClick={()=>setSidebarVisible(true)}><LibraryGlyph name="sidebar" size={18.5}/></button>}
+        <div>{!sidebar && <><button className="al-icon" data-control-id="reader.library.expandSidebarButton" aria-controls="library-sidebar" aria-expanded={false} aria-label={t("展开侧栏","Show sidebar")} onClick={()=>setSidebarVisible(true)}><LibraryGlyph name="sidebar" size={18.5}/></button>
+          <button className="al-icon" data-control-id="reader.library.headerSettingsButton" aria-haspopup="dialog" aria-expanded={appearance} aria-label={t("设置","Settings")} title={t("设置","Settings")} onClick={()=>setAppearance(true)}><Settings size={17}/></button></>}
         </div>
         {folder && (section==="documents" || section==="studySets") ? <nav className="al-path" aria-label={t("文件夹路径","Folder path")}>
           <button className="al-icon" aria-label={t("返回上一级","Parent folder")} onClick={()=>setActiveFolderId(folder.parentID ?? null)}><ChevronLeft size={13.5}/></button>
@@ -1250,7 +1251,7 @@ export function LibraryWorkspace() {
     <Suspense fallback={null}>{packageOwner && <LibraryPackageExport owner={packageOwner} onClose={() => setPackageOwner(null)}/>}
     {pdfOwner && <DocumentPdfExport title={pdfOwner.title} documentId={pdfOwner.kind === "document" ? pdfOwner.id : undefined}
       studySetId={pdfOwner.kind === "study" ? pdfOwner.id : undefined} onClose={() => setPdfOwner(null)}/>}</Suspense>
-    {appearance && <ThemePopover anchor="left" onClose={()=>setAppearance(false)}/>}
+    {appearance && <ThemePopover anchor="left" libraryOptions={{showTags, onToggleTags:()=>setShowTags(v=>!v), onOpenBackup:()=>{setAppearance(false);navigate("backup");}}} onClose={()=>setAppearance(false)}/>}
     {dragging && <div className="al-drop" role="status">{t("松开以导入文档","Drop to import documents")}</div>}
   </div>;
 }

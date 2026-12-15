@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode, type MouseEvent } from "react";
-import { ChevronDown, ChevronRight, HardDrive, Hash, History, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, HardDrive, Hash, History, MoreHorizontal, Plus, Settings, Trash2 } from "lucide-react";
 import { LibraryGlyph } from "./LibraryGlyph";
 import { useText } from "../../store/i18n";
 import { useAexusFields, useAexusStore, type AppRoute } from "../../store/useAexusStore";
@@ -40,8 +40,9 @@ interface Props {
   recentScope:boolean; onSelectRecent: () => void; onOpenStudy?: (id: string) => void;
   folderActions: (anchor: DOMRect, expand: () => void, trigger?: HTMLElement | null) => void;
   newCategory:(parentName:string|null)=>void; categoryMenu:(parentName:string,anchor:DOMRect)=>void; newFolder: () => void; folderMenu: (id: string, rect: DOMRect) => void; onMove: (docId:string, folderId:string | null) => void; onTrash?: (entryId: string) => void;
+  settingsOpen?: boolean; onOpenSettings?: () => void;
 }
-export function LibrarySidebar({ section, categories, showTags, menuOpen, toggle, showMenu, nav, recentScope, onSelectRecent, onOpenStudy, folderActions, newFolder, newCategory, categoryMenu, folderMenu, onMove, onTrash }: Props) {
+export function LibrarySidebar({ section, categories, showTags, menuOpen, toggle, showMenu, nav, recentScope, onSelectRecent, onOpenStudy, folderActions, newFolder, newCategory, categoryMenu, folderMenu, onMove, onTrash, settingsOpen, onOpenSettings }: Props) {
   const t = useText();
   const { platform, folders, activeFolderId, activeTag, studySets, documents, setRoute } = useAexusFields("platform", "folders", "activeFolderId", "activeTag", "studySets", "documents", "setRoute");
   const [fold, setFold] = useState({ recent:false, folders:false, tags:false });
@@ -141,10 +142,11 @@ export function LibrarySidebar({ section, categories, showTags, menuOpen, toggle
         event.preventDefault();categoryMenu(name,new DOMRect(event.clientX,event.clientY,0,0));
       },20+Math.min(depth,12)*12))}</>}
     </nav>
-    {(trash > 0 || section === "trash") && <div className="al-sidebar-footer"
+    <div className="al-sidebar-footer"
       onDragOver={e=>{if(e.dataTransfer.types.includes("application/x-aexus-document"))e.preventDefault();}}
       onDrop={e=>{const id=e.dataTransfer.getData("application/x-aexus-document");if(id && onTrash){e.preventDefault();onTrash(id);}}}>
-      {row(t("回收站","Trash"),<Trash2/>,() => nav("trash"),section === "trash",0,trash,"reader.sidebar.row.trash")}
-    </div>}
+      {(trash > 0 || section === "trash") && row(t("回收站","Trash"),<Trash2/>,() => nav("trash"),section === "trash",0,trash,"reader.sidebar.row.trash")}
+      {onOpenSettings && <button type="button" data-control-id="reader.sidebar.settings" className={"al-nav-row al-sidebar-settings-btn" + (settingsOpen ? " al-active" : "")} aria-haspopup="dialog" aria-expanded={!!settingsOpen} style={{paddingLeft:20}} onClick={onOpenSettings}><span><Settings size={16}/></span><b>{t("设置","Settings")}</b></button>}
+    </div>
   </aside>;
 }

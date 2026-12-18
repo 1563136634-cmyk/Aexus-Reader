@@ -245,11 +245,67 @@ fn decode(bytes: &[u8]) -> Result<String> {
     }
     Ok(std::str::from_utf8(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes))?.to_owned())
 }
+fn resolve_html_entity(name: &str) -> Option<&'static str> {
+    match name {
+        "nbsp" => Some("\u{00A0}"),
+        "ensp" => Some("\u{2002}"),
+        "emsp" => Some("\u{2003}"),
+        "thinsp" => Some("\u{2009}"),
+        "mdash" => Some("\u{2014}"),
+        "ndash" => Some("\u{2013}"),
+        "minus" => Some("\u{2212}"),
+        "lsquo" => Some("\u{2018}"),
+        "rsquo" => Some("\u{2019}"),
+        "ldquo" => Some("\u{201C}"),
+        "rdquo" => Some("\u{201D}"),
+        "hellip" => Some("\u{2026}"),
+        "bull" => Some("\u{2022}"),
+        "middot" => Some("\u{00B7}"),
+        "copy" => Some("\u{00A9}"),
+        "reg" => Some("\u{00AE}"),
+        "trade" => Some("\u{2122}"),
+        "times" => Some("\u{00D7}"),
+        "divide" => Some("\u{00F7}"),
+        "plusmn" => Some("\u{00B1}"),
+        "deg" => Some("\u{00B0}"),
+        "le" => Some("\u{2264}"),
+        "ge" => Some("\u{2265}"),
+        "ne" => Some("\u{2260}"),
+        "rarr" => Some("\u{2192}"),
+        "larr" => Some("\u{2190}"),
+        "uarr" => Some("\u{2191}"),
+        "darr" => Some("\u{2193}"),
+        "laquo" => Some("\u{00AB}"),
+        "raquo" => Some("\u{00BB}"),
+        "sect" => Some("\u{00A7}"),
+        "para" => Some("\u{00B6}"),
+        "shy" => Some("\u{00AD}"),
+        _ => None,
+    }
+}
+
+fn unescape_html(raw: &str) -> String {
+    quick_xml::escape::unescape_with(raw, resolve_html_entity)
+        .map(std::borrow::Cow::into_owned)
+        .unwrap_or_else(|_| raw.to_owned())
+}
+
+fn is_html_void(tag: &str) -> bool {
+    matches!(
+        tag,
+        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta" | "param" | "source" | "track" | "wbr"
+    )
+}
+
 fn attr(e: &BytesStart<'_>, name: &[u8]) -> Result<Option<String>> {
     for a in e.attributes().with_checks(false) {
         let a = a?;
         if a.key.as_ref() == name {
-            return Ok(Some(a.unescape_value()?.into_owned()));
+            let decoded = a
+                .unescape_value()
+                .map(std::borrow::Cow::into_owned)
+                .unwrap_or_else(|_| unescape_html(&String::from_utf8_lossy(&a.value)));
+            return Ok(Some(decoded));
         }
     }
     Ok(None)
@@ -364,6 +420,10 @@ fn navigation(
     let mut in_nav = ncx;
     let mut depth = 0i32;
     let mut reader = Reader::from_str(xml);
+    if !ncx {
+        // Real-world EPUB3 HTML5 nav documents frequently omit XML self-closing slashes on <link>/<meta>.
+        reader.config_mut().check_end_names = false;
+    }
     loop {
         match reader.read_event()? {
             Event::Start(e) => match e.local_name().as_ref() {
@@ -402,7 +462,8 @@ fn navigation(
             }
             Event::Text(t) => {
                 if let Some(i) = capture {
-                    links[i].label.push_str(&t.unescape()?);
+                    let raw = std::str::from_utf8(t.as_ref()).unwrap_or_default();
+                    links[i].label.push_str(&unescape_html(raw));
                 }
             }
             Event::End(e) => match e.local_name().as_ref() {
@@ -634,6 +695,8 @@ fn render_chapter(
         }
     }
     let mut reader = Reader::from_str(&xml);
+    // Real-world EPUB3 HTML5 chapters (e.g. O'Reilly / Calibre) use HTML5 void tags (<link>, <meta>, <br>, <img>) without XML `/>`.
+    reader.config_mut().check_end_names = false;
     let mut html = String::new();
     let mut plain = String::new();
     let mut title = String::new();
@@ -647,7 +710,7 @@ fn render_chapter(
             Event::Start(ref e) | Event::Empty(ref e) => {
                 let name = e.local_name();
                 let tag = std::str::from_utf8(name.as_ref())?;
-                let empty = matches!(event, Event::Empty(_));
+                let empty = matches!(event, Event::Empty(_)) || is_html_void(tag);
                 if tag == "body" {
                     body = true;
                     has_page = true;
@@ -685,7 +748,8 @@ fn render_chapter(
                 }
             }
             Event::Text(t) if body && skip == 0 => {
-                let val = t.unescape()?;
+                let raw = std::str::from_utf8(t.as_ref())?;
+                let val = unescape_html(raw);
                 if resources.is_some() {
                     html.push_str(&escape(&val));
                 }
@@ -730,4 +794,25 @@ fn render_chapter(
         bail!("EPUB spine resource has no XHTML body: {path}");
     }
     Ok((html, plain.trim().to_string(), title.trim().to_string()))
+}
+
+#[cfg(test)]
+mod html5_compat_tests {
+    use super::*;
+
+    #[test]
+    fn html5_void_tags_and_entities_parse_in_epub_chapters_and_nav() {
+        let nav_html = r#"<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="a.css"></head><body><nav epub:type="toc"><ol><li><a href="ch1.xhtml">Ch 1 &ldquo;Intro&rdquo; &hellip;</a></li></ol></nav></body></html>"#;
+        let mut spine = HashMap::new();
+        spine.insert("OEBPS/ch1.xhtml".to_string(), 0);
+        let toc = navigation(nav_html, "OEBPS/nav.xhtml", &spine, false).unwrap();
+        assert_eq!(toc.len(), 1);
+        assert_eq!(toc[0].title, "Ch 1 “Intro” …");
+
+        let chapter_html = r#"<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="style.css"></head><body><link rel="stylesheet" href="inline.css"><h1>Data Systems &mdash; Part 1</h1><p>Line one<br>Line two &ldquo;quoted&rdquo; &times; 2</p><hr></body></html>"#;
+        let (_html, plain, title) = render_chapter(chapter_html, "OEBPS/ch1.xhtml", None).unwrap();
+        assert_eq!(title, "Data Systems — Part 1");
+        assert!(plain.contains("Line one"));
+        assert!(plain.contains("Line two “quoted” × 2"));
+    }
 }

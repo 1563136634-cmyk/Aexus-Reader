@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Aexus Reader",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "identifier": "com.aexus.reader",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -38,6 +38,32 @@
     "active": true,
     "createUpdaterArtifacts": true,
     "targets": ["nsis"],
+    "fileAssociations": [
+      {
+        "ext": ["pdf"],
+        "contentTypes": ["com.adobe.pdf"],
+        "name": "PDF Document",
+        "description": "Portable Document Format",
+        "mimeType": "application/pdf",
+        "role": "Editor"
+      },
+      {
+        "ext": ["epub"],
+        "contentTypes": ["org.idpf.epub-container"],
+        "name": "EPUB Book",
+        "description": "Electronic Publication",
+        "mimeType": "application/epub+zip",
+        "role": "Editor"
+      },
+      {
+        "ext": ["md", "markdown"],
+        "contentTypes": ["net.daringfireball.markdown"],
+        "name": "Markdown Document",
+        "description": "Markdown Document",
+        "mimeType": "text/markdown",
+        "role": "Editor"
+      }
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

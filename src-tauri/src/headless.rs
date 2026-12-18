@@ -12,6 +12,7 @@ pub(super) struct Launch {
     pub endpoint: Option<String>,
     pub explicit_database: bool,
     pub mind_workbook_path: Option<String>,
+    pub open_files: Vec<PathBuf>,
     exit_on_eof: bool,
     stop: Option<PathBuf>,
 }
@@ -42,12 +43,19 @@ impl Launch {
         let (mut headless, mut smoke) = (false, false);
         let (mut db, mut endpoint, mut stop) = (None, None, None);
         let mut workbook: Option<PathBuf> = None;
+        let mut open_files: Vec<PathBuf> = Vec::new();
         let mut exit_on_eof = false;
         while let Some(arg) = args.next() {
             if arg == "--" {
+                for trailing in args {
+                    open_files.push(PathBuf::from(trailing));
+                }
                 break;
             }
-            let Some(raw) = arg.to_str() else { continue };
+            let Some(raw) = arg.to_str() else {
+                open_files.push(PathBuf::from(arg));
+                continue;
+            };
             let (name, attached) = raw
                 .split_once('=')
                 .map_or((raw, None), |(k, v)| (k, Some(v)));
@@ -84,7 +92,8 @@ impl Launch {
                     stop = Some(PathBuf::from(argument(name, attached, &mut args)?));
                 }
                 _ if name.starts_with("--") => bail!("unknown desktop option {name}"),
-                _ => {} // macOS also passes single-dash Cocoa launch arguments.
+                _ if name.starts_with('-') => {} // macOS also passes single-dash Cocoa launch arguments (e.g. -psn_...).
+                _ => open_files.push(PathBuf::from(arg)),
             }
         }
         ensure!(
@@ -158,6 +167,7 @@ impl Launch {
             endpoint,
             explicit_database,
             mind_workbook_path,
+            open_files: if headless { Vec::new() } else { open_files },
             exit_on_eof,
             stop,
         })

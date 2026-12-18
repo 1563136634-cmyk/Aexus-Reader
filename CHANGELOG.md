@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.13] - 2026-12-18
+
+- **System Default Reader & File Associations (PDF / EPUB / Markdown)**:
+  - Registered native OS file associations (`CFBundleDocumentTypes` + `LSItemContentTypes` on macOS, NSIS Explorer associations on Windows) for **`.pdf` (`com.adobe.pdf`)**, **`.epub` (`org.idpf.epub-container`)**, and **`.md` / `.markdown` (`net.daringfireball.markdown`)**, so **Aexus Reader** appears directly in Finder / Explorer "Open With" menus and can be set as the system default reader for both PDF and EPUB.
+  - Added full OS double-click / "Open With" handling (`RunEvent::Opened` on macOS and positional launch file arguments on Windows/macOS) with cold-start queueing and duplicate detection: double-clicking an external `.epub`, `.pdf`, or `.md` imports it into the library (or reuses the existing document without creating duplicates), focuses Aexus Reader, and opens it directly in the Reader.
+
 ## [1.0.12] - 2026-12-18
 
 - **Native Cross-Platform OS Outbound File Drag (`MISS-16`)**:

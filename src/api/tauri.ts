@@ -209,6 +209,8 @@ export const api = {
     invoke<{ started: boolean; stagedPaths: string[]; stageRoot: string }>("start_native_file_drag", { documentIds }),
   importDocument: (path: string, folderId?: string | null) =>
     invoke<AexusDocument>("import_document", { path, folderId: folderId ?? null }),
+  takePendingOpenFiles: () => invoke<string[]>("take_pending_open_files"),
+  openExternalDocument: (path: string) => invoke<AexusDocument>("open_external_document", { path }),
   createDropStage: () => invoke<string>("create_drop_stage"),
   appendDropStageChunk: (stageDir: string, relativePath: string, chunk: Uint8Array, append: boolean) =>
     invoke<string>("append_drop_stage_chunk", chunk, {

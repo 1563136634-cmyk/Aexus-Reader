@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
+import { api } from "./api/tauri";
 import { useAexusStore, type AppRoute } from "./store/useAexusStore";
 import { useText } from "./store/i18n";
 import { desktopCommand, keyCommand, nativeAccelerator, nativeMenuCommandAllowed, openWorkbook } from "./store/desktopCommands";
@@ -189,6 +190,44 @@ function ReaderApp() {
       window.removeEventListener("drop", blockFileNavigation);
     };
   }, []);
+  useEffect(() => {
+    if (!ready || !isTauri()) return;
+    let active = true;
+    let chain = Promise.resolve();
+    const drainExternalFiles = () => {
+      chain = chain.then(async () => {
+        if (!active) return;
+        const paths = await api.takePendingOpenFiles().catch(() => []);
+        if (!paths.length || !active) return;
+        let lastDocId: string | null = null;
+        for (const path of paths) {
+          if (!active) return;
+          try {
+            const doc = await api.openExternalDocument(path);
+            lastDocId = doc.id;
+          } catch (err) {
+            useAexusStore.getState().showToast(String(err));
+          }
+        }
+        if (lastDocId && active) {
+          await useAexusStore.getState().refreshLibrary().catch(() => {});
+          if (active) useAexusStore.getState().setRoute({ kind: "document", documentId: lastDocId });
+        }
+      });
+    };
+    drainExternalFiles();
+    let stop: UnlistenFn | undefined;
+    void listen("aexus://open-external-files", () => {
+      if (active) drainExternalFiles();
+    }).then(fn => {
+      if (active) stop = fn;
+      else fn();
+    });
+    return () => {
+      active = false;
+      stop?.();
+    };
+  }, [ready]);
   const workspace = useWorkspaceModule(route.kind, ready);
   const { document: DocumentWorkspace, study: StudyWorkspace, review: ReviewWorkspace, workbook: StandaloneWorkbook } = workspace.loaded;
   const desktop = useDesktopEvents(workspace.mounted, route, workspace.error);

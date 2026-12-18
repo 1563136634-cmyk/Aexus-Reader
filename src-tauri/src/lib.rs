@@ -20,6 +20,7 @@ mod menu_context;
 mod native_menu;
 mod native_context_menu;
 mod native_file_drag;
+mod open_file;
 mod updater;
 
 use aexus_core::showcase::seed_demo_workspace_if_empty;
@@ -42,6 +43,8 @@ fn register_routed_commands<R: tauri::Runtime>(builder: tauri::Builder<R>, mode:
             menu_context::set_menu_context,
             native_context_menu::popup_native_context_menu,
             native_file_drag::start_native_file_drag,
+            open_file::take_pending_open_files,
+            open_file::open_external_document,
             updater::get_app_version,
             updater::check_app_update,
             updater::install_app_update,
@@ -380,8 +383,22 @@ fn run_desktop() -> anyhow::Result<i32> {
         app
     };
     if let Some(dir)=&replay_root {app.manage(workspace_actions::ReplayRoot(dir.path().to_owned()));}
+    if !launch.open_files.is_empty() {
+        app.state::<open_file::OpenFileQueue>()
+            .push_paths(std::mem::take(&mut launch.open_files));
+    }
     launch.watch_stop(app.handle())?;
     let code = app.run_return(move |handle, event| {
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+        if !hidden {
+            if let tauri::RunEvent::Opened { urls } = &event {
+                let paths: Vec<std::path::PathBuf> = urls
+                    .iter()
+                    .filter_map(|url| url.to_file_path().ok())
+                    .collect();
+                open_file::enqueue_and_emit(handle, paths);
+            }
+        }
         // AppKit can reset the policy of a long-lived background instance.
         // Enforce it through the event loop, independently of the capture checks.
         #[cfg(target_os = "macos")]
@@ -510,6 +527,7 @@ fn routed_builder(
             let command = if id == "file.export_document_pdf" { "export.pdf" } else { id };
             let _ = app.emit("aexus://menu", command);
         })
+        .manage(open_file::OpenFileQueue::default())
         .manage(updater::UpdaterState::default())
         .manage(AppState { db: Arc::new(db) })
 }

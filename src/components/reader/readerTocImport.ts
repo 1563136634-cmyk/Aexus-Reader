@@ -25,18 +25,27 @@ export function useReaderTocImport(options: Options): ReaderTocImport {
     alive.current = true;
     return () => { alive.current = false; current.current = null; };
   }, []);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
   useLayoutEffect(() => {
-    const { document, studySetID, scopeKey, toc } = options;
+    const latest = optionsRef.current;
+    const { document, studySetID, scopeKey, toc } = latest;
     const source = JSON.stringify([scopeKey, studySetID, document.id, document.format, document.filePath,
       document.fileSize, document.pageCount, document.virtualPDF ?? null, document.customToc ?? null]);
     // Progress writes may reload the same TOC. Only a new resolved tree or source invalidates this intent.
     const previous = current.current;
-    const signature = toc.status === "ready" ? JSON.stringify(toc.items)
+    const signature = toc.status === "ready"
+      ? (previous?.options.toc.status === "ready" && previous.options.toc.items === toc.items ? previous.signature : JSON.stringify(toc.items))
       : previous?.source === source ? previous.signature : null;
     const owner = previous?.source === source && previous.signature === signature
       && previous.options.toc.status !== "error" && toc.status !== "error" ? previous.owner : {};
-    current.current = { owner, source, signature, options };
-  });
+    current.current = { owner, source, signature, options: latest };
+  }, [options.scopeKey, options.studySetID, options.document.id, options.document.format, options.document.filePath,
+    options.document.fileSize, options.document.pageCount, options.document.virtualPDF, options.document.customToc,
+    options.toc]);
+  useLayoutEffect(() => {
+    if (current.current) current.current.options = optionsRef.current;
+  }, [options.colorIndex, options.perform, options.exclusive, options.toast]);
 
   async function run(expectedItems: TocItem[], chapterID?: string): Promise<boolean> {
     const initial = current.current;

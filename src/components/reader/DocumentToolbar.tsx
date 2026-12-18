@@ -22,6 +22,7 @@ export function DocumentToolbar({format,actions,tool,onTool,appearance,onAppeara
   const [searchMenu,setSearchMenu]=useState<DOMRect|null>(null);
   const [pop,setPop]=useState<{kind:"tools"|"mode"|"finder"|"lasso";anchor:DOMRect;trigger:HTMLElement}|null>(null);
   const closeSearchMenu=useCallback(()=>setSearchMenu(null),[]);
+  const closePop=useCallback(()=>setPop(null),[]);
   const openPop=(kind:"tools"|"mode"|"finder"|"lasso",el:HTMLElement)=>setPop(p=>p?.kind===kind?null:{kind,anchor:el.getBoundingClientRect(),trigger:el});
   const { settings, setSetting, setShowOmniSearch, showToast } = useAexusFields("settings", "setSetting", "setShowOmniSearch", "showToast");
   const supported=supportedReaderTools(format);
@@ -65,15 +66,15 @@ export function DocumentToolbar({format,actions,tool,onTool,appearance,onAppeara
     </div>
     <button className="doc-icon doc-research-button" title={t("研究","Research")} aria-label={t("研究","Research")} aria-pressed={research} onPointerDown={captureSelection} onClick={onResearch}><ReaderGlyph kind="research" size={18}/></button>
     <button className="doc-icon ar-menu-trigger" title={t("文档更多设置","More document settings")} aria-label={t("阅读显示","Reader display")} aria-expanded={actions.displayOpen} onClick={actions.toggleDisplay}><ReaderGlyph kind="ellipsis" size={18}/></button>
-    {pop && <Popup className="sp-popover" anchor={pop.anchor} trigger={pop.trigger} close={()=>setPop(null)} label={pop.kind==="tools"?t("阅读工具","Reading tools"):pop.kind==="mode"?t("阅读模式","Reading mode"):pop.kind==="lasso"?t("套索摘录模式","Lasso excerpt mode"):t("书页查找","Page finder")}>
-      {pop.kind==="lasso" && <ReaderPopoverMenu minWidth={256} onClose={()=>setPop(null)} sections={[{
+    {pop && <Popup className="sp-popover" anchor={pop.anchor} trigger={pop.trigger} close={closePop} label={pop.kind==="tools"?t("阅读工具","Reading tools"):pop.kind==="mode"?t("阅读模式","Reading mode"):pop.kind==="lasso"?t("套索摘录模式","Lasso excerpt mode"):t("书页查找","Page finder")}>
+      {pop.kind==="lasso" && <ReaderPopoverMenu minWidth={256} onClose={closePop} sections={[{
         id: "lasso-mode",
         title: t("套索摘录模式", "Lasso Excerpt Mode"),
         items: [
           {
             id: "lassoExcerpt",
             title: t("自由套索摘录", "Freehand Lasso"),
-            subtitle: t("自由勾画轮廓，保留真实形状放入矩形卡片", "Draw any freehand shape inside a rectangular card"),
+            subtitle: t("自由勾画轮廓，保留真实形状生成图形卡片", "Draw any freehand contour to create a graphic card"),
             icon: "lasso",
             selected: tool === "lassoExcerpt",
             onClick: () => onTool("lassoExcerpt"),
@@ -88,7 +89,7 @@ export function DocumentToolbar({format,actions,tool,onTool,appearance,onAppeara
           },
         ],
       }]}/>}
-      {pop.kind==="tools" && <ReaderPopoverMenu minWidth={204} onClose={()=>setPop(null)} sections={[{
+      {pop.kind==="tools" && <ReaderPopoverMenu minWidth={204} onClose={closePop} sections={[{
         id: "tools",
         items: [
           ...readerMenuTools.filter(([id])=>supported.includes(id)).map(([id,icon,zh,en])=>({

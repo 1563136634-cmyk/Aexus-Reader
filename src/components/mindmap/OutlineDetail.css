@@ -3,22 +3,22 @@
 .mm-outline-detail .mm-tree-row[data-drop=after] { box-shadow: inset 0 -2px var(--accent); }
 .mm-outline-detail .mm-tree-row[data-drop=into] { outline: 1px solid var(--accent); background: var(--selection-fill); }
 .mm-outline-menu {
-  position: absolute; z-index: 18; min-width: 155px; max-height: min(310px, calc(100% - 8px)); overflow-y: auto;
+  position: absolute; z-index: 18; min-width: 155px; max-height: min(460px, calc(100% - 12px)); overflow-y: auto;
   padding: 4px; display: grid; gap: 1px; border: 1px solid var(--divider); border-radius: 8px;
   color: var(--primary-text); background: var(--card-elevated); box-shadow: var(--shadow-popover);
 }
 .mm-outline-menu button { text-align: left; background: transparent; color: inherit; border: 0; padding: 5px 8px; }
 .mm-outline-menu button:hover:not(:disabled), .mm-outline-menu button:focus-visible { background: var(--selection-fill); }
 .mm-outline-menu button:disabled { opacity: .4; cursor: default; }
-.mm-outline-notes { z-index: 17; }
-.mm-outline-notes label { display: grid; gap: 4px; }
-.mm-outline-notes label input, .mm-outline-notes textarea { width: 100%; min-width: 0; box-sizing: border-box; }
-.mm-outline-notes textarea { resize: vertical; font: inherit; color: var(--primary-text); background: var(--card-bg); border: 1px solid var(--divider); border-radius: 6px; padding: 5px; }
+.mm-outline-notes { z-index: 17; max-height: calc(100% - 16px); overflow-y: auto; }
+.mm-pop.mm-outline-notes label { display: flex; flex-direction: column; align-items: stretch; gap: 5px; }
+.mm-pop.mm-outline-notes label input, .mm-pop.mm-outline-notes textarea { width: 100%; min-width: 0; box-sizing: border-box; }
+.mm-pop.mm-outline-notes textarea { resize: vertical; font: inherit; line-height: 1.5; height: calc(6 * 1.5em + 14px); min-height: calc(5 * 1.5em + 14px); color: var(--primary-text); background: var(--card-bg); border: 1px solid var(--divider); border-radius: 6px; padding: 6px 8px; }
 .mm-task-detail .mm-interval { touch-action: none; cursor: grab; }
 .mm-task-detail .mm-interval:active { cursor: grabbing; }
 .mm-task-detail .mm-interval > i { pointer-events: none; }
 .mm-task-detail .mm-interval [data-edge] { position: absolute; inset-block: 0; width: min(6px,25%); cursor: ew-resize; }
 .mm-task-detail [data-edge=start] { inset-inline-start: 0; }
 .mm-task-detail [data-edge=due] { inset-inline-end: 0; }
-.mm-task-pop { z-index: 17; }
+.mm-task-pop { z-index: 17; max-height: calc(100% - 16px); overflow-y: auto; }
 .mm-task-pop > div { flex-wrap: wrap; }

@@ -35,7 +35,7 @@
 .os-popover[data-outline-panel=outline-batch-color-panel] { width:max-content; padding:10px; }
 .os-popover header { display:flex; justify-content:space-between; align-items:center; height:34px; padding:0 12px; border-bottom:1px solid var(--divider); }
 .os-popover header button { color:var(--accent); border:0; background:none; font:inherit; }
-.os-popover .os-scroll { max-height:420px; overflow:auto; padding-bottom:4px; }
+.os-popover .os-scroll { max-height:min(640px, calc(100vh - 150px)); overflow:auto; padding-bottom:10px; }
 .os-popover h4 { margin:0 0 3px; padding:0 6px; color:var(--secondary-text); font-size:11px; font-weight:600; text-align:start; }
 .os-popover .os-scroll h4 { display:flex; align-items:center; margin:0; height:27px; padding:0 12px; background:var(--toolbar-bg,var(--card-bg)); }
 .os-popover hr { border:0; border-top:1px solid var(--divider); margin:4px 0; }

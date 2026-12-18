@@ -35,11 +35,9 @@
 .al-safe { height:32px; flex:none; }
 .al-sidebar-slot {
   position:relative; flex:none; width:calc(var(--library-sidebar-width) + .5px); overflow:clip;
-  transition:width 487ms ease-out, visibility 487ms;
-  /* Samples from SwiftUI's panel spring (response .27, damping .88). */
-  transition-timing-function:linear(0,.166,.4433,.6763,.8324,.9234,.9706,.9923,1.0006,1.0029,1.0027,1.0019,1.0012,1.0006,1.0003,1.0001,1), linear;
+  transition:width 160ms ease-out;
 }
-.al-sidebar-slot[data-expanded="false"] { width:0; visibility:hidden; }
+.al-sidebar-slot[data-expanded="false"] { width:0px; visibility:hidden; pointer-events:none; }
 .al-sidebar { position:absolute; inset:0 .5px 0 auto; width:var(--library-sidebar-width); display:flex; flex-direction:column; background:var(--sidebar-bg); min-height:0; }
 .al-sidebar::after { content:""; position:absolute; inset-block:0; inset-inline-end:-.5px; width:.5px; background:var(--divider); pointer-events:none; }
 .al-nav-head,.al-header { height:32px; flex:none; display:flex; align-items:center; justify-content:space-between; border-bottom:.5px solid var(--divider); }
@@ -130,15 +128,15 @@
 .al-library[data-library-section="review"] .al-grid { row-gap:24px; }
 .al-shelf + .al-shelf h2 { margin-bottom:16px; }
 .al-grid .al-folder-tile { width:min(100%,160px); justify-self:center; }
-.al-card { position:relative; height:200px; max-width:100%; min-width:0; background:var(--shelf-card-fill,var(--card-bg)); border-radius:2px; box-shadow:var(--shadow-cover,var(--shadow-card)); transition:box-shadow 110ms ease-out; overflow:hidden; }
-.al-grid .al-card::after { transition:border-color 110ms ease-out; }
+.al-card { position:relative; height:200px; max-width:100%; min-width:0; background:var(--shelf-card-fill,var(--card-bg)); background-clip:padding-box; border-radius:4px; box-shadow:var(--shadow-cover,var(--shadow-card)); transition:box-shadow 110ms ease-out; overflow:hidden; }
+.al-grid .al-card::after { transition:box-shadow 110ms ease-out; }
 .al-library :is(.al-nav-row,.al-disclosure,.al-card-more) { transition:background-color 110ms ease-out,color 110ms ease-out; }
 /* Swift's strokeBorder is overlaid. Reserving border space clips the 140 + 38 + 22 grid and shifts content on selection. */
-.al-grid .al-card::after { content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; border:.5px solid color-mix(in srgb,var(--card-border) var(--card-stroke,48%),transparent); }
+.al-grid .al-card::after { content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--card-border) var(--card-stroke,48%),transparent); }
 .al-grid .al-card:hover { --card-stroke:var(--card-hover-stroke,85%); box-shadow:var(--shadow-card); }
 .al-grid .al-card.al-selected { box-shadow:var(--shadow-card); }
-.al-grid .al-card.al-selected::after { border:1.75px solid color-mix(in srgb,var(--accent) var(--card-selection,78%),transparent); }
-.al-grid .al-drop-target .al-card::after { border:1.75px solid var(--accent); }
+.al-grid .al-card.al-selected::after { box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) var(--card-selection,78%),transparent); }
+.al-grid .al-drop-target .al-card::after { box-shadow:inset 0 0 0 2px var(--accent); }
 .al-grid .al-drop-target .al-folder-cover { filter:drop-shadow(0 1px 3px var(--selection-fill)); }
 [data-theme="darkBlack"] .al-library { --shelf-card-fill:color-mix(in srgb,var(--card-elevated) 84%,transparent); }
 :is([data-theme="darkBlack"],[data-theme="softGray"]) .al-library { --card-stroke:54%; --card-hover-stroke:95%; --card-selection:88%; --spiral-top:.38; --spiral-bottom:.28; --cover-stroke:42%; }

@@ -10,7 +10,7 @@
   padding: 5px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--floating-bar-bg);
+  background: var(--card-elevated);
   color: var(--primary-text);
   border: .5px solid var(--card-border);
   border-radius: 10px;
@@ -48,4 +48,4 @@
 .ax-action-menu:is([data-library-menu="library-creation"],[data-library-menu="library-review-options"]) {
   width:236px; padding:8px; border-radius:11px; font-size:12.5px;
 }
-.ax-menu-arrow { position:fixed; width:12px; height:12px; background:var(--floating-bar-bg); transform:rotate(45deg); border:solid var(--card-border); border-width:.5px 0 0 .5px; }
+.ax-menu-arrow { position:fixed; width:12px; height:12px; background:var(--card-elevated); transform:rotate(45deg); border:solid var(--card-border); border-width:.5px 0 0 .5px; }

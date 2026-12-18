@@ -1488,33 +1488,35 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
       patch(topicId,n=>{n.notes=n.notes?n.notes+"\n\n"+text:text;},["添加词典释义","Add Dictionary Definition"]);
       return (await flush()) ? "added" : "failed";
     }}));
+  const onMenuActionRef=useRef<(e:Event)=>void>(()=>{});
+  onMenuActionRef.current=(e:Event)=>{const id=(e as CustomEvent).detail;
+    if(scopedOwner?.active()===false||applying.current||recordedBusy.current||refreshing.current||typeof id!=="string"||pitch||annotations||host.current?.querySelector("dialog[open]"))return;
+    if(id==="edit.undo" || id==="edit.redo"){
+      const rect=host.current?.getBoundingClientRect(),redo=id==="edit.redo";
+      if(editHistoryOwner()!==host.current || !rect?.width || !rect.height || composing.current || hasInputFocus() || detailHasDraft() || refreshing.current)return;
+      if(redo?canRedo:canUndo)void undoRedo(redo).catch(reportHistoryError);
+      return;
+    }
+    const tab=tabs.find(([key])=>id==="mind.mode_"+key);
+    if(tab)void setMode(tab[0]);
+    if(id==="export.mind_png" && !props.studySetId && useAexusStore.getState().route.kind==="workbook"){
+      void exportStandalonePng().catch(reason=>setError(String(reason)));
+    }
+    if(id==="study.toggle_inspector"){
+      if(!showInspector&&(mode==="outline"||mode==="tasks")){void setMode("map").then(ok=>{if(ok)setPanel(true);});}
+      else setPanel(!showInspector);
+    }
+    if(id==="study.add_child")add(true);
+    if(id==="study.add_sibling")add(false);
+    if(id==="study.add_summary")setAnnotations("summaries");
+    if(id==="study.add_relationship")void performRelationshipCommand();
+    if(id==="study.add_boundary"){if(props.studySetId)createToolbarAnnotation("boundary");else setAnnotations("boundaries");}
+  };
   useEffect(()=>{
-    const onMenu=(e:Event)=>{const id=(e as CustomEvent).detail;
-      if(scopedOwner?.active()===false||applying.current||recordedBusy.current||refreshing.current||typeof id!=="string"||pitch||annotations||host.current?.querySelector("dialog[open]"))return;
-      if(id==="edit.undo" || id==="edit.redo"){
-        const rect=host.current?.getBoundingClientRect(),redo=id==="edit.redo";
-        if(editHistoryOwner()!==host.current || !rect?.width || !rect.height || composing.current || hasInputFocus() || detailHasDraft() || refreshing.current)return;
-        if(redo?canRedo:canUndo)void undoRedo(redo).catch(reportHistoryError);
-        return;
-      }
-      const tab=tabs.find(([key])=>id==="mind.mode_"+key);
-      if(tab)void setMode(tab[0]);
-      if(id==="export.mind_png" && !props.studySetId && useAexusStore.getState().route.kind==="workbook"){
-        void exportStandalonePng().catch(reason=>setError(String(reason)));
-      }
-      if(id==="study.toggle_inspector"){
-        if(!showInspector&&(mode==="outline"||mode==="tasks")){void setMode("map").then(ok=>{if(ok)setPanel(true);});}
-        else setPanel(!showInspector);
-      }
-      if(id==="study.add_child")add(true);
-      if(id==="study.add_sibling")add(false);
-      if(id==="study.add_summary")setAnnotations("summaries");
-      if(id==="study.add_relationship")void performRelationshipCommand();
-      if(id==="study.add_boundary"){if(props.studySetId)createToolbarAnnotation("boundary");else setAnnotations("boundaries");}
-    };
+    const onMenu=(e:Event)=>onMenuActionRef.current(e);
     window.addEventListener("aexus-menu-action",onMenu);
     return()=>window.removeEventListener("aexus-menu-action",onMenu);
-  });
+  },[]);
   async function exportStandalonePng(){
     const element=host.current;
     if(!element || !await flush() || !element.isConnected || scopedOwner?.active()===false)return;

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { Check, Network, X } from "lucide-react";
 import { StudyCardGlyph } from "../study/StudyCardGlyph";
 import { LibraryGlyph } from "../library/LibraryGlyph";
@@ -110,16 +109,53 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
   const confirmingClose=useRef(false);
   const confirmingAction=useRef(false);
   const cramTurnRef=useRef<string|null>(null);
+  const [pendingConfirm,setPendingConfirm]=useState<{title:string;message:string;okLabel:string;resolve:(ok:boolean)=>void}|null>(null);
+  const confirmDialogRef=useRef<HTMLDivElement>(null);
+  const resolveConfirm=useCallback((ok:boolean)=>{
+    setPendingConfirm(current=>{
+      if(current) current.resolve(ok);
+      return null;
+    });
+  },[]);
+  useLayoutEffect(()=>{
+    if(!pendingConfirm)return;
+    const dialog=confirmDialogRef.current;
+    const previous=document.activeElement instanceof HTMLElement && document.activeElement!==document.body ? document.activeElement : null;
+    dialog?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({preventScroll:true});
+    const trap=(event:KeyboardEvent)=>{
+      if(event.isComposing||event.keyCode===229)return;
+      if(event.key==="Escape"){
+        event.preventDefault();event.stopPropagation();resolveConfirm(false);return;
+      }
+      if(event.key!=="Tab"||!dialog)return;
+      const buttons=Array.from(dialog.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
+      if(!buttons.length)return;
+      event.preventDefault();event.stopPropagation();
+      const idx=buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const next=event.shiftKey ? (idx<=0?buttons.length-1:idx-1) : (idx<0||idx>=buttons.length-1?0:idx+1);
+      buttons[next].focus({preventScroll:true});
+    };
+    document.addEventListener("keydown",trap,true);
+    return ()=>{
+      document.removeEventListener("keydown",trap,true);
+      const target=previous?.isConnected ? previous : reviewRoot.current?.querySelector<HTMLElement>(".rv-panel,.rv-chrome");
+      target?.focus({preventScroll:true});
+    };
+  },[pendingConfirm,resolveConfirm]);
   const setFormDirty=useCallback((dirty:boolean)=>{
     formDirty.current=dirty;
     setHasUnsavedForm(dirty);
     useAexusStore.getState().setReviewUnsaved(dirty);
   },[]);
   useEffect(()=>()=>{useAexusStore.getState().setReviewUnsaved(false);},[]);
-  const confirmPrompt=useCallback(async(title:string,message:string,okLabel:string,kind:"warning"|"info"="warning")=>{
-    if(isTauri()) return confirmDialog(message,{title,kind,okLabel,cancelLabel:t("取消","Cancel")});
-    return window.confirm(message);
-  },[t]);
+  const confirmPrompt=useCallback((title:string,message:string,okLabel:string,_kind:"warning"|"info"="warning")=>{
+    return new Promise<boolean>(resolve=>{
+      setPendingConfirm(previous=>{
+        if(previous) previous.resolve(false);
+        return {title,message,okLabel,resolve};
+      });
+    });
+  },[]);
   useEffect(()=>{
     const { headlessHost } = useAexusStore.getState();
     if(!isTauri() || headlessHost) return;
@@ -633,7 +669,7 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       setPane(null);
       return;
     }
-    if (document.querySelector("dialog[open]") || showOmniSearch || showShortcuts) {
+    if (document.querySelector("dialog[open],[role=alertdialog]") || showOmniSearch || showShortcuts) {
       finish(t("请先关闭当前对话框","Close the active dialog first")); return;
     }
     if (next === "edit" && !all) { if (loadError) finish(loadError); return; }
@@ -988,7 +1024,7 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       <div className="rv-actions">
         {!alternative && !cram && undo.length > 0 && <button disabled={working} title={t("撤销评分","Undo rating") + (platform === "macos" ? " (⌘Z)" : " (Ctrl+Z)")} onClick={undoRating}><ReviewToolbarGlyph kind="undo"/></button>}
         {!alternative && <>
-        {speech.supported && <span className="rv-speech" role="group" aria-label={names.speech}>
+        {speech.supported && <span className="rv-speech" role="group" aria-label={t("朗读控制","Speech controls")}>
           <button id="review.speech" disabled={!card || !speechStage} data-review-speech={speech.phase} aria-label={speech.phase==="off"?t("朗读卡片","Read card aloud"):t("停止朗读","Stop reading")} title={speech.phase==="off"?t("朗读卡片","Read card aloud"):t("停止朗读","Stop reading")} aria-pressed={speech.phase!=="off"} onClick={speech.toggle}><ReviewToolbarGlyph kind="speech"/></button>
           <span aria-hidden="true"/>
           <button id="review.speech.settings" aria-label={names.speech} title={names.speech} aria-haspopup="dialog" aria-expanded={pane==="speech"} onClick={()=>togglePane("speech")}><StudyCardGlyph kind="chevronDown" size={8.5}/></button>
@@ -1185,5 +1221,15 @@ function Session({ studyId, initialTab, initialDeckName }: { studyId: string | n
       {pane==="export" && <ReviewExportConfiguration initialFormat={exportDefault} initial={deckDialogTarget?.studySetID ?? studyId ?? card?.studySetID ?? null} initialDeck={deckDialogTarget ? deckFilterFromName(deckDialogTarget.deckName) : undefined} t={t} busyChanged={value=>{inFlight.current=value;setWorking(value);}} onClose={()=>{if(!inFlight.current)setPane(null);}}/>}
       {pane==="edit" && (editCard ? <Editor key={editCard.id} card={editCard} t={t} onDirtyChange={setFormDirty} onCancel={closePane} onDelete={deleteCard} onSave={(original,draft)=>saveFields(original,draft,true)}/> : <p>{t("没有选中的卡片","No card selected")}</p>)}
     </Panel>}
+    {pendingConfirm && <div className="rv-shade rv-confirm-shade" onClick={e=>{if(e.target===e.currentTarget)resolveConfirm(false);}}>
+      <div ref={confirmDialogRef} className="rv-panel rv-confirm-dialog" role="alertdialog" aria-modal="true" aria-label={pendingConfirm.title} tabIndex={-1}>
+        <header><strong>{pendingConfirm.title}</strong></header>
+        <p>{pendingConfirm.message}</p>
+        <footer className="rv-confirm-footer">
+          <button type="button" onClick={()=>resolveConfirm(false)}>{t("取消","Cancel")}</button>
+          <button type="button" className="rv-primary" onClick={()=>resolveConfirm(true)}>{pendingConfirm.okLabel}</button>
+        </footer>
+      </div>
+    </div>}
   </main>;
 }

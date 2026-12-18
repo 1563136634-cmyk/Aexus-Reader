@@ -35,8 +35,9 @@ export function useExcerptToolbar(root:RefObject<HTMLElement|null>,hud:RefObject
       const w=bar.offsetWidth,h=bar.offsetHeight;
       const x=Math.max(view.left+8,Math.min(view.right-w-8,center-w/2));
       // The arrow is 7pt high and leaves 10pt between its tip and the text.
-      const above=first-h-17>=base.top+8;
-      const y=Math.max(8,Math.min(view.bottom-h-8,above?first-h-17:last+17)-base.top);
+      const topLimit=Math.max(base.top+8,view.top+8);
+      const above=first-h-17>=topLimit;
+      const y=Math.max(topLimit-base.top,Math.min(view.bottom-h-8,above?first-h-17:last+17)-base.top);
       if(motion&&bar.dataset.anchored&&bar.dataset.above!==String(above)){
         flip?.cancel();
         flip=bar.animate([{transform:"translateY("+(bar.offsetTop-y)+"px)"},{transform:"none"}],

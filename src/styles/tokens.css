@@ -302,3 +302,11 @@ button { padding: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+:root[data-headless-host="true"] *,
+:root[data-headless-host="true"] *::before,
+:root[data-headless-host="true"] *::after {
+  scroll-behavior: auto !important;
+  transition-duration: 0s !important;
+  animation-duration: .01ms !important;
+  animation-iteration-count: 1 !important;
+}

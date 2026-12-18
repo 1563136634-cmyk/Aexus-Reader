@@ -264,6 +264,8 @@ export const useAexusStore = create<AexusStore>((set, get) => ({
     bootstrapTask = Promise.all([api.bootstrap(), hostMode]).then(([state, mode]) => {
       const { settings, theme } = state;
       applyDocumentTheme(theme);
+      if (mode?.headless === true) document.documentElement.dataset.headlessHost = "true";
+      else delete document.documentElement.dataset.headlessHost;
       const path = mode?.mindWorkbookPath;
       set({
         ...state, headlessHost: mode?.headless === true, theme, settings: reviewSettings(settings), ready: true,

@@ -1,7 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { isTauri } from "@tauri-apps/api/core";
-import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { ChevronRight, FileText, LocateFixed, MoreHorizontal, Plus, Search } from "lucide-react";
+import { confirmAction } from "../../api/confirmAction";
 import { HIGHLIGHT_PALETTE, type Sheet, type Topic, type TaskInfo } from "../../types/aexus";
 import { useNativeClipboardActions, type NativeClipboardCommand, type NativeClipboardOwner } from "./useNativeClipboardActions";
 import { useAexusStore } from "../../store/useAexusStore";
@@ -71,8 +70,10 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
   const t=useText(), rows=useMemo(()=>entries(sheet),[sheet]);
   const [query,setQuery]=useState(""), [editing,setEditing]=useState(""), [initialTitle,setInitialTitle]=useState("");
   const [details,setDetails]=useState<string|null>(null), [notes,setNotes]=useState(""), [labels,setLabels]=useState("");
+  const [detailsPos,setDetailsPos]=useState<{left:number;top:number}|null>(null);
   const detailsBaseline=useRef({notes:"",labels:""});
-  const [menu,setMenu]=useState<{id:string;x:number;y:number}|null>(null);
+  const [menu,setMenu]=useState<{id:string;x:number;y:number;anchorRight?:number}|null>(null);
+  const menuRef=useRef<HTMLDivElement>(null);
   const [drop,setDrop]=useState<{id:string;place:"before"|"after"|"into"}|null>(null);
   const panel=useRef<HTMLDivElement>(null), search=useRef<HTMLInputElement>(null), cancelled=useRef(false), typedEntry=useRef(false);
   const focused=useRef(new Map<string,HTMLDivElement>()), term=query.trim().toLocaleLowerCase();
@@ -283,13 +284,25 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
     const target=filtered.find(row=>row.topic.id===topic.id);
     return !target?[]:markedSet.has(target.key)?localSelection:[target];
   }
-  const openMenu = (topic:Topic,x:number,y:number) => {
+  const openMenu = (topic:Topic,x:number,y:number,alignRight=false) => {
     const box=panel.current?.getBoundingClientRect();
     if (!box) return;
     const selection=menuSelection(topic);
     if(selection.length===1)showRow(topic.id,"projection");
     else changeMarked(selection,selection.find(row=>row.topic.id===topic.id));
     const row = rows.find(item => item.topic.id === topic.id);
+    const placeFallback = () => {
+      const estW = 168, estH = 380;
+      const anchorRight = alignRight ? x - box.left : undefined;
+      const rawX = (alignRight ? x - estW : x) - box.left;
+      const rawY = y - box.top;
+      setMenu({
+        id: topic.id,
+        x: Math.max(6, Math.min(rawX, Math.max(6, box.width - estW - 6))),
+        y: Math.max(6, Math.min(rawY, Math.max(6, box.height - estH - 6))),
+        anchorRight,
+      });
+    };
     if (canUseNativeContextMenu() && row) {
       const specs: NativeMenuSpec[] = [];
       const handlers = new Map<string, () => void>();
@@ -325,15 +338,23 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
       }
       void showNativeContextMenu(specs, null).then(result => {
         if (!result.handled) {
-          setMenu({id:topic.id,x:Math.max(4,Math.min(x-box.left,box.width-180)),y:Math.max(4,Math.min(y-box.top,box.height-310))});
+          placeFallback();
           return;
         }
         if (result.selectedId) handlers.get(result.selectedId)?.();
       });
       return;
     }
-    setMenu({id:topic.id,x:Math.max(4,Math.min(x-box.left,box.width-180)),y:Math.max(4,Math.min(y-box.top,box.height-310))});
+    placeFallback();
   };
+  useLayoutEffect(()=>{
+    if(!menu||!menuRef.current||!panel.current)return;
+    const box=panel.current.getBoundingClientRect(), el=menuRef.current.getBoundingClientRect();
+    const maxX=Math.max(6,box.width-el.width-6), maxY=Math.max(6,box.height-el.height-6);
+    const desiredX=menu.anchorRight!==undefined ? menu.anchorRight-el.width : menu.x;
+    const nx=Math.max(6,Math.min(desiredX,maxX)), ny=Math.max(6,Math.min(menu.y,maxY));
+    if(Math.abs(nx-menu.x)>1 || Math.abs(ny-menu.y)>1) setMenu(prev=>prev?{...prev,x:nx,y:ny}:null);
+  },[menu]);
   const openDetails=(topic:Topic)=>{
     setMenu(null);
     if(details===topic.id)return;
@@ -341,12 +362,20 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
     const apply=()=>{
       const nextNotes=topic.notes, nextLabels=topic.labels.join(", ");
       detailsBaseline.current={notes:nextNotes,labels:nextLabels};
+      const box=panel.current?.getBoundingClientRect();
+      const rowRect=focused.current.get(topic.id)?.getBoundingClientRect();
+      if(box && rowRect){
+        const popW=Math.min(290,box.width*0.9), popH=Math.min(310,box.height-16);
+        const left=Math.max(8,Math.min(rowRect.right-box.left-popW,box.width-popW-8));
+        const below=rowRect.bottom-box.top+4;
+        const top=below+popH<=box.height-8 ? below : Math.max(8,Math.min(rowRect.top-box.top-popH-4,box.height-popH-8));
+        setDetailsPos({left,top});
+      } else setDetailsPos(null);
       setDetails(topic.id);setNotes(nextNotes);setLabels(nextLabels);
     };
     if(dirty){
       const msg=t("当前主题备注有未保存的编辑，切换将会放弃修改。确定继续？","The current topic notes have unsaved edits. Switching will discard them. Continue?");
-      if(isTauri()) void confirmDialog(msg,{title:t("放弃未保存的备注","Discard unsaved notes"),kind:"warning",okLabel:t("放弃","Discard"),cancelLabel:t("取消","Cancel")}).then(ok=>{if(ok)apply();});
-      else if(window.confirm(msg)) apply();
+      void confirmAction({title:t("放弃未保存的备注","Discard unsaved notes"),message:msg,kind:"warning",okLabel:t("放弃","Discard"),cancelLabel:t("取消","Cancel")}).then(ok=>{if(ok)apply();});
       return;
     }
     apply();
@@ -499,7 +528,7 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
           {topic.notes&&<small data-expanded={expandedNote===topic.id}>{showText(topic.notes)}</small>}</div>
         {onShowMap&&<button className="mm-tree-locate" aria-label={t("在导图中显示","Show on map")} onClick={()=>onShowMap(topic.id)}><LocateFixed size={14}/></button>}
         <button className="mm-tree-action" aria-label={t("添加子主题","Add subtopic")} onClick={()=>onAddChild(topic.id)}><Plus size={14}/></button>
-        <button className="mm-tree-action" aria-label={t("主题操作","Topic actions")} onClick={e=>{const rect=e.currentTarget.getBoundingClientRect();openMenu(topic,rect.left,rect.bottom);}}><MoreHorizontal size={15}/></button>
+        <button className="mm-tree-action" aria-label={t("主题操作","Topic actions")} onClick={e=>{const rect=e.currentTarget.getBoundingClientRect();openMenu(topic,rect.right,rect.bottom+2,true);}}><MoreHorizontal size={15}/></button>
       </div>;})}
       {projected.filter(row=>row.sheetId!==sheet.id).map(row=><button key={row.key} type="button" className="os-external" role="treeitem" aria-level={row.depth+1}
         aria-selected={markedSet.has(row.key)} data-sheet-id={row.sheetId} data-topic-id={row.topic.id} style={{paddingInlineStart:8+Math.min(row.depth,20)*19}}
@@ -509,7 +538,7 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
       <span>{platform==="macos"
         ? t("↩ 同级  ⇥ 缩进  ⇧⇥ 取消缩进  ⌥↑↓ 排序  ⌘/ 折叠  拖拽移动","↩ Sibling  ⇥ Indent  ⇧⇥ Outdent  ⌥↑↓ Reorder  ⌘/ Fold  Drag to Move")
         : t("Enter 同级  Tab 缩进  Shift+Tab 取消缩进  Alt+↑↓ 排序  Ctrl+/ 折叠  拖拽移动","Enter Sibling  Tab Indent  Shift+Tab Outdent  Alt+↑↓ Reorder  Ctrl+/ Fold  Drag to Move")}</span></footer>
-    {menu&&menuRow&&<div role="menu" className="mm-outline-menu" style={{left:menu.x,top:menu.y}} onMouseDown={e=>e.preventDefault()}>
+    {menu&&menuRow&&<div ref={menuRef} role="menu" className="mm-outline-menu" style={{left:menu.x,top:menu.y}} onMouseDown={e=>e.preventDefault()}>
       <button role="menuitem" onClick={()=>transfer("copy",localSelection,true)}>{t("复制","Copy")}</button>
       <button role="menuitem" disabled={!onEdit||!canRemove(localSelection)} onClick={()=>transfer("cut",localSelection,true)}>{t("剪切","Cut")}</button>
       <button role="menuitem" disabled={!onEdit} onClick={()=>transfer("paste",localSelection,true)}>{t("粘贴","Paste")}</button>
@@ -524,7 +553,7 @@ export function OutlineView({sheet,selectedTopicId,selectedTopicIds,clipboardOwn
       {onShowMap&&<button role="menuitem" onClick={()=>{setMenu(null);onShowMap(menuRow.topic.id);}}>{t("在导图中显示","Show on map")}</button>}
       {onJumpSource&&<button role="menuitem" disabled={!sourcesFor(menuRow.topic).length} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();setMenu(null);onJumpSource(menuRow.topic.id,r);}}>{t("查看原文","Show source")}</button>}
     </div>}
-    {details&&onEdit&&<form className="mm-pop mm-outline-notes" role="dialog" aria-label={t("主题备注","Topic notes")} onSubmit={e=>{
+    {details&&onEdit&&<form className="mm-pop mm-outline-notes" role="dialog" aria-label={t("主题备注","Topic notes")} style={detailsPos ? {left:detailsPos.left,top:detailsPos.top,right:"auto"} : undefined} onSubmit={e=>{
       e.preventDefault();const restore=details;onEdit(s=>{const item=entries(s).find(row=>row.topic.id===details);if(item){item.topic.notes=notes;item.topic.labels=[...new Set(labels.split(/[,，、\n]/).map(x=>x.trim()).filter(Boolean))];}});setDetails(null);focused.current.get(restore)?.focus({preventScroll:true});
     }}><label>{t("备注","Notes")}<textarea autoFocus rows={6} value={notes} onChange={e=>setNotes(e.target.value)}/></label>
       <label>{t("标签","Labels")}<input value={labels} onChange={e=>setLabels(e.target.value)}/></label>
@@ -574,10 +603,11 @@ export function TaskBoardView({sheet,onToggleTask,onEdit,onShowMap,selectedTopic
     return result;
   },[rows]);
   const [query,setQuery]=useState(""),[filter,setFilter]=useState("all"),[scale,setScale]=useState(14);
-  const [sort,setSort]=useState(false),[editId,setEditId]=useState(""),[includeToday,setToday]=useState(false),[dateError,setDateError]=useState("");
+  const [sort,setSort]=useState(false),[editId,setEditId]=useState(""),[taskPos,setTaskPos]=useState<{left:number;top:number}|null>(null),[includeToday,setToday]=useState(false),[dateError,setDateError]=useState("");
   const [draft,setDraft]=useState<TaskEditorDraft>(blankTask), baseline=useRef<TaskEditorDraft>(blankTask());
   const progressEdited=useRef(false);
   const [drag,setDrag]=useState<DragRange|null>(null);
+  const taskPanel=useRef<HTMLDivElement>(null);
   const scroll=useRef<HTMLDivElement>(null);
   const taskFormRef=useRef<HTMLFormElement>(null);
   const tasks=rows.map(r=>r.topic).filter(n=>n.task);
@@ -594,16 +624,25 @@ export function TaskBoardView({sheet,onToggleTask,onEdit,onShowMap,selectedTopic
   const width=Math.min(180000,Math.max(560,days*scale)),unit=width/Math.max(days,Math.ceil(560/scale));
   const stride=Math.max(1,Math.ceil(72/unit));
   const isTaskDirty=()=>Boolean(editId) && (draft.assignee!==baseline.current.assignee||draft.start!==baseline.current.start||draft.due!==baseline.current.due||(progressEdited.current&&draft.progress!==baseline.current.progress));
-  const open=(node:Topic)=>{
+  const open=(node:Topic,anchor?:DOMRect)=>{
     if(editId===node.id)return;
     const applyOpen=()=>{
       const current={...blankTask(),...node.task,progress:progress.get(node.id)??0};
-      baseline.current=current;progressEdited.current=false;setDateError("");setDraft({...current});setEditId(node.id);
+      baseline.current=current;progressEdited.current=false;setDateError("");setDraft({...current});
+      const box=taskPanel.current?.getBoundingClientRect();
+      if(box && anchor){
+        const popW=Math.min(290,box.width*0.9), popH=260;
+        const rawLeft=anchor.left-box.left;
+        const left=Math.max(8,Math.min(rawLeft,box.width-popW-8));
+        const below=anchor.bottom-box.top+4;
+        const top=below+popH<=box.height-8 ? below : Math.max(40,Math.min(anchor.top-box.top-popH-4,box.height-popH-8));
+        setTaskPos({left,top});
+      } else setTaskPos(null);
+      setEditId(node.id);
     };
     if(isTaskDirty()){
       const msg=t("当前任务有未保存的编辑，切换将会放弃修改。确定继续？","The current task has unsaved edits. Switching will discard them. Continue?");
-      if(isTauri()) void confirmDialog(msg,{title:t("放弃未保存的任务编辑","Discard unsaved task edit"),kind:"warning",okLabel:t("放弃","Discard"),cancelLabel:t("取消","Cancel")}).then(ok=>{if(ok)applyOpen();});
-      else if(window.confirm(msg)) applyOpen();
+      void confirmAction({title:t("放弃未保存的任务编辑","Discard unsaved task edit"),message:msg,kind:"warning",okLabel:t("放弃","Discard"),cancelLabel:t("取消","Cancel")}).then(ok=>{if(ok)applyOpen();});
       return;
     }
     applyOpen();
@@ -638,14 +677,14 @@ export function TaskBoardView({sheet,onToggleTask,onEdit,onShowMap,selectedTopic
     if(state.mode==="due")return [state.from,Math.max(state.from,state.to+delta)];
     return [state.from+delta,state.to+delta];
   };
-  return <div className="mm-detail mm-task-detail">
+  return <div ref={taskPanel} className="mm-detail mm-task-detail">
     <header className="mm-tools"><strong>{tasks.length} {t("项任务","tasks")}</strong>
       <select aria-label={t("任务筛选","Task filter")} value={filter} onChange={e=>setFilter(e.target.value)}>{[["all","全部","All"],["open","未完成","Open"],["done","已完成","Done"],["unscheduled","未排期","Unscheduled"]].map(([id,zh,en])=><option key={id} value={id}>{t(zh,en)}</option>)}</select>
       <input type="search" value={query} aria-label={t("搜索任务","Search tasks")} onChange={e=>setQuery(e.target.value)} placeholder={t("搜索任务或负责人","Find tasks or assignees")}/>
       <button onClick={()=>setSort(!sort)} aria-pressed={sort}>{t("截止日期","Due")}</button>
       <select aria-label={t("时间轴刻度","Timeline scale")} value={scale} onChange={e=>setScale(+e.target.value)}><option value={32}>{t("日","Day")}</option><option value={14}>{t("周","Week")}</option><option value={5}>{t("月","Month")}</option></select>
       <button onClick={()=>{setToday(true);requestAnimationFrame(()=>scroll.current?.querySelector(".mm-today")?.scrollIntoView({block:"nearest",inline:"center"}));}}>{t("今天","Today")}</button>
-      {onEdit&&<button onClick={()=>open(tracked)}><Plus size={14}/>{t("追踪主题","Track topic")}</button>}
+      {onEdit&&<button onClick={e=>open(tracked,e.currentTarget.getBoundingClientRect())}><Plus size={14}/>{t("追踪主题","Track topic")}</button>}
     </header>
     {tasks.length?<div className="mm-timeline" ref={scroll}><div style={{minWidth:width+232}}>
       <div className="mm-taskrow"><strong>{t("主题 / 负责人","Topic / Assignee")}</strong><div className="mm-track" style={{width}}>
@@ -657,9 +696,9 @@ export function TaskBoardView({sheet,onToggleTask,onEdit,onShowMap,selectedTopic
         const a=span[0],b=span[1];
         return <div key={n.id} className="mm-taskrow"><div className="mm-tasklabel">
           <input type="checkbox" checked={p>=100} aria-label={t("完成任务","Complete task")} onChange={()=>apply(n.id,{progress:p>=100?0:100})}/>
-          <button onClick={()=>open(n)} title={paths.get(n.id)}>{n.title}<small>{n.task?.assignee} · {p}%</small></button></div>
+          <button onClick={e=>open(n,e.currentTarget.getBoundingClientRect())} title={paths.get(n.id)}>{n.title}<small>{n.task?.assignee} · {p}%</small></button></div>
           <div className="mm-track" style={{width}}>{a!==null&&b!==null?<button className="mm-interval" style={{left:(a-start)*unit,width:Math.max(8,(b-a+1)*unit)}} title={iso(a)+" — "+iso(b)}
-            aria-label={n.title+" "+iso(a)+" — "+iso(b)} onDoubleClick={()=>open(n)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open(n);}}}
+            aria-label={n.title+" "+iso(a)+" — "+iso(b)} onDoubleClick={e=>open(n,e.currentTarget.getBoundingClientRect())} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open(n,e.currentTarget.getBoundingClientRect());}}}
             onPointerDown={e=>{if(!onEdit||e.button!==0||from===null||to===null)return;
               const edge=(e.target as HTMLElement).closest<HTMLElement>("[data-edge]")?.dataset.edge;
               const mode=edge==="start"||edge==="due"?edge:"move";e.currentTarget.setPointerCapture(e.pointerId);
@@ -676,14 +715,14 @@ export function TaskBoardView({sheet,onToggleTask,onEdit,onShowMap,selectedTopic
               }
               setDrag(null);
             }}><i style={{width:p+"%"}}/>{onEdit&&<><span data-edge="start"/><span data-edge="due"/></>}</button>
-            :<button onClick={()=>open(n)}>{t("未排期","Unscheduled")}</button>}</div></div>;
+            :<button onClick={e=>open(n,e.currentTarget.getBoundingClientRect())}>{t("未排期","Unscheduled")}</button>}</div></div>;
       })}
       {!filtered.length&&<p className="mm-empty">{t("没有符合条件的任务","No matching tasks")}</p>}</div></div>
       :<div className="mm-empty">{t("当前画布暂无任务","No tasks in this sheet")}</div>}
     {editId&&(()=>{
       const taskDirty=draft.assignee!==baseline.current.assignee||draft.start!==baseline.current.start||draft.due!==baseline.current.due||(progressEdited.current&&draft.progress!==baseline.current.progress);
       const closeTaskPop=()=>{const host=taskFormRef.current?.closest<HTMLElement>(".mm-workspace");setDateError("");setEditId("");host?.focus({preventScroll:true});};
-      return <form ref={taskFormRef} noValidate role="dialog" aria-label={t("编辑任务","Edit task")} className="mm-pop mm-task-pop" data-task-dirty={taskDirty?"true":undefined} onSubmit={e=>{e.preventDefault();const host=e.currentTarget.closest<HTMLElement>(".mm-workspace");if(save())host?.focus({preventScroll:true});}}
+      return <form ref={taskFormRef} noValidate role="dialog" aria-label={t("编辑任务","Edit task")} className="mm-pop mm-task-pop" data-task-dirty={taskDirty?"true":undefined} style={taskPos ? {left:taskPos.left,top:taskPos.top,right:"auto"} : undefined} onSubmit={e=>{e.preventDefault();const host=e.currentTarget.closest<HTMLElement>(".mm-workspace");if(save())host?.focus({preventScroll:true});}}
       onKeyDown={e=>{if(!e.nativeEvent.isComposing&&e.keyCode!==229&&e.key==="Escape"){e.stopPropagation();e.preventDefault();closeTaskPop();}}}>
       <strong>{rows.find(r=>r.topic.id===editId)?.topic.title}</strong>
       {onEdit&&<><label>{t("负责人","Assignee")}<input autoFocus value={draft.assignee} onChange={e=>setDraft({...draft,assignee:e.target.value})}/></label>

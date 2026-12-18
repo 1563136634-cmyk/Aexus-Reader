@@ -60,7 +60,7 @@
 .mm-menu,.mm-searchbox,.mm-pop{position:absolute;z-index:12;padding:6px;background:var(--card-bg);color:var(--primary-text);border:1px solid var(--divider);border-radius:10px;box-shadow:0 8px 28px #0003}
 .mm-menu,.mm-searchbox{right:10px;top:34px;min-width:175px}
 .study-shell .mm-more-menu{box-sizing:border-box;padding:0;min-width:min(220px,calc(100% - 20px));max-width:calc(100% - 20px);max-height:calc(100% - 42px);overflow:auto;overflow-wrap:anywhere}
-.mm-menu button,.mm-searchbox section button{display:block;width:100%;padding:7px 9px;border:0;background:transparent;text-align:start;font-size:12px}
+.mm-menu:not(.mm-more-menu) button,.mm-searchbox section button{display:block;width:100%;padding:7px 9px;border:0;background:transparent;text-align:start;font-size:12px}
 .mm-workspace button:disabled,.mm-detail button:disabled{cursor:default;opacity:.45}
 .mm-searchbox>div{display:flex;align-items:center;gap:6px}.mm-searchbox input{flex:1;min-width:0;border:0;background:transparent;color:inherit}
 .mm-searchbox{width:min(300px,94%)}.mm-searchbox section{overflow-y:auto;max-height:200px}

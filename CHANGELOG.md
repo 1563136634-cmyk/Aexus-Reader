@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.11] - 2026-12-18
+
+- **New Pure Black-and-White Book-R App Icon**: Updated the macOS & Windows application icon (`src-tauri/icons/*` & `assets/app-icon.png`) to a crisp pure `#000000` on 100% opaque `#FFFFFF` full-bleed Book-R emblem with Aexus-Note-style center fold depth, eliminating macOS Tahoe frosted Liquid Glass blur.
+- **Pixel-Accurate Popover Anchoring, Opaque Menus & Card Polish (`MISS-15`)**:
+  - Anchored Study Split Layout (`分栏布局`) flush beneath its top-right trigger and anchored Study Reader Display (`阅读显示与外观`) flush to the top-right of the PDF pane; widened Study Set switcher switches to eliminate right-edge touch.
+  - Switched Library Action Menus to opaque `--card-elevated` surfaces with zero light-mode bleed-through; made Library sidebar collapse snappy (`160ms`, `0px`) with instant active-row highlight transitions.
+  - Eliminated light-theme rounded white card subpixel corner artifacts across Library cards, Review deck covers, and Review flashcards.
+  - Fixed Reader excerpt HUD (`.ar-excerpt-hud`) and overflow menu (`.ar-excerpt-menu`) top-of-viewport clamping and unconstrained content measurement so they never overlap the reader toolbar/titlebar or truncate items.
+  - Fixed Mind Map `更多` menu single-row horizontal layout (preventing vertical stacking & bottom-edge icon slicing), reserved bottom zoom-HUD & sheetbar insets in `fitCamera` / `centerOn` / auto-reveal so newly committed freehand graphic nodes are never clipped behind bottom bars, anchored Outline `...` / `编辑备注和标签` / Tasks `编辑任务` popups directly beside clicked rows with full-width unclipped textareas, and expanded `大纲筛选` height to show color swatches cleanly.
+- **In-App Review Unsaved-Edit Confirmation & Review Polish**: Replaced native dialog plugin prompts in Review unsaved-edit guards with a themed, focus-trapped in-app confirmation modal (`role="alertdialog"`) with exact focus restoration; separated Speech Settings (`朗读设置`) hit target from Play; added explicit field labels to the Card Editor; and top-aligned the Review `文档` (`原文对照`) PDF pane.
+- **Architecture & Performance Hardening**: Stabilized global window/document listeners and `GraphSurface` `cameraRef` via latest-handler refs to eliminate per-render listener churn; skipped `.study-stage` split-variable mutations in `menuContext` `MutationObserver`; narrowed `DocumentReaderPane` `pdfScope` dependencies and adopted `adoptCommittedStudy` in ink-layer/rule/notebook updates; and optimized `media_preview` path verification with a targeted SQL column query outside filesystem `canonicalize()` locks.
+
 ## [1.0.10] - 2026-12-15
 
 - **Persistent Freehand Lasso & Rectangle Selection Overlay After Mouse Release (`MISS-14`)**: Fixed the bug where drawing a freehand lasso (`lassoExcerpt`) or rectangle (`rectExcerpt` / `ocrBox`) selection vanished the instant you released the mouse button while the excerpt HUD remained open; the exact closed freehand contour or dashed rectangle now stays cleanly visible on the page with zero flicker across async cropping/OCR until committed, cleared (`清除选区` / `Escape` / outside click), or replaced by switching tools.

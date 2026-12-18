@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { BarChart3, Brackets, ChevronRight, Trash2 } from "lucide-react";
-import { isTauri } from "@tauri-apps/api/core";
-import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
+import { confirmAction } from "../../api/confirmAction";
 import { api } from "../../api/tauri";
 import { HIGHLIGHT_PALETTE, type Flashcard, type ReviewLog, type ReviewStats } from "../../types/aexus";
 import { splitClozes, useResource, type Translate } from "./ReviewContent";
@@ -108,22 +107,24 @@ export function Editor({ card, onSave, onCancel, onDelete, onDirtyChange, t }: {
     const message = t("删除这张复习卡片？", "Delete this review card?") + "\n\n" + (original.frontTitle || original.frontPrompt);
     setFailure(""); setPending(true);
     try {
-      const confirmed = isTauri() ? await confirmDialog(message, {title:t("删除卡片","Delete card"), kind:"warning", okLabel:t("删除","Delete"), cancelLabel:t("取消","Cancel")}) : window.confirm(message);
+      const confirmed = await confirmAction({title:t("删除卡片","Delete card"), message, kind:"warning", okLabel:t("删除","Delete"), cancelLabel:t("取消","Cancel")});
       if (confirmed && target?.isConnected) await onDelete(original);
     } catch (error) { setFailure(String(error)); }
     finally { setPending(false); }
   }
   const modeName = (m:Flashcard["questionMode"]) => t(modeNames[m][0],modeNames[m][1]);
   return <form ref={form} className="rv-form-fields" data-card-id={card.id} onSubmit={submit}><fieldset disabled={pending}>
-    <div className="rv-form-row rv-deck-mode"><input aria-label={t("复习卡片组","Review deck")} placeholder={t("未命名卡片组","Untitled deck")} value={deck} onChange={e=>setDeck(e.target.value)}/>
-      <select aria-label={t("制卡模板","Question type")} value={mode} onChange={e=>setMode(e.target.value as Flashcard["questionMode"])}>
-        {(Object.keys(modeNames) as Flashcard["questionMode"][]).map(m=><option key={m} value={m}>{modeName(m)}</option>)}</select></div>
-    <input aria-label={t("标题","Title")} placeholder={t("正面标题（问题）","Front title (question)")} value={title} onChange={e=>setTitle(e.target.value)}/>
+    <div className="rv-form-row rv-deck-mode">
+      <label className="rv-field-grow"><span>{t("卡片组","Deck")}</span><input aria-label={t("复习卡片组","Review deck")} placeholder={t("未命名卡片组","Untitled deck")} value={deck} onChange={e=>setDeck(e.target.value)}/></label>
+      <label className="rv-field-mode"><span>{t("题型","Type")}</span><select aria-label={t("制卡模板","Question type")} value={mode} onChange={e=>setMode(e.target.value as Flashcard["questionMode"])}>
+        {(Object.keys(modeNames) as Flashcard["questionMode"][]).map(m=><option key={m} value={m}>{modeName(m)}</option>)}</select></label>
+    </div>
+    <label><span>{t("正面标题","Front title")}</span><input aria-label={t("标题","Title")} placeholder={t("正面标题（问题）","Front title (question)")} value={title} onChange={e=>setTitle(e.target.value)}/></label>
     {cloze ? <><ClozeKeyword source={markup || back} apply={setMarkup} t={t}/>
-      <textarea className="rv-cloze-text" aria-label={t("问题 / 挖空","Question / cloze")} value={markup} onChange={e=>setMarkup(e.target.value)}/></> :
-      <input aria-label={t("正面提问正文","Front question")} value={prompt} onChange={e=>setPrompt(e.target.value)}/>}
-    <textarea className="rv-back-text" aria-label={t("答案","Answer")} placeholder={t("背面完整答案与解析…","Full answer and explanation…")} value={back} onChange={e=>setBack(e.target.value)}/>
-    <input aria-label={t("标签（以空格分隔）","Tags (space-separated)")} placeholder={t("#标签（以空格分隔）","#Tags (space-separated)")} value={tags} onChange={e=>setTags(e.target.value)}/>
+      <label><span>{t("问题 / 挖空","Question / cloze")}</span><textarea className="rv-cloze-text" aria-label={t("问题 / 挖空","Question / cloze")} value={markup} onChange={e=>setMarkup(e.target.value)}/></label></> :
+      <label><span>{t("正面提问","Front question")}</span><input aria-label={t("正面提问正文","Front question")} value={prompt} onChange={e=>setPrompt(e.target.value)}/></label>}
+    <label><span>{t("背面答案","Answer")}</span><textarea className="rv-back-text" aria-label={t("答案","Answer")} placeholder={t("背面完整答案与解析…","Full answer and explanation…")} value={back} onChange={e=>setBack(e.target.value)}/></label>
+    <label><span>{t("标签","Tags")}</span><input aria-label={t("标签（以空格分隔）","Tags (space-separated)")} placeholder={t("#标签（以空格分隔）","#Tags (space-separated)")} value={tags} onChange={e=>setTags(e.target.value)}/></label>
     <CardColors value={color} change={setColor} t={t}/>
     {failure && <p role="alert">{failure}</p>}
     {hasExternalChange && <details open><summary>{t("卡片在其他位置已被修改","Card changed elsewhere")}</summary>

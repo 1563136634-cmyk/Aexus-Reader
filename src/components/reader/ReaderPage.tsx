@@ -154,7 +154,7 @@ export function ReaderPage(props: PageProps) {
   const {paintKey,tile,tileUrl,tileGeneration,tileError,spans,textStatus,textGeneration,textError}=
     usePdfPageContent(doc,index,generation,retry,theme,Boolean(props.activePdfPage),size.w,size.dpr,paper,image,
       value=>props.onRatio?.(value.pageHeightPt/value.pageWidthPt,value.pageWidthPt,value.pageHeightPt,tileAffine(value)),onError);
-  useLayoutEffect(()=>{measurePaper();},[tile,props.children]);
+  useLayoutEffect(()=>{measurePaper();},[tile]);
   useLayoutEffect(()=>{if(!isPdf && size.w>0 && size.h>0)props.onRatio?.(size.h/size.w,size.w,size.h);},[isPdf,size.w,size.h]);
   const displayToPage=tileAffine(tile);
   const w=tile?.pageWidthPt || size.w || 1, h=tile?.pageHeightPt || size.h || 1;

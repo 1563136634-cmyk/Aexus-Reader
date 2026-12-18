@@ -474,9 +474,7 @@ fn media_preview(path: &str, db: &AexusDatabase) -> CmdResult<(Vec<u8>, &'static
         .filter_map(|root| root.canonicalize().ok()).any(|root| file.starts_with(root));
     if !owned {
         // Native imports may still point to an external document or its registered cover.
-        let documents = db.list_documents(true).map_err(map_err)?;
-        let registered = documents.iter().flat_map(|d| std::iter::once(&d.file_path).chain(d.cover_image_path.as_ref()))
-            .any(|name| Path::new(name).canonicalize().is_ok_and(|p| p == file));
+        let registered = db.has_registered_document_path(&file).map_err(map_err)?;
         if !registered { return Err("文件不属于当前资料库".into()); }
     }
     let source = std::fs::File::open(&file).map_err(map_err)?;

@@ -266,8 +266,14 @@ export function GraphSurface(props:GraphSurfaceProps) {
   const fit=()=>{if(bounds){showZoom();manual.current=false;changeCamera(fitCamera(bounds,usable,size.height,undefined),true);}};
   function centerOn(node:LayoutNode|undefined){
     if(!node){fit();return;}
-    const scale=presentedCamera().scale;
-    manual.current=true;changeCamera({scale,x:usable/2-(node.x+node.width/2)*scale,y:Math.max(1,size.height-24)/2-(node.y+node.height/2)*scale},true);
+    const topInset = Math.min(36, Math.max(12, size.height * 0.05));
+    const bottomInset = Math.min(76, Math.max(24, size.height * 0.12));
+    const usableH = Math.max(1, size.height - topInset - bottomInset);
+    const currentScale = presentedCamera().scale;
+    const scale = node.height * currentScale > usableH - 16
+      ? clampZoom(Math.min(currentScale, Math.max(0.35, (usableH - 24) / Math.max(1, node.height))))
+      : currentScale;
+    manual.current=true;changeCamera({scale,x:usable/2-(node.x+node.width/2)*scale,y:topInset+usableH/2-(node.y+node.height/2)*scale},true);
   }
   useLayoutEffect(()=>{
     const element=host.current;if(!element)return;
@@ -329,10 +335,8 @@ export function GraphSurface(props:GraphSurfaceProps) {
     }
     frame.current={key,width:usable,height:size.height};
   },[layout,bounds,usable,size,sheet.id,sheet.skeleton,sheet.root.id,index,selectedTopicId,nodes,changeCamera]);
-  useLayoutEffect(()=>{
-    const ref=props.cameraRef;
-    if(!ref)return;
-    if(!layout||!bounds||size.width<=0||size.height<=0){ref.current=null;return;}
+  const cameraApiRef = useRef<GraphCameraHandle | null>(null);
+  cameraApiRef.current = (!layout || !bounds || size.width <= 0 || size.height <= 0) ? null : ((): GraphCameraHandle => {
     function matchingPaint() {
       const record=lastPaint.current;
       if(props.layoutReady===false||!record||record.sceneKey!==sceneKey||!mediaReady||!canvas.current||record.sheet!==sheet||record.targetLayout!==layout||record.images!==images||
@@ -355,7 +359,7 @@ export function GraphSurface(props:GraphSurfaceProps) {
         editorFrameX:origin&&rect?rect.x-origin.x:0,editorFrameY:origin&&rect?rect.y-origin.y:0,editorFrameWidth:rect?.width??0,editorFrameHeight:rect?.height??0,
         minimapX:origin&&mini?mini.x-origin.x:0,minimapY:origin&&mini?mini.y-origin.y:0,minimapWidth:mini?.width??0,minimapHeight:mini?.height??0};
     }
-    ref.current={
+    return {
       telemetry(){
         const frame=lastPaint.current,c=frame&&frame.targetCamera===camera.current?frame.view:camera.current,visible={x:-c.x/c.scale,y:-c.y/c.scale,width:usable/c.scale,height:size.height/c.scale};
         const painted=matchingPaint(),visibleNodeIDs:string[]=[],visibleSelectedNodeIDs:string[]=[];
@@ -421,8 +425,38 @@ export function GraphSurface(props:GraphSurfaceProps) {
       },
       zoomTo(scale){if(Number.isFinite(scale)&&scale>0)zoomTo(scale,commandAnchor());}
     };
+  })();
+  const hasCameraSurface = Boolean(layout && bounds && size.width > 0 && size.height > 0);
+  useLayoutEffect(()=>{
+    const ref=props.cameraRef;
+    if(!ref)return;
+    if(!hasCameraSurface){ref.current=null;return;}
+    ref.current={
+      telemetry:()=>cameraApiRef.current!.telemetry(),
+      fit:()=>cameraApiRef.current!.fit(),
+      canvasAction:(...args)=>cameraApiRef.current!.canvasAction(...args),
+      motion:{
+        begin:()=>cameraApiRef.current!.motion.begin(),
+        end:()=>cameraApiRef.current!.motion.end(),
+        state:()=>cameraApiRef.current!.motion.state(),
+        decorations:()=>cameraApiRef.current!.motion.decorations(),
+        tick:(...args)=>cameraApiRef.current!.motion.tick(...args),
+      },
+      hoverDamage:()=>cameraApiRef.current!.hoverDamage(),
+      revokeEditor:()=>cameraApiRef.current!.revokeEditor(),
+      commitEditor:()=>cameraApiRef.current!.commitEditor(),
+      editingTopic:()=>cameraApiRef.current!.editingTopic(),
+      hasPendingInput:()=>cameraApiRef.current!.hasPendingInput(),
+      branchClipboard:(...args)=>cameraApiRef.current!.branchClipboard(...args),
+      replayLayoutFrames:()=>cameraApiRef.current!.replayLayoutFrames(),
+      setMinimap:(open)=>cameraApiRef.current!.setMinimap(open),
+      sceneGeometry:()=>cameraApiRef.current!.sceneGeometry(),
+      benchmarkRender:(...args)=>cameraApiRef.current!.benchmarkRender(...args),
+      center:(id)=>cameraApiRef.current!.center(id),
+      zoomTo:(scale)=>cameraApiRef.current!.zoomTo(scale),
+    };
     return ()=>{ref.current=null;};
-  });
+  },[props.cameraRef,hasCameraSurface]);
   const preFilter=useRef<{sheetId:string;camera:Camera;manual:boolean}|null>(null);
   const previousMatches=useRef<ReadonlySet<string>|null>(null),pendingFilterFit=useRef(false);
   const wasFocused=useRef(!!props.focused);
@@ -483,7 +517,8 @@ export function GraphSurface(props:GraphSurfaceProps) {
       if(length>limit-2*inset)return (limit-length)/2-start;
       return Math.max(inset-start,Math.min(0,limit-inset-start-length));
     }
-    const dx=reveal(p.x,node.width*c.scale,usable),dy=reveal(p.y,node.height*c.scale,Math.max(1,size.height-24));
+    const bottomInset=Math.min(76,Math.max(24,size.height*0.12));
+    const dx=reveal(p.x,node.width*c.scale,usable),dy=reveal(p.y,node.height*c.scale,Math.max(1,size.height-bottomInset));
     if(Math.abs(dx)>.5||Math.abs(dy)>.5){
       manual.current=true;
       changeCamera({...c,x:c.x+dx,y:c.y+dy},true);

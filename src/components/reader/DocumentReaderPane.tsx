@@ -22,7 +22,7 @@ import { acquirePdfTileUrl } from "../../api/pdfRaster";
 import { finishPresentation } from "../../store/presentationAck";
 import { useText } from "../../store/i18n";
 import { leaveNotebookFor } from "../../store/useNotebookSession";
-import { useAexusStore } from "../../store/useAexusStore";
+import { adoptCommittedStudy, useAexusStore } from "../../store/useAexusStore";
 import type { AexusDocument, CodableRect, Excerpt, PageAnnotation, ParsedEpub, PdfExtendedNote, PdfReadingFold, ReaderToolMode, TocItem } from "../../types/aexus";
 import { NotePaper, type PaperNote } from "./NotePaper";
 import type { ReaderOrganizerHost } from "./useReaderOrganizer";
@@ -453,7 +453,9 @@ function ReaderSession(props:Props){
     const session=await folds.prepare(value.id,value,owns);
     return session?{commit:(next,authorize)=>folds.savePrepared(session,next,authorize,true)}:null;
   }
-  const pdfScope=useMemo(()=>({}),[db,doc.id,doc.filePath,doc.fileSize,doc.virtualPDF,doc.smartCropEnabled,doc.pdfReadingFolds,folds.previewed,reload,theme,settings]);
+  const pdfPreserveImages=settings["reader.preserve-image-colors"];
+  const pdfBrightness=settings["reader.brightness"];
+  const pdfScope=useMemo(()=>({}),[db,doc.id,doc.filePath,doc.fileSize,doc.virtualPDF,doc.smartCropEnabled,doc.pdfReadingFolds,folds.previewed,reload,theme,pdfPreserveImages,pdfBrightness]);
   const tocImport=useReaderTocImport({document:doc,studySetID:study,scopeKey:tocScope,toc,colorIndex:color,
     perform:props.onImportTOC,exclusive,toast});
   const tocEditing=useReaderTocEditing({document:doc,scopeKey:tocScope,owner:selectionOwner,toc,exclusive,
@@ -1474,7 +1476,7 @@ function ReaderSession(props:Props){
           ...(latest.inkLayersByDocument ?? {}),
           [doc.id]: mutateLayers(latest.inkLayersByDocument?.[doc.id]),
         },
-      })).then(() => useAexusStore.getState().refreshLibrary()).catch(report);
+      })).then(saved => { if (!adoptCommittedStudy(saved, db)) return useAexusStore.getState().refreshLibrary(); }).catch(report);
       return;
     }
     void change(d => ({ ...d, inkLayers: mutateLayers(d.inkLayers) }));
@@ -1577,7 +1579,7 @@ function ReaderSession(props:Props){
     {menu==="pen" && <ReaderPenBox doc={doc} page={page} canUndo={inkHistory.canUndo} undo={()=>void inkHistory.undo()}
       tool={toolMode} tools={supportedReaderTools(doc.format)} color={color} onTool={props.onToolChange} onColor={props.onSelectColor}
       close={()=>setMenu(null)} layers={layerControls} studyRules={currentStudy} bindInk={!!props.getFocusedTopicId}
-      toggleRule={key=>void updateStudy(study,latest=>({[key]:!latest[key]})).then(()=>useAexusStore.getState().refreshLibrary()).catch(report)}/>}
+      toggleRule={key=>void updateStudy(study,latest=>({[key]:!latest[key]})).then(saved => { if (!adoptCommittedStudy(saved, db)) return useAexusStore.getState().refreshLibrary(); }).catch(report)}/>}
     {error && <div role="alert" className="ar-reader-error"><span>{error}</span><button onClick={()=>{setError("");setReload(n=>n+1);}}>{t("重试","Retry")}</button><button onClick={()=>setError("")} title={t("关闭","Close")}><X size={12}/></button></div>}
     {organizer?.tab && <ReaderOrganizerContent host={organizer} doc={doc} study={study} scope={tocScope}
       tab={organizer.tab} toc={toc} ink={ink} excerpts={excerpts} recalling={settings["excerpt.recall-mask"]==="true"}

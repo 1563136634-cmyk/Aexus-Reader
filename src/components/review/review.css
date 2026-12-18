@@ -35,7 +35,8 @@
 .rv-paper-stage,.rv-ratings{width:82%}
 .rv-paper-stage{position:relative;min-height:164px;flex:1;perspective:2000px;--rv-shadow-rest:rgb(0 0 0 / 8%);--rv-shadow-peak:rgb(0 0 0 / 20%)}
 :is([data-theme=darkBlack],[data-theme=softGray]) .rv-paper-stage{--rv-shadow-rest:rgb(0 0 0 / 24%);--rv-shadow-peak:rgb(0 0 0 / 38%)}
-.rv-paper,.rv-outgoing{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden;border-radius:6px;box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--card-border) 65%,transparent),var(--shadow-card);background:var(--card-elevated);backface-visibility:hidden;user-select:text}
+.rv-paper,.rv-outgoing{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden;border-radius:6px;border:1px solid color-mix(in srgb,var(--card-border) 62%,transparent);background-clip:padding-box;box-shadow:var(--shadow-card);background:var(--card-elevated);user-select:text}
+.rv-outgoing{backface-visibility:hidden}
 .rv-paper-scroll{flex:1;min-height:0;overflow:auto;padding:12px 28px 28px}
 .rv-corners{height:34px;flex:none;display:flex;align-items:center;justify-content:space-between;padding-inline:12px}
 .rv-corners button{color:var(--secondary-text);width:28px;height:28px;padding:0}
@@ -108,7 +109,7 @@
 .rv-source-book>nav button{padding:2px}.rv-source-book>nav .rv-page-anchor{font-weight:600;font-variant-numeric:tabular-nums;padding:1px 5px;border-radius:4px;color:var(--secondary-text)}.rv-source-book>nav .rv-page-anchor.is-anchor{color:var(--accent)}
 .rv-dual-divider{flex:none;height:26px;display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--toolbar-bg);border-top:.5px solid var(--divider);border-bottom:.5px solid var(--divider);font-size:11px;font-weight:600;color:var(--secondary-text)}
 .rv-source-scroll{overflow:auto;flex:1;min-height:0;background:var(--reader-backdrop);padding:10px}
-.rv-source-page{min-height:100%;min-width:100%;width:100%;display:flex;flex-direction:column;justify-content:safe center;align-items:flex-start}
+.rv-source-page{min-height:100%;min-width:100%;width:100%;display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start}
 .rv-pdf,.rv-image{position:relative;flex:none;margin-inline:auto;border-radius:5px;box-shadow:var(--shadow-paper);overflow:hidden}
 .rv-pdf img{width:100%;display:block}
 .rv-pdf>svg{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
@@ -159,6 +160,16 @@
 .rv-empty button:hover:enabled,.rv-workspace .rv-primary:hover:enabled{background:var(--primary-btn-bg);color:var(--primary-btn-fg);filter:brightness(1.07)}
 .rv-error{display:flex;gap:8px;align-items:center;justify-content:center;padding:5px 12px;background:var(--sidebar-bg);color:var(--danger-text);overflow-wrap:anywhere}
 .rv-shade{position:absolute;inset:0;z-index:100;display:grid;place-items:center;background:var(--modal-scrim);padding:12px}
+.rv-confirm-shade{z-index:160}
+.rv-confirm-dialog{width:min(360px,100%);gap:12px}
+.rv-confirm-dialog header strong{font-size:14px}
+.rv-confirm-dialog p{font-size:12.5px;line-height:1.5;white-space:pre-wrap}
+.rv-confirm-footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:2px}
+.rv-confirm-footer button,.rv-confirm-footer button.rv-primary{box-sizing:border-box;height:28px;min-height:28px;padding:0 12px;font-size:12px}
+.rv-confirm-footer button:not(.rv-primary){background:var(--subtle-surface);border:.5px solid var(--divider);color:var(--primary-text)}
+.rv-confirm-footer button:not(.rv-primary):hover:enabled{background:var(--hover-fill)}
+.rv-deck-mode .rv-field-grow{flex:1;min-width:0}
+.rv-deck-mode .rv-field-mode{flex:0 0 116px}
 .rv-panel{width:min(420px,100%);max-height:90%;overflow:auto;display:flex;flex-direction:column;gap:12px;background:var(--card-elevated);box-shadow:var(--shadow-popover);border:.5px solid var(--card-border);border-radius:12px;outline:none;padding:15px}
 .rv-panel[data-review-surface=filter]{width:min(260px,100%);max-height:100%;padding:0;gap:0;overflow:hidden}
 .rv-panel[data-review-surface=filter]>header,.rv-panel[data-review-surface=filter]>footer{box-sizing:border-box;min-height:40px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 10px}

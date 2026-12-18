@@ -5,7 +5,7 @@ import { exportFilename } from "../../api/studyExport";
 import { useText } from "../../store/i18n";
 import { canUseNativeContextMenu, showNativeContextMenu } from "../../api/nativeContextMenu";
 import { displayForFormat, persistReaderDisplay } from "../reader/readerDisplay";
-import { useAexusStore } from "../../store/useAexusStore";
+import { adoptCommittedStudy, useAexusStore } from "../../store/useAexusStore";
 import { dispatchLiveCommand } from "../../store/liveCommands";
 import type { AexusDocument, StudySet } from "../../types/aexus";
 import { isDarkTheme } from "../../types/themePresets";
@@ -45,7 +45,8 @@ function AttachedNotebookControl({ document, study, referenceID, onShow, onClose
     finally { if (alive.current) setBusy(false); }
   }
   async function refresh(next: StudySet, open: boolean) {
-    await useAexusStore.getState().refreshLibrary();
+    const store = useAexusStore.getState();
+    if (!adoptCommittedStudy(next, store.dbPath)) await store.refreshLibrary();
     if (open && alive.current) {
       const attached = next.attachedNotebooks?.find(item => item.sourceDocumentID === document.id || item.notebookDocumentID === document.id);
       if (attached) onShow(attached.sourceDocumentID, attached.notebookDocumentID);

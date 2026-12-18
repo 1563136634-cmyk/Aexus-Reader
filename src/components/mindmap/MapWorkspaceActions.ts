@@ -392,9 +392,9 @@ export function useMapWorkspaceActions(owner: Owner) {
   const scope = useContext(StandaloneOwnerContext);
   useLayoutEffect(() => { latest.current = owner; });
   useLayoutEffect(() => {
-    const host = owner.host();
-    if (!host) return;
     const onKey = (event: KeyboardEvent) => {
+      const host = latest.current.host();
+      if (!host || !(event.target instanceof Node) || !host.contains(event.target)) return;
       if (forwarded.has(event) || event.defaultPrevented || event.key !== "Escape" || event.isComposing || event.keyCode === 229 ||
           latest.current.composing() || event.target instanceof Element && event.target.closest('[data-composing="true"]') ||
           event.metaKey || event.altKey || event.ctrlKey || event.shiftKey || (scope && !scope.active())) return;
@@ -405,9 +405,9 @@ export function useMapWorkspaceActions(owner: Owner) {
       // The normal mode controller reports failures in the workspace.
       if (result.dispatched) void result.dispatched.catch(error => console.error(error));
     };
-    host.addEventListener("keydown",onKey,true);
-    return () => host.removeEventListener("keydown",onKey,true);
-  });
+    document.addEventListener("keydown",onKey,true);
+    return () => document.removeEventListener("keydown",onKey,true);
+  }, [scope]);
 
   useLiveCommands(request => {
     const prefix = "mind.replay-";

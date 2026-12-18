@@ -163,6 +163,43 @@ impl AexusDatabase {
         })
     }
 
+    pub fn has_registered_document_path(&self, canonical_target: &std::path::Path) -> Result<bool> {
+        let target_str = canonical_target.to_string_lossy().into_owned();
+        let candidates: Vec<String> = self.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT file_path, json_extract(payload_json, '$.coverImagePath') FROM documents",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                ))
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                let (file_path, cover_path) = row?;
+                if !file_path.is_empty() {
+                    out.push(file_path);
+                }
+                if let Some(cover) = cover_path {
+                    if !cover.is_empty() {
+                        out.push(cover);
+                    }
+                }
+            }
+            Ok(out)
+        })?;
+        // Check exact matches before running filesystem canonicalize outside the DB lock.
+        if candidates.iter().any(|c| c == &target_str) {
+            return Ok(true);
+        }
+        Ok(candidates.iter().any(|c| {
+            std::path::Path::new(c)
+                .canonicalize()
+                .is_ok_and(|p| p == canonical_target)
+        }))
+    }
+
     pub fn delete_document_permanently(&self, id: &str) -> Result<()> {
         let files = self.with_transaction(|conn| trash::delete_document(conn,id,&Default::default()))?;
         trash::cleanup(self, files)

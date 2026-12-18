@@ -147,7 +147,9 @@ export function useNativeMenuContext(ready: boolean) {
       for (const record of records) {
         if (!(record.target instanceof Element)) continue;
         if (record.type==="attributes") {
-          if (!["style", "class"].includes(record.attributeName ?? "") || contextNodes.some(node=>record.target.contains(node))) {schedule();return;}
+          const attr = record.attributeName ?? "";
+          if (attr === "style" && record.target.classList.contains("study-stage")) continue;
+          if (!["style", "class"].includes(attr) || contextNodes.some(node=>record.target.contains(node))) {schedule();return;}
         } else {
           for (const node of [...record.addedNodes,...record.removedNodes]) {
             if (node instanceof Element && (node.matches(tracked) || node.childElementCount>0 && node.querySelector(tracked))) {schedule();return;}

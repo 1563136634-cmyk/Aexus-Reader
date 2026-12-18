@@ -1,9 +1,10 @@
 .study-popup {
+  box-sizing: border-box;
   z-index: 1400;
   position: fixed;
   min-width: 160px;
-  max-width: min(340px, calc(100vw - 12px));
-  max-height: min(470px, calc(100vh - 12px));
+  max-width: min(360px, calc(100vw - 12px));
+  max-height: min(720px, calc(100vh - 24px));
   overflow: auto;
   color: var(--primary-text);
   background: var(--card-elevated);

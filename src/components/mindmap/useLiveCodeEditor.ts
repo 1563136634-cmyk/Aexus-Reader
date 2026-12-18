@@ -284,17 +284,19 @@ export function useLiveCodeEditor({
       code.current === text && format.current === language &&
       !hasLiveCodeDraft(workbook.current, owner, studyStorage)
   };
+  const onFlushRef = useRef<(event: Event) => void>(() => {});
+  onFlushRef.current = (event: Event) => {
+    if (!ownsInput()) return;
+    const {pending} = (event as CustomEvent<{pending: Promise<void>[]}>).detail;
+    pending.push(flush().then(ok => {
+      if (ownsInput() && !ok) throw new Error(t("请先完成当前代码编辑。", "Finish the current code edit first."));
+    }));
+  };
   useLayoutEffect(() => {
-    const onFlush = (event: Event) => {
-      if (!ownsInput()) return;
-      const {pending} = (event as CustomEvent<{pending: Promise<void>[]}>).detail;
-      pending.push(flush().then(ok => {
-        if (ownsInput() && !ok) throw new Error(t("请先完成当前代码编辑。", "Finish the current code edit first."));
-      }));
-    };
+    const onFlush = (event: Event) => onFlushRef.current(event);
     window.addEventListener("aexus-flush-code", onFlush);
     return () => window.removeEventListener("aexus-flush-code", onFlush);
-  });
+  }, []);
   async function serialize(s: Sheet, lang: CodeLanguage, preserveGroup = false): Promise<"applied" | "stale" | "failed"> {
     if (!preserveGroup) { burst.current = null;pendingGroup.current = null; }
     const revision = ++version.current;

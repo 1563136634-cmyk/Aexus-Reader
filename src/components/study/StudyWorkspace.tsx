@@ -688,45 +688,47 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
     if (feedbackRef.current) respond(feedbackRef.current.id,false,"Workspace closed");
   }, []);
   // Deliver contextual requests after the target document or hidden split is visible.
+  const preparePresentationRef = useRef<(event: Event) => void>(() => {});
+  preparePresentationRef.current = (event: Event) => {
+    const d = (event as CustomEvent<UIRequest>).detail;
+    if (!d || (d.studySetID && d.studySetID !== study.id)) return;
+    if (organizer.expanded && d.isPresented && ["reader-pen-box","mindmap-style","mindmap-filter"].includes(d.surface)) {
+      event.stopImmediatePropagation(); if (d.id) respond(d.id,false,"Close the page organizer first"); return;
+    }
+    if (d.surface === "reader-pen-box") {
+      const target = d.documentID || doc?.id || linkedDocs[0]?.id;
+      if (!d.isPresented && (!hasDoc || !doc || (d.documentID && d.documentID !== doc.id))) {
+        event.stopImmediatePropagation(); if (d.id) respond(d.id,true); return;
+      }
+      if (d.isPresented && (!target || !validDocument(target))) {
+        event.stopImmediatePropagation(); if (d.id) respond(d.id,false,"Source document unavailable"); return;
+      }
+      if (!d.isPresented || (hasDoc && doc?.id===target)) return;
+      if (target && !activate(target)) {
+        event.stopImmediatePropagation(); if (d.id) respond(d.id,false,"Finish the pending reader edit first"); return;
+      }
+    } else if (!d.isPresented || hasMap || (d.surface !== "mindmap-style" && d.surface !== "mindmap-filter")) return;
+    event.stopImmediatePropagation();
+    if (immersive) {
+      void setImmersive(false).then(ok => {
+        if (!ownsStudy()) return;
+        if (!ok) {
+          if (d.id) respond(d.id, false, "Finish the current reader edit before leaving immersive mode");
+          return;
+        }
+        noteIntent(); setView("splitDocAndMindMap");
+        setDeferred(d);
+      }).catch(error => { if(d.id)respond(d.id,false,String(error));setDeferred(null); });
+      return;
+    }
+    noteIntent(); setView("splitDocAndMindMap");
+    setDeferred(d);
+  };
   useEffect(() => {
-    const prepare = (event: Event) => {
-      const d = (event as CustomEvent<UIRequest>).detail;
-      if (!d || (d.studySetID && d.studySetID !== study.id)) return;
-      if (organizer.expanded && d.isPresented && ["reader-pen-box","mindmap-style","mindmap-filter"].includes(d.surface)) {
-        event.stopImmediatePropagation(); if (d.id) respond(d.id,false,"Close the page organizer first"); return;
-      }
-      if (d.surface === "reader-pen-box") {
-        const target = d.documentID || doc?.id || linkedDocs[0]?.id;
-        if (!d.isPresented && (!hasDoc || !doc || (d.documentID && d.documentID !== doc.id))) {
-          event.stopImmediatePropagation(); if (d.id) respond(d.id,true); return;
-        }
-        if (d.isPresented && (!target || !validDocument(target))) {
-          event.stopImmediatePropagation(); if (d.id) respond(d.id,false,"Source document unavailable"); return;
-        }
-        if (!d.isPresented || (hasDoc && doc?.id===target)) return;
-        if (target && !activate(target)) {
-          event.stopImmediatePropagation(); if (d.id) respond(d.id,false,"Finish the pending reader edit first"); return;
-        }
-      } else if (!d.isPresented || hasMap || (d.surface !== "mindmap-style" && d.surface !== "mindmap-filter")) return;
-      event.stopImmediatePropagation();
-      if (immersive) {
-        void setImmersive(false).then(ok => {
-          if (!ownsStudy()) return;
-          if (!ok) {
-            if (d.id) respond(d.id, false, "Finish the current reader edit before leaving immersive mode");
-            return;
-          }
-          noteIntent(); setView("splitDocAndMindMap");
-          setDeferred(d);
-        }).catch(error => { if(d.id)respond(d.id,false,String(error));setDeferred(null); });
-        return;
-      }
-      noteIntent(); setView("splitDocAndMindMap");
-      setDeferred(d);
-    };
+    const prepare = (event: Event) => preparePresentationRef.current(event);
     window.addEventListener("aexus-presentation",prepare,true);
     return () => window.removeEventListener("aexus-presentation",prepare,true);
-  });
+  }, []);
   useEffect(() => {
     if (!deferred) return;
     const matches = deferred.surface === "reader-pen-box" ? hasDoc && doc && (!deferred.documentID || deferred.documentID === doc.id) : hasMap;
@@ -735,8 +737,13 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       window.dispatchEvent(new CustomEvent("aexus-presentation",{detail:deferred}));
     }
   }, [deferred,hasDoc,hasMap,doc?.id,immersive]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
+  const studyWindowHandlersRef = useRef<{
+    onKey: (event: KeyboardEvent) => void;
+    onNative: (event: Event) => void;
+    presentation: (event: Event) => void;
+  }>({ onKey: () => {}, onNative: () => {}, presentation: () => {} });
+  studyWindowHandlersRef.current = {
+    onKey: (event: KeyboardEvent) => {
       const el=event.target instanceof Element?event.target:document.activeElement;
       const state=useAexusStore.getState();
       if(organizer.expanded || event.defaultPrevented || event.repeat || event.isComposing || event.keyCode===229 || event.getModifierState("AltGraph") ||
@@ -781,8 +788,8 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && /^[1-6]$/.test(event.key)) {
         consume();action(() => setMode(modes[Number(event.key)-1][0]));
       }
-    };
-    const onNative = (event: Event) => {
+    },
+    onNative: (event: Event) => {
       if (organizer.expanded) return;
       const id = (event as CustomEvent<string>).detail;
       if (id === "view.toggle_sidebar") {
@@ -802,8 +809,8 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       else if (id === "export.mind_png") action(() => exportStudy("png"));
       else if (typeof id === "string" && /^study\.mode\.[1-6]$/.test(id)) action(() => setMode(modes[Number(id.slice(-1))-1][0]));
       else if (typeof id === "string" && id.startsWith("export.")) action(() => exportStudy(id.slice(7)));
-    };
-    const presentation = (event: Event) => {
+    },
+    presentation: (event: Event) => {
       const d = (event as CustomEvent<{id?:string;surface:string;isPresented:boolean;studySetID?:string;documentID?:string;nodeID?:string}>).detail;
       if (!d || (d.studySetID && d.studySetID !== study.id)) return;
       if (d.id && (d.surface === "appearance" || d.surface === "study-navigator" || (d.surface === "card-editor" && !d.isPresented))) {
@@ -840,12 +847,17 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
         return;
       }
       applyPresentation();
-    };
+    },
+  };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => studyWindowHandlersRef.current.onKey(event);
+    const onNative = (event: Event) => studyWindowHandlersRef.current.onNative(event);
+    const presentation = (event: Event) => studyWindowHandlersRef.current.presentation(event);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("aexus-menu-action", onNative);
     window.addEventListener("aexus-presentation", presentation);
     return () => { window.removeEventListener("keydown",onKey,true); window.removeEventListener("aexus-menu-action",onNative); window.removeEventListener("aexus-presentation",presentation); };
-  });
+  }, []);
   const trigger = (kind: Menu, label: string, content: ReactNode, cls = "") =>
     <button {...(kind==="attach" ? organizer.createDrop : {})} ref={kind==="more"?moreTrigger:undefined} className={"study-control study-menu-trigger "+cls} title={label} aria-label={label} aria-expanded={menu?.kind === kind} onClick={e => openMenu(kind,e.currentTarget)}>{content}</button>;
 
@@ -1059,7 +1071,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       {
         id: "lassoExcerpt",
         title: t("自由套索摘录", "Freehand Lasso"),
-        subtitle: t("自由勾画轮廓，保留真实形状放入矩形卡片", "Draw any freehand shape inside a rectangular card"),
+        subtitle: t("自由勾画轮廓，保留真实形状生成图形卡片", "Draw any freehand contour to create a graphic card"),
         icon: "lasso",
         selected: currentTool === "lassoExcerpt",
         onClick: () => activateTool("lassoExcerpt"),
@@ -1273,7 +1285,7 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
     {menu?.kind==="excerpts" && <StudyExcerptPicker studyID={study.id} model={picker} documents={linkedDocs}
       anchor={menu.anchor} trigger={menu.trigger} close={closeMenu} onSelect={selectExcerpt}
       onInsert={insertExcerpt}/>}
-    {menu && menu.kind !== "documents" && menu.kind !== "excerpts" && <Popup className={menu.kind === "layout" ? "sp-popover sp-split-popup" : "sp-popover"} centerOnToolbar={menu.kind === "layout" || menu.kind === "study"} anchor={menu.anchor} trigger={menu.trigger} label={t("学习集选项","Study options")} close={closeMenu}>
+    {menu && menu.kind !== "documents" && menu.kind !== "excerpts" && <Popup className={menu.kind === "layout" ? "sp-popover sp-split-popup" : "sp-popover"} centerOnToolbar={menu.kind === "study"} anchor={menu.anchor} trigger={menu.trigger} label={t("学习集选项","Study options")} close={closeMenu}>
       {menu.kind==="sources" && <div className="sp-sources"><strong>{t("选择原文位置","Choose a source")}</strong>{sourceChoices.map((src,index) => <button className="study-option" key={index} onClick={()=>{goTo(src.doc,src.page,src.ex,src);closeMenu();}}><span>{libraryDocs.get(src.doc)?.title ?? src.doc} · p.{src.page+1}<br/><small>{src.ex ? committedExcerpts.get(src.ex)?.text : null}</small></span></button>)}</div>}
       {menu.kind==="link" && <ReaderPopoverMenu sections={linkSections} onClose={closeMenu} minWidth={184}/>}
       {menu.kind==="lasso" && <ReaderPopoverMenu sections={lassoSections} onClose={closeMenu} minWidth={256}/>}

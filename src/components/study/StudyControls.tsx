@@ -54,9 +54,13 @@ export function Popup({ anchor, close, children, label, trigger, centerOnToolbar
       const box = el.current?.getBoundingClientRect();
       const toolbar = centerOnToolbar ? trigger?.closest(".study-toolbar")?.getBoundingClientRect() : null;
       const width = box?.width ?? 260;
-      const left = toolbar ? toolbar.left + (toolbar.width - width) / 2 : anchor?.left ?? 12;
+      const rawLeft = toolbar
+        ? toolbar.left + (toolbar.width - width) / 2
+        : anchor
+          ? (anchor.left + width > window.innerWidth - 6 ? anchor.right - width : anchor.left)
+          : 12;
       setPos({
-        left: Math.max(6, Math.min(left, window.innerWidth - width - 6)),
+        left: Math.max(6, Math.min(rawLeft, window.innerWidth - width - 6)),
         top: Math.max(6, Math.min((toolbar?.bottom ?? anchor?.bottom ?? 35) + 4, window.innerHeight - (box?.height ?? 320) - 6))
       });
     };

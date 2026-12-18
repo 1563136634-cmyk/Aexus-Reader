@@ -32,6 +32,7 @@
 .study-map,.study-doc { display:flex; flex-direction:column; position:relative; overflow:hidden; }
 .study-map { background:var(--mindmap-bg); }
 .study-doc { background:var(--reader-backdrop); }
+.study-doc .ar-reader-settings { top:38px; right:6px; left:auto; max-height:calc(100% - 44px); }
 .study-splitter { touch-action:none; z-index:4; position:relative; background:var(--divider); outline-offset:-2px; }
 .study-splitter::before { content:""; position:absolute; }
 .study-splitter::after { content:""; position:absolute; border-radius:999px; background:color-mix(in srgb,var(--secondary-text) 48%,transparent); opacity:0; pointer-events:none; transition:opacity 110ms ease, transform 110ms ease, background-color 110ms ease; }

@@ -103,7 +103,7 @@ export function Panel({ title, children, close, t, surface, anchor, fallbackFocu
     const previous = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     panel.focus({ preventScroll: true });
     const keyboard = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || document.querySelector("dialog[open],[role=menu]")) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || document.querySelector("dialog[open],[role=menu],[role=alertdialog]")) return;
       if (event.key === "Escape") {
         if (panel.querySelector("[data-review-export-deck-list]")) return;
         event.preventDefault(); event.stopPropagation(); latest.current.close(); return;
@@ -116,7 +116,7 @@ export function Panel({ title, children, close, t, surface, anchor, fallbackFocu
       else if (!event.shiftKey && (active === panel || active === last)) { event.preventDefault(); first.focus(); }
     };
     const outsidePointer = (event: PointerEvent) => {
-      if (!latest.current.anchor || latest.current.blocking || document.querySelector("dialog[open],[role=menu]")) return;
+      if (!latest.current.anchor || latest.current.blocking || document.querySelector("dialog[open],[role=menu],[role=alertdialog]")) return;
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (panel.contains(target)) return;
@@ -131,7 +131,7 @@ export function Panel({ title, children, close, t, surface, anchor, fallbackFocu
       document.removeEventListener("pointerdown", outsidePointer, true);
       const active = document.activeElement;
       if (active instanceof HTMLElement && active !== document.body && !panel.contains(active)) return;
-      if (document.querySelector("dialog[open]")) return;
+      if (document.querySelector("dialog[open],[role=alertdialog]")) return;
       const target = [previous, latest.current.anchor?.resolve(), latest.current.fallbackFocus?.()]
         .find((candidate): candidate is HTMLElement => visible(candidate ?? null) && !panel.contains(candidate ?? null));
       target?.focus({ preventScroll: true });
@@ -142,7 +142,7 @@ export function Panel({ title, children, close, t, surface, anchor, fallbackFocu
   const hasFormFooter = ["newCard", "edit", "generate", "rename", "stats"].includes(surface);
   return <div ref={shade} className="rv-shade rv-panel-host" data-presentation={popover ? "popover" : "sheet"} data-blocking={blocking ? "true" : undefined}
     onPointerDown={event => {
-      if (event.target !== event.currentTarget || document.querySelector("dialog[open]")) return;
+      if (event.target !== event.currentTarget || document.querySelector("dialog[open],[role=alertdialog]")) return;
       event.preventDefault(); event.stopPropagation(); close();
     }}>
     {popover && <span ref={arrow} className="rv-panel-arrow" aria-hidden="true"/>}

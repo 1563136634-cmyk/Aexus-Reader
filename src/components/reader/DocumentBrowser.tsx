@@ -8,6 +8,7 @@ import { invalidateEpubAssetCache } from "../../api/epubAssetCache";
 import { waitForReaderWrites } from "./readerPersistence";
 import { canUseNativeContextMenu, showNativeContextMenu } from "../../api/nativeContextMenu";
 import { canLeaveReader, markNotebookDeleted } from "../../store/useNotebookSession";
+import { handleNativeDocumentPointerDown, wasNativeDragClickSuppressed } from "../../store/nativeFileDrag";
 import { useAexusStore } from "../../store/useAexusStore";
 import type { AexusDocument, CategoryFolder } from "../../types/aexus";
 
@@ -16,7 +17,7 @@ export function DocumentIcon({ doc }: { doc: AexusDocument }) {
   const path = doc.coverImagePath;
   const canLoad = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   if (path && failed !== path && canLoad) {
-    return <img className="doc-cover-icon" src={convertFileSrc(path)} alt="" onError={() => setFailed(path)} />;
+    return <img className="doc-cover-icon" src={convertFileSrc(path)} alt="" draggable={false} onError={() => setFailed(path)} />;
   }
   const Icon = doc.format === "epub" ? BookOpen : doc.format === "media" ? Play : doc.format === "image" ? Image : FileText;
   return <Icon size={16} aria-hidden="true" />;
@@ -130,7 +131,8 @@ export function DocumentBrowser({ kind, docs, folders, current, openIds, importi
         {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
       </select></label>}
     </div>
-    <div className="doc-browser-list">{visible.map(doc => <button key={doc.id} type="button" onClick={() => onOpen(doc.id)}
+    <div className="doc-browser-list">{visible.map(doc => <button key={doc.id} type="button" onClick={() => { if (wasNativeDragClickSuppressed()) return; onOpen(doc.id); }}
+      onPointerDown={e => handleNativeDocumentPointerDown(e, () => [doc.id], picker ? { onNativeStart: onClose } : undefined)}
       onContextMenu={e => { e.preventDefault(); openDocContextMenu(doc); }}
       className={doc.id === current ? "selected" : ""} aria-current={doc.id === current ? "page" : undefined}>
       <DocumentIcon doc={doc} />

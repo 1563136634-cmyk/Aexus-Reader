@@ -4,7 +4,9 @@ import { pendingStudyCard } from "./StudyCardModel";
 import { StudyDocumentList } from "./StudyDocumentList";
 import { StudyNavigatorSidebar } from "./StudyNavigatorSidebar";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { saveStudyAs } from "../../api/studyExport";
+import { handleNativeDocumentPointerDown, wasNativeDragClickSuppressed } from "../../store/nativeFileDrag";
 import { ReaderGlyph } from "../common/ReaderGlyph";
 import { shortcutKeyLabel } from "../common/ShortcutCatalog";
 import { ReaderPopoverMenu, splitGlyphFor, StudyQuickManagePopover, StudySplitLayoutPopover, type PopoverMenuSection } from "./StudyPopoverPanels";
@@ -939,14 +941,42 @@ function Study({ study, initialDocId, initialPage }: Props & { study: StudySet }
       }
     });
   };
-  const docTabs = !showTabs ? <b className="study-current-title">{doc?.title}</b> : <div className="study-doc-tabs" role="tablist">{tabs.map(d => <div className={"study-tab"+(doc?.id===d.id?" selected":"")} key={d.id}
-    onContextMenu={e => { e.preventDefault(); openTabContextMenu(d); }}>
-    <button role="tab" draggable onDragStart={e=>{e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("application/x-aexus-study-tab",d.id);}}
-      onDragOver={e=>{if(!organizer.over(e,d.id)&&e.dataTransfer.types.includes("application/x-aexus-study-tab"))e.preventDefault();}}
-      onDrop={e=>{if(organizer.drop(e,d.id))return;const id=e.dataTransfer.getData("application/x-aexus-study-tab");if(id && id!==d.id){e.preventDefault();action(()=>moveTabs(orderedTabs(tabs.map(item=>item.id),id,{before:d.id})));}}}
-      data-tab-document={d.id} aria-selected={doc?.id===d.id} onClick={() => activate(d.id)} title={d.title}><DocumentTabPreview document={d}/><span>{d.title}</span>{referenceID === d.id && <span className="study-tab-ref-badge" title={t("双文对照文档", "Comparison document")}><ReaderGlyph kind="compare" size={12}/></span>}</button>
-    <button className="study-tab-close" aria-label={t("关闭标签","Close tab")+" "+d.title} onClick={() => closeDoc(d.id)}><ReaderGlyph kind="close" size={14}/></button>
-  </div>)}</div>;
+  const docTabs = !showTabs ? (
+    <b className="study-current-title" title={doc?.title}
+      onPointerDown={doc && isTauri() ? e => handleNativeDocumentPointerDown(e, () => [doc.id]) : undefined}>
+      {doc?.title}
+    </b>
+  ) : <div className="study-doc-tabs" role="tablist">{tabs.map(d => {
+    const nativeTabDrag = isTauri();
+    return <div className={"study-tab"+(doc?.id===d.id?" selected":"")} key={d.id}
+      onContextMenu={e => { e.preventDefault(); openTabContextMenu(d); }}>
+      <button role="tab" draggable={!nativeTabDrag}
+        onPointerDown={nativeTabDrag ? e => {
+          const stripEl = e.currentTarget.closest<HTMLElement>(".study-doc-tabs");
+          let lastOverId: string | null = null;
+          handleNativeDocumentPointerDown(e, () => [d.id], {
+            verticalExitBand: () => stripEl?.getBoundingClientRect() ?? null,
+            onHorizontalReorder: (clientX, clientY) => {
+              const over = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-tab-document]");
+              const overId = over?.dataset.tabDocument;
+              if (!overId || overId === d.id || overId === lastOverId) return;
+              const current = stripEl
+                ? Array.from(stripEl.querySelectorAll<HTMLElement>("[data-tab-document]"), el => el.dataset.tabDocument ?? "").filter(Boolean)
+                : tabs.map(item => item.id);
+              const from = current.indexOf(d.id), to = current.indexOf(overId);
+              if (from < 0 || to < 0 || from === to) return;
+              lastOverId = overId;
+              action(() => moveTabs(orderedTabs(current, d.id, from < to ? { after: overId } : { before: overId })));
+            },
+          });
+        } : undefined}
+        onDragStart={nativeTabDrag ? e => e.preventDefault() : e=>{e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("application/x-aexus-study-tab",d.id);}}
+        onDragOver={e=>{if(!organizer.over(e,d.id)&&e.dataTransfer.types.includes("application/x-aexus-study-tab"))e.preventDefault();}}
+        onDrop={e=>{if(organizer.drop(e,d.id))return;const id=e.dataTransfer.getData("application/x-aexus-study-tab");if(id && id!==d.id){e.preventDefault();const ids=tabs.map(item=>item.id);const from=ids.indexOf(id),to=ids.indexOf(d.id);action(()=>moveTabs(orderedTabs(ids,id,from>=0&&to>=0&&from<to?{after:d.id}:{before:d.id})));}}}
+        data-tab-document={d.id} aria-selected={doc?.id===d.id} onClick={() => { if (wasNativeDragClickSuppressed()) return; activate(d.id); }} title={d.title}><DocumentTabPreview document={d}/><span>{d.title}</span>{referenceID === d.id && <span className="study-tab-ref-badge" title={t("双文对照文档", "Comparison document")}><ReaderGlyph kind="compare" size={12}/></span>}</button>
+      <button className="study-tab-close" aria-label={t("关闭标签","Close tab")+" "+d.title} onClick={() => closeDoc(d.id)}><ReaderGlyph kind="close" size={14}/></button>
+    </div>;
+  })}</div>;
   const docExtras = <>{trigger("documents",t("切换文档","Switch document"),<ReaderGlyph kind="documentList" size={18}/>)}{trigger("attach",t("关联文档","Attach document"),<ReaderGlyph kind="plus" size={18}/>)}</>;
   const layoutChoice = trigger("layout",t("分栏布局","Split layout"),<ReaderGlyph kind={splitGlyphFor(orientation)} size={18.5}/>);
   const mapStyle: CSSProperties = {display:hasMap ? undefined : "none", order:mapFirst?0:2};

@@ -39,13 +39,13 @@ tempfile.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSAttributedString", "NSData", "NSError", "NSURL", "NSGeometry"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSAttributedString", "NSData", "NSError", "NSURL", "NSGeometry", "NSProcessInfo"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKWebView", "WKPDFConfiguration", "WKSnapshotConfiguration"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSEvent", "NSView", "NSImage", "NSBitmapImageRep", "NSImageRep", "NSGraphicsContext", "NSWorkspace", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSWindow", "NSAppearance", "NSColor", "NSColorSpace", "objc2-core-foundation", "block2"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSEvent", "NSView", "NSImage", "NSBitmapImageRep", "NSImageRep", "NSGraphicsContext", "NSWorkspace", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSWindow", "NSAppearance", "NSColor", "NSColorSpace", "NSDragging", "NSDraggingItem", "NSDraggingSession", "objc2-core-foundation", "block2"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 flate2 = "1"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Registry", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "UI_ViewManagement"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Registry", "Win32_System_SystemServices", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "UI_ViewManagement"] }
 webview2-com = "0.39"
 
 [dev-dependencies]

@@ -5,6 +5,7 @@ import { confirm as confirmDialog, open } from "@tauri-apps/plugin-dialog";
 import { saveStudyAs } from "../../api/studyExport";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, type LibraryReviewSummary, type LibraryStudyPreview } from "../../api/tauri";
+import { isNativeDocumentDragActive, isStagedNativeDragPath, resolveOwnNativeDomDrop, resolveOwnNativeDragDrop, subscribeNativeDragEnd } from "../../store/nativeFileDrag";
 import { useAexusFields, useAexusStore } from "../../store/useAexusStore";
 import { hasInputFocus, hasModalFocus } from "../../store/desktopCommands";
 import { useText } from "../../store/i18n";
@@ -447,26 +448,80 @@ export function LibraryWorkspace() {
   dropFolder.current=activeFolderId;
   const dropAllowedRef = useRef(true);
   dropAllowedRef.current = !backupNeedsReload && section !== "backup" && section !== "versions" && section !== "trash";
+  const nativeShelfEditRef = useRef<(ids: string[], change: { folderID: string | null } | { isTrashed: true }) => void>(() => {});
+  const nativeHoverTargetRef = useRef<HTMLElement | null>(null);
+  const clearNativeDropHover = useCallback(() => {
+    if (nativeHoverTargetRef.current) {
+      nativeHoverTargetRef.current.classList.remove("al-drop-target");
+      nativeHoverTargetRef.current = null;
+    }
+  }, []);
+  const updateNativeDropHoverAtCss = useCallback((clientX: number, clientY: number) => {
+    const target = document.elementFromPoint(clientX, clientY);
+    const dropEl = target?.closest<HTMLElement>(
+      '[data-library-folder]:not(.al-scroll), [data-control-id="reader.sidebar.row.documents"], [data-library-root], [data-control-id="reader.sidebar.row.trash"]',
+    ) ?? null;
+    if (dropEl !== nativeHoverTargetRef.current) {
+      clearNativeDropHover();
+      if (dropEl) { dropEl.classList.add("al-drop-target"); nativeHoverTargetRef.current = dropEl; }
+    }
+  }, [clearNativeDropHover]);
+  const applyOwnNativeDropAtCss = useCallback((documentIds: string[], clientX: number, clientY: number) => {
+    if (!documentIds.length) return;
+    const target = document.elementFromPoint(clientX, clientY);
+    if (target?.closest('[data-control-id="reader.sidebar.row.trash"]')) {
+      nativeShelfEditRef.current(documentIds, { isTrashed: true });
+      return;
+    }
+    const folderEl = target?.closest<HTMLElement>("[data-library-folder]:not(.al-scroll)");
+    if (folderEl?.dataset.libraryFolder) {
+      nativeShelfEditRef.current(documentIds, { folderID: folderEl.dataset.libraryFolder });
+      return;
+    }
+    if (target?.closest('[data-control-id="reader.sidebar.row.documents"], [data-library-root]')) {
+      nativeShelfEditRef.current(documentIds, { folderID: null });
+    }
+  }, []);
   useEffect(()=>{
     if (!isTauri()) return;
     let disposed=false;let release:(()=>void)|undefined;
+    const stopEnd = subscribeNativeDragEnd(() => { clearNativeDropHover(); setDragging(false); });
     try {
       void getCurrentWebview().onDragDropEvent(({payload})=>{
         if(disposed)return;
-        const allowed = dropAllowedRef.current && !document.querySelector("dialog[open]");
-        if(!allowed){setDragging(false);return;}
-        if(payload.type==="enter" || payload.type==="over")setDragging(true);
-        else {setDragging(false);if(payload.type==="drop"){
+        if (payload.type === "enter" || payload.type === "over") {
+          const ownDrag = isNativeDocumentDragActive() ||
+            (payload.type === "enter" && payload.paths.length > 0 && payload.paths.every(isStagedNativeDragPath));
+          if (ownDrag) {
+            setDragging(false);
+            updateNativeDropHoverAtCss(payload.position.x / window.devicePixelRatio, payload.position.y / window.devicePixelRatio);
+            return;
+          }
+          const allowed = dropAllowedRef.current && !document.querySelector("dialog[open]");
+          if(!allowed){setDragging(false);return;}
+          setDragging(true);
+          return;
+        }
+        clearNativeDropHover();
+        setDragging(false);
+        if (payload.type === "drop") {
+          const own = resolveOwnNativeDragDrop(payload.paths);
+          if (own.own) {
+            applyOwnNativeDropAtCss(own.documentIds, payload.position.x / window.devicePixelRatio, payload.position.y / window.devicePixelRatio);
+            return;
+          }
+          const allowed = dropAllowedRef.current && !document.querySelector("dialog[open]");
+          if(!allowed)return;
           const point=payload.position;
           const target=document.elementFromPoint(point.x/window.devicePixelRatio,point.y/window.devicePixelRatio);
           const rootDrop = target?.closest('[data-control-id="reader.sidebar.row.documents"], [data-control-id="reader.sidebar.row.studysets"], [data-library-root]');
           const dest = rootDrop ? null : target?.closest<HTMLElement>("[data-library-folder]")?.dataset.libraryFolder ?? dropFolder.current;
           dropHandler.current(payload.paths,dest,dropTag.current);
-        }}
+        }
       }).then(fn=>{if(disposed)fn();else release=fn;}).catch(e=>{if(!disposed)setError(String(e));});
     } catch(e){setError(String(e));}
-    return ()=>{disposed=true;release?.();};
-  },[]);
+    return ()=>{disposed=true;clearNativeDropHover();stopEnd();release?.();};
+  },[applyOwnNativeDropAtCss,clearNativeDropHover,updateNativeDropHoverAtCss]);
   function openEntry(entry:Entry) {
     if(entry.kind==="folder")navigate(section==="studySets"?"studySets":"documents",entry.id);
     else if(entry.kind==="document")confirmLeaveBackup(()=>setRoute({kind:"document",documentId:entry.id}));
@@ -832,9 +887,16 @@ export function LibraryWorkspace() {
   }
   function shelfControls(entry:Entry) {
     const id=trash?entry.kind+":"+entry.id:entry.id;
+    const nativeDragIds = !trash && entry.kind === "document"
+      ? () => {
+          const batch = selectedSet.has(entry.id) ? chosen.filter(cid => docsById.has(cid)) : [];
+          return batch.length ? batch : [entry.id];
+        }
+      : undefined;
     return {
       itemID:id, selected:selectedSet.has(id), batchMode:trash||select, onToggle:()=>toggleOne(id),
       draggableId:trash?undefined:entry.id,
+      nativeDragIds,
       onOpen:(event:MouseEvent<HTMLButtonElement>)=>activateCard(event,id,orderedIDs,()=>trash?toggleOne(id):openEntry(entry)),
       onMenu:(event:MouseEvent<HTMLElement>)=>trash?show(rect(event),[
         action(t("恢复","Restore"),()=>restore([entry])),
@@ -1001,6 +1063,10 @@ export function LibraryWorkspace() {
     if ((section !== "documents" && section !== "studySets") || !orderedIDs.includes(entryId)) return;
     editShelf(selectedSet.has(entryId) ? chosen : [entryId],change);
   }
+  nativeShelfEditRef.current = (ids, change) => {
+    if (section !== "documents" || !ids.length) return;
+    editShelf(ids, change);
+  };
   const moveEntryToFolder = (entryId:string,folderID:string|null) => updateDraggedEntries(entryId,{folderID});
   const trashEntry = (entryId:string) => updateDraggedEntries(entryId,{isTrashed:true});
   function folderTarget(folderID:string|null): React.HTMLAttributes<HTMLElement> {
@@ -1087,20 +1153,39 @@ export function LibraryWorkspace() {
   };
   return <div className="al-library" ref={libraryRoot} data-library-section={section} data-menu-study-id={menuStudyID} data-snapshot-request={snapshotRequest || undefined} aria-label={t("资料库","Library")}
     onDragOver={e => {
-      if (platform !== "windows" || !dropAllowedRef.current || document.querySelector("dialog[open]")) return;
+      if (platform !== "windows") return;
+      if (isNativeDocumentDragActive()) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        if (dragging) setDragging(false);
+        updateNativeDropHoverAtCss(e.clientX, e.clientY);
+        return;
+      }
+      if (!dropAllowedRef.current || document.querySelector("dialog[open]")) return;
       if (!e.dataTransfer.types.includes("Files") || e.dataTransfer.types.some(type => type.startsWith("application/x-aexus-"))) return;
       e.preventDefault();
       if (!dragging) setDragging(true);
     }}
     onDragLeave={e => {
       if (platform !== "windows") return;
-      if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDragging(false);
+      if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) {
+        clearNativeDropHover();
+        setDragging(false);
+      }
     }}
     onDrop={e => {
+      clearNativeDropHover();
       if (dragging) setDragging(false);
       if (platform !== "windows") return;
-      if (!dropAllowedRef.current || document.querySelector("dialog[open]")) return;
       if (e.dataTransfer.types.some(type => type.startsWith("application/x-aexus-"))) return;
+      const droppedFileNames = Array.from(e.dataTransfer.files ?? []).map(f => f.name).filter(Boolean);
+      const own = resolveOwnNativeDomDrop(droppedFileNames);
+      if (own.own) {
+        e.preventDefault();
+        applyOwnNativeDropAtCss(own.documentIds, e.clientX, e.clientY);
+        return;
+      }
+      if (!dropAllowedRef.current || document.querySelector("dialog[open]")) return;
       const dropItems = Array.from(e.dataTransfer.items ?? []);
       let hasDirs = false;
       const realFiles: File[] = [];

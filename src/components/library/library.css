@@ -95,6 +95,8 @@
 .al-path div button:hover { color:var(--primary-text); }
 .al-path div button[aria-current] { color:var(--primary-text); font-size:16px; font-weight:500; padding-inline:2px; cursor:default; background:transparent; }
 .al-path div button.al-drop-target { color:var(--primary-text); font-weight:600; background:var(--sidebar-selection); outline:1px solid var(--accent); outline-offset:-1px; }
+.al-sidebar [data-library-folder].al-drop-target > .al-folder-row .al-nav-row,
+.al-sidebar .al-nav-row.al-drop-target { background:var(--sidebar-selection); color:var(--primary-text); outline:1px solid var(--accent); outline-offset:-1px; }
 .al-actions { position:relative; flex:none; padding:0 28px; height:50px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .al-tools { display:flex; align-items:center; gap:12px; color:var(--secondary-text); }
 .al-tools > button { height:30px; padding:3px; }

@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.12] - 2026-12-18
+
+- **Native Cross-Platform OS Outbound File Drag (`MISS-16`)**:
+  - Enabled native system-level file drag-out from Aexus Reader directly into external applications on both **macOS** (`NSView::beginDraggingSessionWithItems:event:source:` writing `public.file-url` + `NSFilenamesPboardType` with native file icons) and **Windows** (OLE/Shell `SHCreateShellItemArrayFromIDLists` + `BHID_DataObject` + `DoDragDrop`), achieving full compatibility with **Chrome AI chat inputs (ChatGPT / Gemini / Claude / DeepSeek), QQ, WeChat, Finder, Explorer, Desktop, and Mail**.
+  - Wired native drag across all document entry points: Library grid & list cards (including multi-selected batch drag), Standalone Reader document tabs & left sidebar picker, and Study Split Workbench document tabs, hidden-tab current title, and document switcher popup, while preserving horizontal in-strip tab reordering and click-to-open suppression.
+  - Stages isolated copies with clean human-readable document titles (e.g. `01_主动精读与认知重构指南.pdf`) so external apps never mutate managed library files and auto-cleans stale staged directories.
+  - Preserved internal drag-and-drop into Library folders, root (`分类`), and Trash on both macOS (`onDragDropEvent`) and Windows (`dragDropEnabled: false` DOM drop) with accent drop-target highlights and zero duplicate re-imports.
+
 ## [1.0.11] - 2026-12-18
 
 - **New Pure Black-and-White Book-R App Icon**: Updated the macOS & Windows application icon (`src-tauri/icons/*` & `assets/app-icon.png`) to a crisp pure `#000000` on 100% opaque `#FFFFFF` full-bleed Book-R emblem with Aexus-Note-style center fold depth, eliminating macOS Tahoe frosted Liquid Glass blur.

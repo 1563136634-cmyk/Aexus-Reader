@@ -205,6 +205,8 @@ export const api = {
   listDocuments: (includeTrashed = false) =>
     invoke<AexusDocument[]>("list_documents", { includeTrashed }),
   revealDocumentSource: (documentId: string) => invoke<void>("reveal_document_source", { documentId }),
+  startNativeFileDrag: (documentIds: string[]) =>
+    invoke<{ started: boolean; stagedPaths: string[]; stageRoot: string }>("start_native_file_drag", { documentIds }),
   importDocument: (path: string, folderId?: string | null) =>
     invoke<AexusDocument>("import_document", { path, folderId: folderId ?? null }),
   createDropStage: () => invoke<string>("create_drop_stage"),

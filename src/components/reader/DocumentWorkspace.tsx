@@ -2,9 +2,11 @@ import { canLeaveReader, leaveNotebookFor, useNotebookSession } from "../../stor
 import { flushReaderPositions } from "./readerPersistence";
 import { ReaderImmersiveChrome } from "./ReaderImmersiveChrome";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { BookOpen, FileDown, Globe, History, Maximize2, Network, Plus } from "lucide-react";
 import { open as openFiles } from "@tauri-apps/plugin-dialog";
 import { api } from "../../api/tauri";
+import { handleNativeDocumentPointerDown, wasNativeDragClickSuppressed } from "../../store/nativeFileDrag";
 import { showNativeContextMenu } from "../../api/nativeContextMenu";
 import { useLiveCommands } from "../../store/liveCommands";
 import { hasInputFocus } from "../../store/desktopCommands";
@@ -535,9 +537,28 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
   const tabStrip = <div className="doc-ws-tabs" ref={tabs} role="tablist" aria-label={t("已打开的文档", "Open documents")}>
     {visibleIds.map(id => {
       const tab = byId.get(id)!;
-      return <div key={id} className={"doc-ws-tab" + (id === documentId ? " active" : "")} draggable
+      const nativeTabDrag = isTauri();
+      return <div key={id} className={"doc-ws-tab" + (id === documentId ? " active" : "")} draggable={!nativeTabDrag}
         onContextMenu={e => openDocTabContextMenu(e, id)}
-        onDragStart={e => { setTabOrderDrag(id); e.dataTransfer.setData("text/plain", id); }}
+        onPointerDown={nativeTabDrag ? e => {
+          let lastOverId: string | null = null;
+          handleNativeDocumentPointerDown(e, () => [id], {
+            verticalExitBand: () => tabs.current?.getBoundingClientRect() ?? null,
+            onHorizontalReorder: (clientX, clientY) => {
+              const over = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('[role="tab"][data-document-id]');
+              const overId = over?.dataset.documentId;
+              if (!overId || overId === id || overId === lastOverId) return;
+              lastOverId = overId;
+              const current = getStandaloneReaderTabIDs().filter(v => byId.has(v));
+              const from = current.indexOf(id), to = current.indexOf(overId);
+              if (from < 0 || to < 0 || from === to) return;
+              const next = current.filter(v => v !== id);
+              next.splice(to, 0, id);
+              setOpenIds(next);
+            },
+          });
+        } : undefined}
+        onDragStart={nativeTabDrag ? undefined : e => { setTabOrderDrag(id); e.dataTransfer.setData("text/plain", id); }}
         onDragEnd={() => setTabOrderDrag(null)} onDragOver={e => { if (!organizer.over(e,id) && tabOrderDrag) e.preventDefault(); }}
         onDrop={e => {
           if (organizer.drop(e,id) || !tabOrderDrag || tabOrderDrag === id) return;
@@ -546,7 +567,7 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
           next.splice(visibleIds.indexOf(id), 0, tabOrderDrag);
           setOpenIds(next); setTabOrderDrag(null);
         }}>
-        <button role="tab" data-document-id={id} aria-selected={id === documentId} title={tab.title} onClick={() => openDoc(id)}
+        <button role="tab" data-document-id={id} aria-selected={id === documentId} title={tab.title} onClick={() => { if (wasNativeDragClickSuppressed()) return; openDoc(id); }}
           onKeyDown={e => {
             if (e.key === "Delete") { e.preventDefault(); closeTab(id); return; }
             if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;

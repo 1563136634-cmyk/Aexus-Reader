@@ -1,6 +1,8 @@
 import { useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
 import { useText } from "../../store/i18n";
+import { handleNativeDocumentPointerDown, wasNativeDragClickSuppressed } from "../../store/nativeFileDrag";
 import { useAexusStore } from "../../store/useAexusStore";
 import type { AexusDocument, StudySet } from "../../types/aexus";
 import { isDarkTheme } from "../../types/themePresets";
@@ -45,11 +47,13 @@ export function StudyDocumentList({ anchor, trigger, study, documents, activeID,
         {!filtered.length && <p>{query.trim() ? t("没有找到匹配文档", "No matching documents") : t("学习集暂未关联文档", "No documents in this study set")}</p>}
         {filtered.map(document => {
           const index = documents.findIndex(d => d.id === document.id), active = document.id === activeID;
-          return <div key={document.id} className="study-document-row" data-active={active} data-document-id={document.id} draggable={!busy}
-            onDragStart={e => {e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData(dragType, document.id);}}
+          const nativeRowDrag = isTauri() && !managing && !busy;
+          return <div key={document.id} className="study-document-row" data-active={active} data-document-id={document.id} draggable={nativeRowDrag ? false : !busy}
+            onPointerDown={nativeRowDrag ? e => handleNativeDocumentPointerDown(e, () => [document.id], { onNativeStart: close }) : undefined}
+            onDragStart={nativeRowDrag ? undefined : e => {e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData(dragType, document.id);}}
             onDragOver={e => {if (!busy && e.dataTransfer.types.includes(dragType)) {e.preventDefault();e.dataTransfer.dropEffect = "move";}}}
             onDrop={e => {const id = e.dataTransfer.getData(dragType); if (id) {e.preventDefault(); void reorder(id, index);}}}>
-            <button type="button" className="study-document-select" aria-current={active ? "page" : undefined} title={document.title} onClick={() => select(document.id)}>
+            <button type="button" className="study-document-select" aria-current={active ? "page" : undefined} title={document.title} onClick={() => { if (wasNativeDragClickSuppressed()) return; select(document.id); }}>
               <span className="study-document-cover" aria-hidden="true"><DocumentCover doc={document}/></span>
               <span className="study-document-title">{document.title}</span>
               {closedIDs.includes(document.id) && <small className="study-document-closed">{t("已关闭", "Closed")}</small>}

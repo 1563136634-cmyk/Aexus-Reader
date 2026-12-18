@@ -19,6 +19,7 @@ mod presentation;
 mod menu_context;
 mod native_menu;
 mod native_context_menu;
+mod native_file_drag;
 mod updater;
 
 use aexus_core::showcase::seed_demo_workspace_if_empty;
@@ -40,6 +41,7 @@ fn register_routed_commands<R: tauri::Runtime>(builder: tauri::Builder<R>, mode:
     let handler: Box<dyn Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync> = Box::new(tauri::generate_handler![
             menu_context::set_menu_context,
             native_context_menu::popup_native_context_menu,
+            native_file_drag::start_native_file_drag,
             updater::get_app_version,
             updater::check_app_update,
             updater::install_app_update,

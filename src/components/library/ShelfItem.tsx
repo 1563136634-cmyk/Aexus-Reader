@@ -1,7 +1,9 @@
 import { useText } from "../../store/i18n";
 import { memo, useCallback, useEffect, useId, useRef, useState, type ReactNode, type MouseEvent } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { Check, FileText, Play, Star } from "lucide-react";
 import { api } from "../../api/tauri";
+import { handleNativeDocumentPointerDown, wasNativeDragClickSuppressed } from "../../store/nativeFileDrag";
 import { usePdfTileUrl } from "../../api/pdfRaster";
 import { LibraryGlyph } from "./LibraryGlyph";
 import { readerIconLineWidth } from "../common/readerIconMetrics";
@@ -206,12 +208,12 @@ function BoundPaperCover() {
 
 function PdfCoverImage({tile}: {tile:PdfRenderedTile}) {
   const url = usePdfTileUrl(tile);
-  return url ? <img alt="" src={url}/> : null;
+  return url ? <img alt="" src={url} draggable={false}/> : null;
 }
 
 function CoverArt({ doc, preview }: { doc:AexusDocument; preview?:CoverPreview }) {
   if (preview?.tile) return <PdfCoverImage tile={preview.tile}/>;
-  if (preview?.url) return <img alt="" src={preview.url}/>;
+  if (preview?.url) return <img alt="" src={preview.url} draggable={false}/>;
   if (doc.format === "epub") return <BoundPaperCover/>;
   if (preview?.text) return <MarkdownCover title={sourceTitle(doc,preview.heading)} excerpt={preview.text}/>;
   return <span className="al-binding"><FileText size={16}/>{doc.title}</span>;
@@ -246,18 +248,21 @@ export const DocumentCover = memo(function DocumentCover({ doc, onTitle }: { doc
 interface ShelfProps {
   title: string; subtitle?: string; badge?: string; pageCount?: number; pinned?: boolean;
   kind?: LibraryKind; itemID?: string; selected?: boolean; onOpen: (event:MouseEvent<HTMLButtonElement>) => void; onMenu: (e: MouseEvent<HTMLButtonElement | HTMLElement>) => void;
-  children: ReactNode; rowColumns?: ReactNode; draggableId?: string; moreControlId?: string; openControlId?: string;
+  children: ReactNode; rowColumns?: ReactNode; draggableId?: string; nativeDragIds?: () => string[]; moreControlId?: string; openControlId?: string;
   batchMode?: boolean; description?: string; due?: number; onPlay?: () => void; onToggle?: () => void;
 }
-export function ShelfItem({ title, subtitle, badge, pageCount, pinned, selected, kind, itemID, onOpen, onMenu, children, rowColumns, draggableId, moreControlId, openControlId, batchMode, description, due, onPlay, onToggle }: ShelfProps) {
+export function ShelfItem({ title, subtitle, badge, pageCount, pinned, selected, kind, itemID, onOpen, onMenu, children, rowColumns, draggableId, nativeDragIds, moreControlId, openControlId, batchMode, description, due, onPlay, onToggle }: ShelfProps) {
   const t = useText();
   const displayTitle = title.replace(/_/g,"\u200B_");
   const folderRow = (kind ?? "folder") === "folder" && !!rowColumns;
+  const usesNativeDrag = Boolean(nativeDragIds && isTauri());
   // Keep short Chinese endings together as in the native two-line shelf caption.
   const ending = kind === "document" ? displayTitle.match(/\p{Script=Han}{3}$/u)?.[0] : undefined;
   return <article data-shelf-kind={kind ?? "folder"} className={"al-card" + (selected ? " al-selected" : "")} onContextMenu={e => { e.preventDefault(); onMenu(e); }}
-    draggable={!!draggableId} onDragStart={e => { if (draggableId) { e.dataTransfer.setData("application/x-aexus-document", draggableId); e.dataTransfer.effectAllowed = "move"; } }}>
-    <button type="button" data-control-id={openControlId} data-library-kind={kind} data-library-id={itemID} className="al-card-open" onClick={onOpen} title={description ? title+" · "+description : title} aria-label={title} aria-description={description} aria-pressed={selected}>
+    draggable={usesNativeDrag ? false : !!draggableId}
+    onPointerDown={usesNativeDrag && nativeDragIds ? e => handleNativeDocumentPointerDown(e, nativeDragIds) : undefined}
+    onDragStart={usesNativeDrag ? e => e.preventDefault() : e => { if (draggableId) { e.dataTransfer.setData("application/x-aexus-document", draggableId); e.dataTransfer.effectAllowed = "move"; } }}>
+    <button type="button" data-control-id={openControlId} data-library-kind={kind} data-library-id={itemID} className="al-card-open" onClick={e => { if (wasNativeDragClickSuppressed()) { e.preventDefault(); return; } onOpen(e); }} title={description ? title+" · "+description : title} aria-label={title} aria-description={description} aria-pressed={selected}>
       <span className="al-card-name"><span className="al-cover-stage">{children}</span>
         <span className="al-card-title">{ending ? <>{displayTitle.slice(0,-ending.length)}<span className="al-title-ending">{ending}</span></> : displayTitle}</span><span className="al-card-meta">{subtitle} {pinned && <Star size={10} color="var(--status-warning)"/>}</span></span>
       {badge && !(batchMode || selected) && <span className="al-format" data-format={badge}>{badge}</span>}

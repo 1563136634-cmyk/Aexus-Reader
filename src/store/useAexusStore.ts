@@ -17,7 +17,7 @@ export type AppRoute =
   | { kind: "library"; section: "documents" | "studySets" | "review" | "versions" | "backup" | "trash" }
   | { kind: "workbook"; path: string }
   | { kind: "document"; documentId: string; initialPage?: number }
-  | { kind: "study"; studySetId: string; initialDocId?: string; initialPage?: number }
+  | { kind: "study"; studySetId: string; initialDocId?: string; initialPage?: number; openTocImport?: boolean }
   | { kind: "review"; studySetId?: string | null; initialTab?: ReviewTab; initialDeckName?: string };
 
 export interface StandaloneFileStatus {

@@ -92,6 +92,7 @@ interface Props {
   immersive?:boolean;
   onNavigateTopic?:(nodeID:string,edit?:boolean,ownsSelection?:()=>boolean)=>void | Promise<void>;
   onImportTOC?:(request:StudyTocImportRequest,options:StudyTocImportOptions)=>Promise<StudyTocImportReceipt>;
+  onRequestTocImportDialog?:()=>void;
   getInsertionTarget?:()=>{sheetIndex:number;topicId:string|null};
   getFocusedTopicId?:()=>string|null;
   autoAddToMindMap?:boolean;beforeCreateExcerpt?:()=>Promise<boolean>;
@@ -1530,7 +1531,7 @@ function ReaderSession(props:Props){
       }
       setMenu(null);setFindOpen(false);clearExcerptSelection();flush();return true;
     }});
-  const finder=nav && <ReaderNavigator onDirtyChange={setNavDirty} onDirtyBookmarkPage={handleDirtyBookmarkPage} onExpandOrganizer={props.immersive?undefined:surface.expand} removeExcerpt={removeExcerpt} openCard={openLinkedCard} doc={doc} standalone={directDocument} tab={navTab} setTab={setNavTab} toc={toc} tocBusy={busy} tocScope={tocScope} tocEditing={tocEditing} tocChapters={tocChapters} tocImport={props.onImportTOC&&study?tocImport:undefined} foldControls={foldControls} page={page}
+  const finder=nav && <ReaderNavigator onDirtyChange={setNavDirty} onDirtyBookmarkPage={handleDirtyBookmarkPage} onExpandOrganizer={props.immersive?undefined:surface.expand} removeExcerpt={removeExcerpt} openCard={openLinkedCard} doc={doc} standalone={directDocument} tab={navTab} setTab={setNavTab} toc={toc} tocBusy={busy} tocScope={tocScope} tocEditing={tocEditing} tocChapters={tocChapters} tocImport={props.onImportTOC&&study?tocImport:undefined} onOpenTocDialog={props.onRequestTocImportDialog} foldControls={foldControls} page={page}
         excerpts={excerpts} ink={visibleInk} inkLayers={activeInkLayers} notes={notes} go={go} pick={select} toggleBookmark={bookmarkAt} locateInk={locateInk} reorganize={organizePage} layers={layerControls}
         editNote={editNote} addFold={()=>openFoldEditor()}
         removeFold={removeFold}/>;

@@ -21,6 +21,8 @@ export interface StudyTocImportOwner {
   /** Check canCommit again at the head of the storage queue, before the one revision CAS. */
   apply(before: Workbook, next: Workbook, revision: number, canCommit: () => boolean): Promise<WorkbookReplacementReceipt>;
   select(ids: string[], sheet: Sheet): void;
+  /** Optional post-import camera fit hook for bulk TOC framework creation. */
+  fitWorkbook?(next: Workbook): void;
 }
 export interface StudyTocImportController {
   importTOC(request: StudyTocImportRequest, options: StudyTocImportOptions): Promise<StudyTocImportReceipt>;
@@ -115,12 +117,20 @@ export function useStudyTocImport(owner: StudyTocImportOwner): StudyTocImportCon
       // Storage success is independent of local adoption or later source loss. Return the
       // acknowledged revision so retrying a UI conflict cannot duplicate the import.
       const result = receipt(plan.sheetID, stored.revision, plan.createdIDs, plan.rootIDs);
-      if (stored.adopted && request.mode === "single" && plan.selectCreated && owns()) {
+      if (stored.adopted && owns()) {
         const current = latest.current.read();
         const destination = stored.workbook.sheets.find(sheet => sheet.id === plan.sheetID);
         if (destination && current.book === stored.workbook && sameSelection(current, anchor)) {
-          try { latest.current.select([...plan.createdIDs], destination); }
-          catch { /* The import is committed even if its optional selection callback can no longer run. */ }
+          const selectTargets = request.mode === "single"
+            ? (plan.selectCreated ? [...plan.createdIDs] : [])
+            : plan.rootIDs.length ? [plan.rootIDs[0]] : [];
+          if (selectTargets.length) {
+            try { latest.current.select(selectTargets, destination); }
+            catch { /* The import is committed even if its optional selection callback can no longer run. */ }
+          }
+          if (request.mode === "all") {
+            try { latest.current.fitWorkbook?.(stored.workbook); } catch { /* Optional camera fit. */ }
+          }
         }
       }
       return result;

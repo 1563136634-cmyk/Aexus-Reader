@@ -255,7 +255,7 @@ function ReaderApp() {
       {route.kind === "library" && <LibraryWorkspace />}
       {route.kind === "document" && DocumentWorkspace && <DocumentWorkspace documentId={route.documentId} initialPage={route.initialPage} />}
       {route.kind === "study" && StudyWorkspace && <StudyWorkspace key={route.studySetId} studySetId={route.studySetId}
-        initialDocId={route.initialDocId} initialPage={route.initialPage} />}
+        initialDocId={route.initialDocId} initialPage={route.initialPage} openTocImport={route.openTocImport} />}
       {route.kind === "review" && ReviewWorkspace && <ReviewWorkspace key={route.studySetId || "all"} studySetId={route.studySetId} initialTab={route.initialTab} initialDeckName={route.initialDeckName} />}
       {route.kind === "workbook" && StandaloneWorkbook && <StandaloneWorkbook key={route.path} path={route.path} />}
     </>}

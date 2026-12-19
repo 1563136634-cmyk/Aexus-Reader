@@ -23,6 +23,7 @@ export interface ReaderTocEditorProps {
   onToggleChapterFold?: (id: string, expectedItems: TocItem[]) => Promise<boolean>;
   onImportChapter?: (id: string, expectedItems: TocItem[]) => Promise<boolean>;
   onImportAll?: (expectedItems: TocItem[]) => Promise<boolean>;
+  onOpenTocDialog?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
 }
 type Base = { items: TocItem[]; signature: string };
@@ -38,7 +39,7 @@ function SelectionCircle({ selected }: { selected: boolean }) {
   </svg>;
 }
 
-export function ReaderTocEditor({ doc, toc, page, excerpts, scopeKey, standalone = false, busy, error, panelID, labelledBy, go, showFolds, foldControls, onInsert, onReset, onApply, onReorganizeChapter, onToggleChapterFold, onImportChapter, onImportAll, onDirtyChange }: ReaderTocEditorProps) {
+export function ReaderTocEditor({ doc, toc, page, excerpts, scopeKey, standalone = false, busy, error, panelID, labelledBy, go, showFolds, foldControls, onInsert, onReset, onApply, onReorganizeChapter, onToggleChapterFold, onImportChapter, onImportAll, onOpenTocDialog, onDirtyChange }: ReaderTocEditorProps) {
   const t = useText(), list = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), menuButton = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState(""), [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState(false), [selected, setSelected] = useState<Set<string>>(new Set());
@@ -229,9 +230,12 @@ export function ReaderTocEditor({ doc, toc, page, excerpts, scopeKey, standalone
       {doc.format === "pdf" && <><button type="button" data-control-id="reader.drawer.toc.edit" disabled={!writable} onClick={toggleEditing}>{editing ? t("完成", "Done") : t("编辑", "Edit")}</button>{foldControls ?? <button type="button" disabled={blocked} onClick={showFolds}>{t("折叠", "Folds")}</button>}</>}
       <span>{ready ? <>{standalone ? t("共 ", "") : ""}{visible.length}{t(" 节", " chapters")}</> : toc.status === "error" ? "—" : "…"}</span>
       <button ref={menuButton} type="button" className="ar-toc-menu-trigger" data-control-id="reader.drawer.toc.actions" aria-label={t("目录操作", "Contents actions")} aria-haspopup="menu" aria-expanded={menu?.kind === "toc"} disabled={!ready || blocked} onClick={event => setMenu(menu?.kind === "toc" ? null : { kind: "toc", anchor: event.currentTarget.getBoundingClientRect() })}>{t("目录", "Contents")}<ChevronDown size={9.5}/></button>
-      {!standalone && onImportAll && <button type="button" className="ar-toc-import" data-control-id="reader.drawer.toc.import"
-        title={t("目录生成脑图", "Generate mind map from contents")} aria-label={t("目录生成脑图", "Generate mind map from contents")}
-        disabled={!ready || blocked} onClick={() => { void run(() => onImportAll(base.items)); }}><ReaderGlyph kind="mindMapTree" size={11}/>{t("入脑图", "To map")}</button>}
+      {((!standalone && onImportAll) || onOpenTocDialog) && <button type="button" className="ar-toc-import" data-control-id="reader.drawer.toc.import"
+        title={t("目录一键生成脑图", "Generate mind map from contents")} aria-label={t("目录一键生成脑图", "Generate mind map from contents")}
+        disabled={!ready || blocked} onClick={() => {
+          if (onOpenTocDialog) { onOpenTocDialog(); return; }
+          if (onImportAll) void run(() => onImportAll(base.items));
+        }}><ReaderGlyph kind="mindMapTree" size={11}/>{t("入脑图", "To map")}</button>}
     </footer>
     {editing && <div className="ar-toc-batch" role="group" aria-label={t("目录批量编辑", "Batch chapter editing")}>
       <button type="button" disabled={!writable || changed} data-control-id="reader.drawer.toc.selectAll" onClick={() => { const next = allSelected ? new Set<string>() : new Set(rows.map(row => row.item.id)); setSelected(next); setSelectionBase(next.size ? base : null); }}>{allSelected ? t("取消全选", "Deselect all") : t("全选", "Select all")}</button>

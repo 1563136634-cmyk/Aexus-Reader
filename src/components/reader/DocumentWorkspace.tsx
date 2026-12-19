@@ -596,6 +596,17 @@ export function DocumentWorkspace({ documentId, initialPage }: Props) {
           onToolChange={setTool} onExcerptCreated={()=>setExcerptRevision(v=>v+1)} onExcerptChanged={()=>setExcerptRevision(v=>v+1)} activeColorIndex={color} onSelectColor={setColor}
           initialPage={initialPage ?? (researchLocation.current?.docId===documentId ? researchLocation.current.pageIndex : tabPages.current.get(documentId))}
           onPageCommitted={rememberPage} jumpRequest={jump?.documentId === documentId ? jump : null} immersive={immersive}
+          onRequestTocImportDialog={doc.format !== "media" && doc.format !== "image" ? () => {
+            void (async () => {
+              try {
+                const created = await api.createStudySet(doc.title, [doc.id], doc.folderID ?? null);
+                await refreshLibrary();
+                setRoute({ kind: "study", studySetId: created.id, initialDocId: doc.id, openTocImport: true });
+              } catch (err) {
+                showToast(String(err));
+              }
+            })();
+          } : undefined}
           onDocumentUpdated={() => { void refreshLibrary().catch(err => showToast(String(err))); }}
           headerCenter={showTabs ? tabStrip : undefined}
           immersiveToolbar={actions=><ReaderImmersiveChrome documents={openDocs} document={doc} actions={actions} tool={activeTool} supportedTools={supported}

@@ -716,6 +716,19 @@ export function LibraryWorkspace() {
       const owner = doc ? {kind:"document" as const,id:doc.id,title:doc.title}
         : study ? {kind:"study" as const,id:study.id,title:study.title} : null;
       if (doc) actions.push(action(t("从文档新建学习集…","Create study set from document…"), () => newStudy([doc.id])));
+      if (doc && doc.format !== "media" && doc.format !== "image") {
+        actions.push(action(t("从目录一键生成学习集脑图…", "Generate study mind map from contents…"), () => {
+          void (async () => {
+            try {
+              const created = await api.createStudySet(doc.title, [doc.id], doc.folderID ?? null);
+              await refreshLibrary();
+              setRoute({ kind: "study", studySetId: created.id, initialDocId: doc.id, openTocImport: true });
+            } catch (err) {
+              showToast(String(err));
+            }
+          })();
+        }));
+      }
       if (study) actions.push(action(t("关联文档…","Attach documents…"), () => setSheet({type:"attach",entry})));
       if (owner) actions.push(action(t("导出…","Export…"), () => {
         const choices = [action(t("笔记备份包…","Notebook package…"), () => setPackageOwner(owner))];

@@ -17,8 +17,8 @@ import { splitClozes } from "../common/clozeText";
 import { cardBodyMarkup, CardImage } from "../study/StudyCardSources";
 import { ReaderThumbnailSlot } from "./ReaderThumbnailImage";
 
-export function ReaderNavigator({doc,toc,tocBusy,tocScope,tocEditing,tocChapters,tocImport,foldControls,page,tab,setTab,excerpts,ink,inkLayers,notes,go,pick,removeExcerpt,openCard,toggleBookmark,locateInk,reorganize,layers,editNote,removeFold,addFold,onExpandOrganizer,onDirtyChange,onDirtyBookmarkPage,standalone=false}:
-{doc:AexusDocument;tab:number;setTab:(n:number)=>void;toc:ReaderTocState;tocBusy:boolean;tocScope:string;tocEditing:ReaderTocEditing;tocChapters:ReaderTocChapterActions;tocImport?:ReaderTocImport;foldControls?:ReactNode;page:number;excerpts:Excerpt[];ink:PageAnnotation[];inkLayers?:ReaderInkLayerState|null;notes:PdfExtendedNote[];
+export function ReaderNavigator({doc,toc,tocBusy,tocScope,tocEditing,tocChapters,tocImport,onOpenTocDialog,foldControls,page,tab,setTab,excerpts,ink,inkLayers,notes,go,pick,removeExcerpt,openCard,toggleBookmark,locateInk,reorganize,layers,editNote,removeFold,addFold,onExpandOrganizer,onDirtyChange,onDirtyBookmarkPage,standalone=false}:
+{doc:AexusDocument;tab:number;setTab:(n:number)=>void;toc:ReaderTocState;tocBusy:boolean;tocScope:string;tocEditing:ReaderTocEditing;tocChapters:ReaderTocChapterActions;tocImport?:ReaderTocImport;onOpenTocDialog?:()=>void;foldControls?:ReactNode;page:number;excerpts:Excerpt[];ink:PageAnnotation[];inkLayers?:ReaderInkLayerState|null;notes:PdfExtendedNote[];
  go:(page:number)=>void;pick:(ex:Excerpt)=>void;removeExcerpt:(ex:Excerpt)=>void;openCard:(ex:Excerpt)=>void;toggleBookmark:(page?:number)=>void;locateInk:(annotation:PageAnnotation)=>void;reorganize:(page:number)=>void;layers:ReactNode;standalone?:boolean;onExpandOrganizer?:()=>void;onDirtyChange?:(dirty:boolean)=>void;onDirtyBookmarkPage?:(page:number|null)=>void;
  editNote:(n:PdfExtendedNote)=>void;removeFold:(id:string)=>void;addFold:()=>void}){
   const t=useText(),identity=useId(),[query,setQuery]=useState(""),[colorFilter,setColorFilter]=useState<number|null>(null);
@@ -75,7 +75,7 @@ export function ReaderNavigator({doc,toc,tocBusy,tocScope,tocEditing,tocChapters
       standalone={standalone} busy={tocBusy} error={tocEditing.error} go={go} showFolds={()=>chooseTab(4)} foldControls={foldControls}
       onInsert={tocEditing.insert} onReset={tocEditing.reset} onApply={tocEditing.apply}
       onReorganizeChapter={tocChapters.reorganize} onToggleChapterFold={tocChapters.toggleFold}
-      onImportChapter={tocImport?.chapter} onImportAll={tocImport?.all} onDirtyChange={handleDirty}/>
+      onImportChapter={tocImport?.chapter} onImportAll={tocImport?.all} onOpenTocDialog={onOpenTocDialog} onDirtyChange={handleDirty}/>
       :[1,3,5].includes(tab)?<ReaderPageFinderPanels doc={doc} page={page} tab={tab} panelID={panelID} labelledBy={labelledBy} excerpts={excerpts} ink={ink} inkLayers={inkLayers} notes={notes} go={go} toggleBookmark={toggleBookmark} locateInk={locateInk} editNote={editNote} reorganize={reorganize} layers={layers} onDirtyChange={handleDirty} onDirtyBookmarkPage={onDirtyBookmarkPage}/>
       :<>
         <div className="ar-nav-search"><label><ReaderGlyph kind="search" size={13}/><input type="search" aria-label={placeholder} placeholder={placeholder} value={query} onChange={event=>setQuery(event.target.value)}/></label>

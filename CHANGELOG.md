@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.14] - 2026-12-19
+
+- **One-Click PDF / EPUB / Markdown Table of Contents → Mind Map Framework**:
+  - Added a dedicated, interactive **「目录一键生成思维导图」** (`TocToMindMapDialog`) modal with smart depth presets (`仅 1 级` / `前 2 级` / `前 3 级` / `全部层级` with live node counts), searchable tri-state chapter tree checkboxes, multi-document switcher, duplicate-chapter detection (`已在脑图` badges pre-unchecked), optional book-title root grouping, automatic deep-branch folding so 500+ chapter textbooks arrive clean and spacious, clean title-only framework cards (zero boilerplate body clutter while preserving 1-click jump back to exact source PDF/EPUB pages), instant post-import camera fit, and full single-step Undo (`⌘Z` / `Ctrl+Z`).
+  - Normalized flat level-encoded EPUB / Markdown TOC lists into true nested Mind Map trees (`normalizeTocTree`) and safely clamped out-of-range real-world PDF bookmark page indices.
+  - Wired 5 natural entry points across the entire app: Mind Map toolbar **`目录导图`** button + Mind Map `更多` menu, an empty-canvas quick-start pill (**「从《书名》目录一键生成脑图框架」**), Study document tab right-click menu, Reader TOC drawer **`入脑图`** button (works in both Study mode and Standalone Reader), and Library PDF/EPUB/MD card right-click **`从目录一键生成学习集脑图…`**.
+
 ## [1.0.13] - 2026-12-18
 
 - **System Default Reader & File Associations (PDF / EPUB / Markdown)**:

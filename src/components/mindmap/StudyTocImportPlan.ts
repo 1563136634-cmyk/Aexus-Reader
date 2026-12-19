@@ -7,7 +7,18 @@ import { entries, newTopic, type Entry } from "./workbookEditing";
 type ImportSource = { studySetID: string; documentID: string; pageCount: number };
 export type StudyTocImportRequest = ImportSource & (
   | { mode: "single"; item: Pick<TocItem, "id" | "title" | "pageIndex">; colorIndex: number }
-  | { mode: "all"; items: readonly TocItem[] }
+  | {
+    mode: "all";
+    items: readonly TocItem[];
+    /** Optional book/section wrapper topic title created as the parent of all imported chapters. */
+    wrapTitle?: string | null;
+    /** Automatically collapse imported chapters that have children at depth >= this value (0 = top-level chapters). */
+    collapseFromDepth?: number | null;
+    /** Omit noisy "章节定位 · P.X" body boilerplate so framework nodes stay crisp while preserving page jump links. */
+    cleanFramework?: boolean;
+    /** Override insertion anchor: "sheetRoot" always attaches under the canvas root even if a topic is selected. */
+    targetRoot?: "selected" | "sheetRoot";
+  }
 );
 export interface StudyTocImportOptions { ownsSource: () => boolean; signal?: AbortSignal }
 export interface StudyTocImportReceipt {
@@ -45,33 +56,97 @@ const identity = (value: string) => uuid.test(value) ? value.toLowerCase() : val
 const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
+/** Normalize both nested PDF TOC trees and flat level-encoded EPUB/Markdown TOC lists into a clean tree. */
+export function normalizeTocTree(items: readonly TocItem[]): TocItem[] {
+  if (!items.length) return [];
+  const hasNestedChildren = items.some(item => Array.isArray(item.children) && item.children.length > 0);
+  if (hasNestedChildren) {
+    const clone = (list: readonly TocItem[], depth: number): TocItem[] =>
+      list.map(node => ({
+        id: node.id,
+        title: node.title,
+        pageIndex: node.pageIndex,
+        level: Number.isSafeInteger(node.level) && node.level >= 0 ? node.level : depth,
+        children: Array.isArray(node.children) ? clone(node.children, depth + 1) : [],
+      }));
+    return clone(items, 0);
+  }
+  const hasVaryingLevels = items.some(item => Number.isSafeInteger(item.level) && item.level > 0);
+  if (!hasVaryingLevels) {
+    return items.map(node => ({
+      id: node.id,
+      title: node.title,
+      pageIndex: node.pageIndex,
+      level: 0,
+      children: [],
+    }));
+  }
+  const roots: TocItem[] = [];
+  const stack: Array<{ level: number; node: TocItem }> = [];
+  for (const raw of items) {
+    const level = Number.isSafeInteger(raw.level) && raw.level >= 0 ? raw.level : 0;
+    const node: TocItem = { id: raw.id, title: raw.title, pageIndex: raw.pageIndex, level, children: [] };
+    while (stack.length && stack[stack.length - 1].level >= level) stack.pop();
+    if (stack.length) stack[stack.length - 1].node.children.push(node);
+    else roots.push(node);
+    stack.push({ level, node });
+  }
+  return roots;
+}
+
+export function tocImportIdentityKey(pageIndex: number, title: string): string {
+  return `${Math.max(0, pageIndex)}::${title.trim().toLowerCase()}`;
+}
+
+/** Collect `(pageIndex, normalizedTitle)` keys already present on `sheet` for `documentID`. */
+export function collectImportedTocKeys(sheet: Sheet | null | undefined, documentID: string): Set<string> {
+  const keys = new Set<string>();
+  if (!sheet || !documentID) return keys;
+  const docKey = identity(documentID);
+  for (const { topic } of entries(sheet)) {
+    const extraDoc = topic.extras.aexusDocumentID;
+    const detail = rawDetail(topic);
+    const matchesDoc =
+      (typeof extraDoc === "string" && identity(extraDoc) === docKey) ||
+      (typeof detail.documentID === "string" && identity(detail.documentID) === docKey);
+    if (!matchesDoc) continue;
+    const page = typeof topic.extras.aexusPageIndex === "number"
+      ? topic.extras.aexusPageIndex
+      : typeof detail.pageIndex === "number"
+        ? detail.pageIndex
+        : null;
+    if (page !== null && Number.isFinite(page) && topic.title.trim()) {
+      keys.add(tocImportIdentityKey(page, topic.title));
+    }
+  }
+  return keys;
+}
+
 function sourceRows(request: StudyTocImportRequest): SourceRow[] {
   if (!text(request.studySetID) || !text(request.documentID) ||
       !Number.isSafeInteger(request.pageCount) || request.pageCount < 0) {
     throw new Error("The TOC import needs a document and a valid page count.");
   }
   const lastPage = Math.max(1, request.pageCount) - 1;
-  function item(value: Pick<TocItem, "id" | "title" | "pageIndex">, clamp: boolean) {
+  function item(value: Pick<TocItem, "id" | "title" | "pageIndex">) {
     if (!value || typeof value !== "object" || !text(value.id) || typeof value.title !== "string" ||
         !Number.isSafeInteger(value.pageIndex)) throw new Error("A TOC chapter has an invalid identity, title or page.");
-    if (!clamp && (value.pageIndex < 0 || value.pageIndex > lastPage)) {
-      throw new Error("A TOC chapter is outside the document's page range.");
-    }
-    return { id: value.id, title: value.title, pageIndex: clamp ? Math.max(0, Math.min(lastPage, value.pageIndex)) : value.pageIndex };
+    return { id: value.id, title: value.title, pageIndex: Math.max(0, Math.min(lastPage, value.pageIndex)) };
   }
   if (request.mode === "single") {
     if (!Number.isInteger(request.colorIndex) || !HIGHLIGHT_PALETTE[request.colorIndex]) {
       throw new Error("The chapter card color is unavailable.");
     }
-    return [{ ...item(request.item, true), level: 0, depth: 0, order: 0, parent: null }];
+    return [{ ...item(request.item), level: 0, depth: 0, order: 0, parent: null }];
   }
   if (request.mode !== "all" || !Array.isArray(request.items)) throw new Error("Unknown TOC import mode.");
+  const normalized = normalizeTocTree(request.items);
   const rows: SourceRow[] = [], seen = new Set<object>(), ids = new Set<string>();
-  const pending = request.items.map((value, order) => ({ value, depth: 0, order, parent: null as number | null })).reverse();
+  const pending = normalized.map((value, order) => ({ value, depth: 0, order, parent: null as number | null })).reverse();
   while (pending.length) {
     const next = pending.pop();
     if (!next) break;
-    const value = next.value, fields = item(value, false);
+    const value = next.value, fields = item(value);
     if (seen.has(value) || ids.has(identity(value.id))) throw new Error("The TOC contains a cycle or a repeated chapter identity.");
     if (!Array.isArray(value.children) || !Number.isSafeInteger(value.level) || value.level < 0) {
       throw new Error("A TOC chapter has an invalid children list or level.");
@@ -100,7 +175,15 @@ export function snapshotStudyTocImportRequest(request: StudyTocImportRequest): S
     copies.push(item);
     if (row.parent === null) roots.push(item); else copies[row.parent].children.push(item);
   }
-  return { ...source, mode: "all", items: roots };
+  return {
+    ...source,
+    mode: "all",
+    items: roots,
+    wrapTitle: request.wrapTitle ?? null,
+    collapseFromDepth: request.collapseFromDepth ?? null,
+    cleanFramework: request.cleanFramework,
+    targetRoot: request.targetRoot,
+  };
 }
 
 function scope(sheet: Sheet): string | null {
@@ -131,14 +214,15 @@ function scopeInsertion(sheet: Sheet, anchor: Topic | null, nativeParent: string
   return { sheet, parent: container && !sheet.options.freePosition ? sheet.root : null,
     nativeParent, anchor, siblings, selectCreated };
 }
-function insertion(book: Workbook, current: Sheet, target: StudyTocImportTarget, mode: StudyTocImportRequest["mode"]): Insertion {
+function insertion(book: Workbook, current: Sheet, target: StudyTocImportTarget, request: StudyTocImportRequest): Insertion {
   const index = new Map(entries(current).map(row => [row.topic.id, row.topic]));
-  const selected = target.selectedTopicID ? index.get(target.selectedTopicID) : undefined;
-  if (target.selectedTopicID && !selected) throw new Error("The selected TOC parent is no longer in the worksheet.");
-  if (mode === "all") {
+  const useSheetRoot = request.mode === "all" && request.targetRoot === "sheetRoot";
+  const selected = !useSheetRoot && target.selectedTopicID ? index.get(target.selectedTopicID) : undefined;
+  if (!useSheetRoot && target.selectedTopicID && !selected) throw new Error("The selected TOC parent is no longer in the worksheet.");
+  if (request.mode === "all") {
     const parent = selected ?? current.root;
     return { sheet: current, parent, nativeParent: nodeKey(parent), anchor: parent,
-      siblings: parent.children, selectCreated: false };
+      siblings: parent.children, selectCreated: true };
   }
   const focused = !selected && target.focusBranchID ? index.get(target.focusBranchID) : undefined;
   if (!selected && target.focusBranchID && !focused) throw new Error("The focused TOC parent is no longer in the worksheet.");
@@ -217,42 +301,98 @@ export function planStudyTocImport(book: Workbook, target: StudyTocImportTarget,
   const source = sourceRows(request), current = book.sheets.find(sheet => sheet.id === target.sheetID);
   if (!current) throw new Error("The active TOC worksheet is unavailable.");
   if (!source.length) return { workbook: book, sheetID: current.id, createdIDs: [], rootIDs: [], selectCreated: false };
-  const destination = insertion(book, current, target, request.mode), used = new Set<string>();
+  const destination = insertion(book, current, target, request), used = new Set<string>();
   for (const sheet of book.sheets) for (const { topic } of entries(sheet)) {
     used.add(identity(topic.id));
     const legacy = topic.extras[legacyKey];
     if (text(legacy)) used.add(identity(legacy));
   }
-  const base = center(destination.anchor) ?? geometry.allOrigin;
-  const single = request.mode === "single" ? singlePoint(destination) : null;
-  const topics: Topic[] = [], roots: Topic[] = [];
-  const parentDepth = destination.parent ? entries(destination.sheet).find(row => row.topic.id === destination.parent?.id)?.depth ?? 0 : -1;
-  for (let index = 0; index < source.length; index++) {
-    const item = source[index], topic = newTopic(item.title);
+  const allocUniqueId = (topic: Topic) => {
     while (used.has(identity(topic.id))) topic.id = crypto.randomUUID();
     used.add(identity(topic.id));
-    const parent = item.parent === null ? destination.parent : topics[item.parent];
+  };
+  const base = center(destination.anchor) ?? geometry.allOrigin;
+  const single = request.mode === "single" ? singlePoint(destination) : null;
+  const cleanFramework = request.mode === "all" && request.cleanFramework === true;
+  const collapseFromDepth = request.mode === "all" && typeof request.collapseFromDepth === "number"
+    ? request.collapseFromDepth
+    : null;
+  const wrapTitle = request.mode === "all" && text(request.wrapTitle) ? request.wrapTitle.trim() : null;
+  const baseParentDepth = destination.parent ? entries(destination.sheet).find(row => row.topic.id === destination.parent?.id)?.depth ?? 0 : -1;
+
+  let wrapperTopic: Topic | null = null;
+  if (wrapTitle) {
+    wrapperTopic = newTopic(wrapTitle);
+    allocUniqueId(wrapperTopic);
+    const wrapPoint = { x: base.x + geometry.allStepX, y: base.y };
+    wrapperTopic.extras = { aexusDocumentID: request.documentID, aexusPageIndex: source[0]?.pageIndex ?? 0 };
+    if (destination.sheet.options.freePosition) wrapperTopic.position = wrapPoint;
+    writeDetails({ topic: wrapperTopic, parent: destination.parent, sheet: destination.sheet, depth: baseParentDepth + 1 },
+      request.studySetID, { body: "", color: 2 });
+    wrapperTopic.extras["aexus.margin.nodeDetails"] = {
+      ...rawDetail(wrapperTopic),
+      parentID: destination.nativeParent,
+      x: wrapPoint.x,
+      y: wrapPoint.y,
+      width: geometry.width,
+      height: 54,
+      sortOrder: destination.siblings.length,
+    };
+  }
+
+  const topParent = wrapperTopic ?? destination.parent;
+  const topNativeParent = wrapperTopic ? nodeKey(wrapperTopic) : destination.nativeParent;
+  const parentDepth = wrapperTopic ? baseParentDepth + 1 : baseParentDepth;
+  const chapterPalette = [2, 3, 1, 4, 5, 0];
+  const topChapterIndices: number[] = [];
+  let topChapterCounter = 0;
+
+  const topics: Topic[] = [], chapterRoots: Topic[] = [];
+  for (let index = 0; index < source.length; index++) {
+    const item = source[index], topic = newTopic(item.title);
+    allocUniqueId(topic);
+    const parent = item.parent === null ? topParent : topics[item.parent];
     if (item.parent !== null && !parent) throw new Error("The TOC hierarchy has an invalid parent.");
-    const point = single ?? { x: base.x + (item.depth + 1) * geometry.allStepX, y: base.y + index * geometry.allStepY };
+    const chapterGroup = item.parent === null ? topChapterCounter++ : topChapterIndices[item.parent];
+    topChapterIndices.push(chapterGroup);
+    const xStep = item.depth + (wrapperTopic ? 2 : 1);
+    const point = single ?? { x: base.x + xStep * geometry.allStepX, y: base.y + index * geometry.allStepY };
     topic.extras = { aexusDocumentID: request.documentID, aexusPageIndex: item.pageIndex };
     if (destination.sheet.options.freePosition) topic.position = point;
-    const color = request.mode === "single" ? request.colorIndex : (item.depth * 3 + 7) % HIGHLIGHT_PALETTE.length;
-    const body = (request.mode === "single" ? "目录章节 · P." : "章节定位 · P.") + (item.pageIndex + 1);
+    const color = request.mode === "single"
+      ? request.colorIndex
+      : cleanFramework
+        ? chapterPalette[chapterGroup % chapterPalette.length]
+        : (item.depth * 3 + 7) % HIGHLIGHT_PALETTE.length;
+    const body = request.mode === "single"
+      ? "目录章节 · P." + (item.pageIndex + 1)
+      : cleanFramework
+        ? ""
+        : "章节定位 · P." + (item.pageIndex + 1);
     writeDetails({ topic, parent, sheet: destination.sheet, depth: parentDepth + item.depth + 1 },
       request.studySetID, { body, color });
     topic.extras["aexus.margin.nodeDetails"] = { ...rawDetail(topic),
-      parentID: item.parent === null ? destination.nativeParent : nodeKey(topics[item.parent]),
+      parentID: item.parent === null ? topNativeParent : nodeKey(topics[item.parent]),
       x: point.x, y: point.y, width: geometry.width,
-      height: request.mode === "single" ? geometry.singleHeight : geometry.allHeight,
-      sortOrder: request.mode === "single" ? destination.siblings.length : item.order };
+      height: request.mode === "single" ? geometry.singleHeight : (cleanFramework ? 52 : geometry.allHeight),
+      sortOrder: request.mode === "single" ? destination.siblings.length : (item.parent === null && !wrapperTopic ? destination.siblings.length + item.order : item.order) };
     topics.push(topic);
-    if (item.parent === null) roots.push(topic); else topics[item.parent].children.push(topic);
+    if (item.parent === null) chapterRoots.push(topic); else topics[item.parent].children.push(topic);
   }
-  const changed = appendRoots(destination.sheet, destination.parent, roots, request.mode === "single");
+  if (collapseFromDepth !== null) {
+    for (let index = 0; index < source.length; index++) {
+      if (source[index].depth >= collapseFromDepth && topics[index].children.length > 0) {
+        topics[index].collapsed = true;
+      }
+    }
+  }
+  const roots = wrapperTopic ? (wrapperTopic.children = chapterRoots, [wrapperTopic]) : chapterRoots;
+  const createdTopics = wrapperTopic ? [wrapperTopic, ...topics] : topics;
+  const changed = appendRoots(destination.sheet, destination.parent, roots, true);
   const updates = new Map<Sheet, Sheet>([[destination.sheet, changed]]);
   const outside = destination.expandOutside;
   if (outside) updates.set(outside.sheet, appendRoots(outside.sheet, outside.topic, [], true));
   return { workbook: { ...book, sheets: book.sheets.map(sheet => updates.get(sheet) ?? sheet) },
-    sheetID: changed.id, createdIDs: topics.map(topic => topic.id), rootIDs: roots.map(topic => topic.id),
+    sheetID: changed.id, createdIDs: createdTopics.map(topic => topic.id), rootIDs: roots.map(topic => topic.id),
     selectCreated: destination.selectCreated };
 }

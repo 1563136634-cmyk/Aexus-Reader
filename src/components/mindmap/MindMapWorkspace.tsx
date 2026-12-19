@@ -1,6 +1,6 @@
 import { forwardRef, lazy, Suspense, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
-import { ArrowLeftRight, ChevronDown, CircleEllipsis, ListFilter, PanelRight, Search, X } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, CircleEllipsis, ListFilter, ListTree, PanelRight, Search, Sparkles, X } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
@@ -84,6 +84,7 @@ export interface MindMapWorkspaceHandle {
   setStudyGraphLayout(style:string):Promise<void>;
   colorSelectedStudyTopics(index:number):Promise<void>;
   importTOC(request:StudyTocImportRequest,options:StudyTocImportOptions):Promise<StudyTocImportReceipt>;
+  activeSheet():Sheet|null;
   beginCardTitleEdit(source:StudyCardTitleSource,options:StudyCardTitleOptions):Promise<StudyCardTitleSession>;
   inspect():MapTelemetry; flush():Promise<boolean>; reload(topicId?:string):Promise<boolean>; selectTopic(id:string):void;
   selection():{sheetIndex:number;topicId:string|null}; undo():Promise<void>; redo():Promise<void>;
@@ -100,6 +101,7 @@ interface HostProps {
   onHasSelectedTopicChanged?:(hasSelection:boolean)=>void;
   onHistoryChanged?:(canUndo:boolean,canRedo:boolean)=>void;
   onPickExcerpt?:(trigger?:HTMLElement|null)=>void; onSwapPanes?:()=>void;
+  onOpenTocImport?:()=>void; tocImportDocTitle?:string|null;
   excerptFilter?:StudyExcerptFilterState;
 }
 interface EditorProps extends HostProps {
@@ -1078,6 +1080,7 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
       return commitLiveInput();
     },
     apply:applyLiveWorkbookResult,select,
+    fitWorkbook:next=>{pendingLayoutFit.current=next;},
   });
   const cardTitleEdit=useStudyCardTitleEdit({
     read:()=>({book:book.current,revision:props.revision?.()??null,generation:generation.current,
@@ -1439,7 +1442,7 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
     await colorStudyMapSelection(study,index,{book:()=>book.current,prepare:commitLiveInput,
       selection:()=>activeSelection.current,apply:applyLiveWorkbook});
   }
-  useImperativeHandle(ref,()=>({reloadLayoutWorkbook,setStudyGraphLayout,colorSelectedStudyTopics,importTOC:tocImport.importTOC,beginCardTitleEdit:cardTitleEdit.begin,inspect:()=>inspectMap(liveOwner),flush,selectTopic:locate,selection:currentSelection,
+  useImperativeHandle(ref,()=>({reloadLayoutWorkbook,setStudyGraphLayout,colorSelectedStudyTopics,importTOC:tocImport.importTOC,activeSheet:()=>book.current.sheets.find(s=>s.id===activeSelection.current.sheetId)??book.current.sheets[0]??null,beginCardTitleEdit:cardTitleEdit.begin,inspect:()=>inspectMap(liveOwner),flush,selectTopic:locate,selection:currentSelection,
     reload:async id=>{if(!await flushCode())return false;const updated=props.reloadStorage?await props.reloadStorage():book.current;if(!updated)return false;codeHistory.current=null;book.current=updated;history.current={past:[],future:[]};if(id)locate(id,updated);return true;},
     undo:()=>undoRedo(false),redo:()=>undoRedo(true),setMode,toggleInspector:()=>{
       if(!showInspector&&(mode==="outline"||mode==="tasks")){void setMode("map").then(ok=>{if(ok)setPanel(true);});return;}
@@ -1603,6 +1606,7 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
           </svg>
         </button>}
       </div><i className="mm-toolbar-divider" aria-hidden="true"/></>}
+      {props.onOpenTocImport&&<><button type="button" data-control-id="mindmap.toolbar.tocImport" title={t("从文档目录一键生成思维导图框架","Generate mind map framework from document contents")} aria-label={t("目录导图","TOC to Map")} onClick={props.onOpenTocImport}><ListTree size={14} aria-hidden="true" focusable="false"/><span>{t("目录导图","TOC→Map")}</span></button><i className="mm-toolbar-divider" aria-hidden="true"/></>}
       <button aria-label={t("同级","Topic")} onClick={()=>add(false)}><MapToolbarGlyph kind="topic"/><span>{t("同级","Topic")}</span></button>
       <button aria-label={t("子主题","Subtopic")} onClick={()=>add(true)}><MapToolbarGlyph kind="subtopic"/><span>{t("子主题","Subtopic")}</span></button>
       <div className="mm-toolbar-history"><i className="mm-toolbar-divider" aria-hidden="true"/><button aria-label={t("撤销","Undo")} title={historyTitle(false)??t("撤销","Undo")} disabled={!canUndo} onClick={()=>void undoRedo(false).catch(reportHistoryError)}><MapToolbarGlyph kind="undo"/></button><button aria-label={t("重做","Redo")} title={historyTitle(true)??t("重做","Redo")} disabled={!canRedo} onClick={()=>void undoRedo(true).catch(reportHistoryError)}><MapToolbarGlyph kind="redo"/></button></div>
@@ -1649,6 +1653,7 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
             id: "study-map",
             title: t("学习集脑图", "Study Mind Map"),
             items: [
+              ...(props.onOpenTocImport ? [{ id: "toc-import", title: t("从目录一键生成脑图框架…", "Generate map from contents…"), icon: "contents" as const, onClick: () => props.onOpenTocImport?.() }] : []),
               { id: "hierarchy", title: t("脑图层级…", "Map hierarchy…"), icon: "mindMapTree" as const, keepOpen: true, onClick: () => showStudyPanel("mindmap-hierarchy-panel") },
               { id: "options", title: t("脑图选项…", "Map options…"), icon: "gear" as const, keepOpen: true, onClick: () => showStudyPanel("mindmap-options-panel") },
               { id: "quick-card", title: t("快速编辑卡片…", "Quick edit card…"), icon: "pen" as const, disabled: !selected, keepOpen: true, onClick: () => { if (selected) void openStudyRecord("mindmap-node-editor", selected.id).catch(e => setError(String(e))); } },
@@ -1733,6 +1738,12 @@ export const WorkbookEditor=forwardRef<MindMapWorkspaceHandle,EditorProps>(funct
           onToggleTask={(id,p)=>edit(s=>editTask(s,id,{progress:p}))}
           onAddChild={id=>add(true,id)} onAddSibling={()=>add(false)} onAddSiblingBefore={()=>add(false,undefined,true)} onAddParent={addParent} onToggleBold={toggleBold} onToggleDescendantCollapse={toggleDescendants} onDeleteTopic={deleteSelected}
           onAddBoundary={()=>createToolbarAnnotation("boundary")} onAddSummary={()=>createToolbarAnnotation("summary")} onAddRelationship={startToolbarRelationship}/>}
+        {mode==="map"&&!pitch&&!zen&&props.onOpenTocImport&&props.tocImportDocTitle&&sheet.root.children.length===0&&sheet.floating.length===0&&(
+          <button type="button" className="mm-empty-toc-cta" data-control-id="mindmap.empty.tocImport" onClick={props.onOpenTocImport}>
+            <Sparkles size={14} aria-hidden="true"/>
+            <span>{t("从《","Generate mind map from “")}{props.tocImportDocTitle}{t("》目录一键生成脑图框架","” contents")}</span>
+          </button>
+        )}
       </div>}
       {mode==="outline"&&<OutlineView key={sheet.id} sheet={sheet} selectedTopicIds={ids} deleteRef={outlineDelete}
         clipboardOwner={{...graphActionOwner,active:()=>mapActive()&&!useAexusStore.getState().headlessHost}}
